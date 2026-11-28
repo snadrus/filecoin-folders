@@ -204,6 +204,8 @@ export interface CreditRecord {
   /** Head block when the current handover tx was broadcast or last rebroadcast. */
   sentAtBlock?: string;
   rebroadcasts?: number;
+  /** Handover hashes superseded by same-nonce fee bumps; any of them may be the one that is mined. */
+  replacedHashes?: string[];
   /** Stripe dispute or refund on this payment: the account loses sponsored gas. */
   disputed?: { type: string; at: string; id?: string };
   /** Signed fields (incl. nonce) of every tx sent for this credit, keyed by lower-case hash: resends reuse the nonce. */
@@ -837,6 +839,7 @@ export function createSponsorCore(config: SponsorConfig, deps: SponsorDeps = {})
     if ((credit.rebroadcasts ?? 0) >= maxRebroadcasts) return undefined;
     const next = await replaceSameNonce(credit, hash);
     credit.hashes = [...(credit.hashes ?? []).filter((h) => h.toLowerCase() !== hash.toLowerCase()), next];
+    credit.replacedHashes = [...(credit.replacedHashes ?? []), hash];
     credit.hash = next;
     credit.rebroadcasts = (credit.rebroadcasts ?? 0) + 1;
     credit.sentAtBlock = (await headNumber()).toString();
@@ -1554,13 +1557,30 @@ export function createSponsorCore(config: SponsorConfig, deps: SponsorDeps = {})
       if (credit.finality === "sent" || !credit.inclusion?.length) {
         if (!hash) continue;
         let found: { blockNumber: bigint; blockHash: Hex; reverted?: boolean } | undefined;
+        let landedHash: Hex = hash;
         try {
           found = await peekHandoverInclusion(hash);
         } catch {
           found = undefined;
         }
+        // A fee-bump replacement can lose to the original it replaced (same nonce): then only the earlier hash is ever
+        // mined, and bumping the replacement again fails forever with "nonce too low". Check every same-nonce hash.
+        if (!found) {
+          const nonce = credit.sentTxs?.[hash.toLowerCase()]?.nonce;
+          const sameNonce = Object.values(credit.sentTxs ?? {}).filter((tx) => nonce === undefined || tx.nonce === nonce).map((tx) => tx.hash);
+          const siblings = [...new Set([...sameNonce, ...(credit.replacedHashes ?? [])].map((h) => h.toLowerCase()))].filter((h) => h !== hash.toLowerCase()) as Hex[];
+          for (const sibling of siblings) {
+            const other = await peekHandoverInclusion(sibling).catch(() => undefined);
+            if (other && !other.reverted) {
+              found = other;
+              landedHash = sibling;
+              credit.hash = sibling;
+              break;
+            }
+          }
+        }
         if (found && !found.reverted) {
-          recordInclusion(credit, credit.path === "create" ? "create" : "assign", { transactionHash: hash, blockNumber: found.blockNumber, blockHash: found.blockHash });
+          recordInclusion(credit, credit.path === "create" ? "create" : "assign", { transactionHash: landedHash, blockNumber: found.blockNumber, blockHash: found.blockHash });
           credit.finality = "included";
           delete credit.error;
           markTiming(credit, "assignIncluded", { session: id, assignBlock: found.blockNumber.toString(), assignBlockHash: found.blockHash });

@@ -934,6 +934,31 @@ describe("sponsor server (fake chain)", () => {
     expect(after.hash).not.toBe(hash);
   });
 
+  it("R-POOL-01: a handover whose fee-bump replacement lost to the original still reaches included (no endless rebroadcast)", async () => {
+    const { sponsor, as, pay, receiptsHidden, holdInclusion, block, blockTxs, droppedReceipts } = await start({ pool: 1 });
+    await sponsor.refillPool();
+    const user = newUser();
+    expect((await as(user.signed)("checkout", checkoutBody(5))).status).toBe(200);
+    receiptsHidden.value = true;
+    holdInclusion.value = true;
+    await pay("cs_lost_bump", user.id, 500);
+    await sponsor.settled();
+    const original = sponsor.state.credits.cs_lost_bump!.hash!;
+    block.number += 2n;
+    await sponsor.cronTick(); // not included within N epochs -> same-nonce fee bump
+    const replacement = sponsor.state.credits.cs_lost_bump!.hash!;
+    expect(replacement).not.toBe(original);
+    // The original wins the nonce; the replacement is never mined.
+    droppedReceipts.add(replacement.toLowerCase());
+    for (let i = blockTxs.length - 1; i >= 0; i--) if (blockTxs[i]!.toLowerCase() === replacement.toLowerCase()) blockTxs.splice(i, 1);
+    receiptsHidden.value = false;
+    const tick = await sponsor.cronTick();
+    expect(tick.finality.rebroadcast).not.toContain("cs_lost_bump");
+    const credit = sponsor.state.credits.cs_lost_bump!;
+    expect(credit.finality).not.toBe("sent");
+    expect(credit.hash).toBe(original);
+  });
+
   it("reports runway for ready pool spares on /status", async () => {
     const { sponsor, get, payAccounts } = await start({ pool: 1, poolCare: { minRunwayDays: 45, topUpMonths: 3, maxAgeDays: 90 } });
     await sponsor.refillPool();
