@@ -42,3 +42,19 @@ test("S83 a passkey without PRF falls back to a public dataset with a notice and
     await expect(page.getByTestId("connect-wallet")).toBeVisible();
   }
 });
+
+test("S84 Public stays selected through re-renders, so Create dataset makes the kind the user picked", async ({ page }) => {
+  await connectFresh(page, "pay=ready");
+  await page.getByTestId("visibility-public").check();
+  // Any progress tick / resize re-renders the card; the choice must not snap back to Private.
+  await page.setViewportSize({ width: 1000, height: 760 });
+  await page.getByTestId("txlog-toggle").click({ timeout: 2_000 }).catch(() => undefined);
+  await page.waitForTimeout(1_500);
+  await expect(page.getByTestId("visibility-public")).toBeChecked();
+  await page.getByTestId("create-dataset").click();
+  await expect(page.getByTestId("nav-drive")).toBeAttached({ timeout: 20_000 });
+  await page.getByTestId("account").click();
+  await expect(page.getByTestId("current-visibility")).toContainText(/Public/i);
+  // After creating, the picker is back on the private default.
+  await expect(page.getByTestId("visibility-private")).toBeChecked();
+});

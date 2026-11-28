@@ -84,7 +84,7 @@ import { loadSavedView, persistMemoryVolume, saveView } from "./volume-persist.j
 import { COPIES_KEY, copyTarget, dropCopy, loadCopies } from "./participant-copies.js";
 import { sharePageUrl } from "./share/share-page.js";
 import { privateShareMaker } from "./private/share-hook.js";
-import { renderApp, type ActivityRow, type DialogState, type UploadRow, type ViewModel } from "./view.js";
+import { renderApp, setDatasetVisibilityChoice, type ActivityRow, type DialogState, type UploadRow, type ViewModel } from "./view.js";
 
 export interface DriveAppOptions {
   volume: Volume | null;
@@ -1554,6 +1554,7 @@ export class DriveApp {
           const visibility = action === "create-dataset"
             ? (actionEl?.closest(".setup-card, [data-testid=account-menu], [data-testid=setup]") ?? this.root)?.querySelector<HTMLInputElement>("input[name=dataset-visibility]:checked")?.value
             : undefined;
+          if (action === "create-dataset") setDatasetVisibilityChoice("private");
           await this.onSetupAction?.(action, action === "create-dataset" ? (visibility === "public" ? "public" : "private") : undefined);
         } catch (error) {
           const message = isSessionPermissionError(error) ? "Wallet session ended — reconnect from the Transaction log (1 signature)." : errorText(error);
@@ -2058,6 +2059,10 @@ export class DriveApp {
   private onChange(event: Event): void {
     const target = event.target as HTMLInputElement | HTMLSelectElement | null;
     if (!target) return;
+    if (target instanceof HTMLInputElement && target.name === "dataset-visibility") {
+      setDatasetVisibilityChoice(target.value);
+      return;
+    }
     if (target instanceof HTMLInputElement && target.name === "dataset") {
       this.pickDataset(target.value);
       void this.enqueue(async () => {

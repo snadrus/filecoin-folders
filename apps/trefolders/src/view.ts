@@ -1127,11 +1127,18 @@ function renderParticipantCopies(model: ViewModel): string {
   </section>`;
 }
 
+/** The choice survives re-renders (a progress tick used to snap Public back to Private before Create dataset was clicked). */
+let datasetVisibilityChoice: "private" | "public" = "private";
+export function setDatasetVisibilityChoice(value: string): void {
+  datasetVisibilityChoice = value === "public" ? "public" : "private";
+}
+
 /** Default is private; public stays choosable. */
 function datasetVisibilityPicker(): string {
+  const pub = datasetVisibilityChoice === "public";
   return `<div class="visibility-pick" role="radiogroup" aria-label="Dataset visibility">
-    <label class="check"><input type="radio" name="dataset-visibility" value="private" data-testid="visibility-private" checked/> Private — only people you share a link with can read it</label>
-    <label class="check"><input type="radio" name="dataset-visibility" value="public" data-testid="visibility-public"/> Public</label>
+    <label class="check"><input type="radio" name="dataset-visibility" value="private" data-testid="visibility-private" ${pub ? "" : "checked"}/> Private — only people you share a link with can read it</label>
+    <label class="check"><input type="radio" name="dataset-visibility" value="public" data-testid="visibility-public" ${pub ? "checked" : ""}/> Public</label>
   </div>`;
 }
 

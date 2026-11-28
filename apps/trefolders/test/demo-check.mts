@@ -32,6 +32,7 @@ async function until(ms: number, label: string, fn: () => Promise<boolean>, ever
 }
 async function step<T>(name: string, fn: () => Promise<T>, note: (v: T) => string = () => ""): Promise<T | undefined> {
   if (process.env.DEMO_ONLY_PUBLIC === "1" && /^[457]/.test(name)) return undefined;
+  if (process.env.DEMO_STEPS && !name.startsWith("resume") && !new RegExp(process.env.DEMO_STEPS).test(name)) return undefined;
   const s = Date.now();
   say(`▶ ${name}`);
   try {
@@ -63,7 +64,7 @@ const browser = await chromium.launch({ args: ["--no-sandbox", "--disable-dev-sh
 const ctx = await browser.newContext({ viewport: { width: 1280, height: 800 } });
 const page = await ctx.newPage();
 page.on("response", async (r) => {
-  if (!r.url().startsWith(WORKER) || r.status() < 400) return;
+  if (!r.url().startsWith(WORKER) || (r.status() < 400 && !process.env.DEMO_VERBOSE)) return;
   say(`sponsor ${r.request().method()} ${new URL(r.url()).pathname} -> ${r.status()} ${(await r.text().catch(() => "")).slice(0, 160)}`);
 });
 page.on("dialog", (d) => void d.accept());
@@ -368,6 +369,10 @@ try {
       await snap(page, "settings-public-selected");
       const before = new Set((await chainSets(payer)).map((d) => d.dataSetId.toString()));
       await page.getByTestId("create-dataset").first().click();
+      say("clicked Create dataset (public)");
+      await page.waitForTimeout(15_000);
+      await snap(page, "public-after-click");
+      say(`after click: ${(await body(page)).slice(0, 400)}`);
       let lastTry = Date.now();
       const sec = await until(12 * 60_000, "public dataset on chain", async () => {
         const text = await body(page);
