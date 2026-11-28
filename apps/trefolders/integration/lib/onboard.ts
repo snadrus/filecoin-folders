@@ -3,6 +3,7 @@
 import { getAddress, type Address } from "viem";
 import { addSessionKeyData } from "./account.js";
 import { passkeyIdentity, sessionIdentity } from "./identity.js";
+import { loadDevnet } from "./devnet.js";
 import { mined, relay } from "./relay.js";
 import type { Sponsor } from "./sponsor.js";
 
@@ -35,5 +36,19 @@ export async function onboard(sp: Sponsor, usd = 10): Promise<Onboarded> {
 export async function createDataset(sp: Sponsor, user: Onboarded, metadata: Record<string, string> = {}): Promise<string> {
   const out = await sp.signed<{ dataSetId: string; error?: string }>("/dataset", user.session, { metadata });
   if (out.status !== 200) throw new Error(`/dataset ${out.status}: ${out.json.error}`);
+  await providerKnowsDataSet(out.json.dataSetId);
   return out.json.dataSetId;
+}
+
+/** Curio only accepts addPieces once its chain watcher has recorded the new dataset (a few epochs after creation). */
+export async function providerKnowsDataSet(dataSetId: string, timeoutMs = 300_000): Promise<void> {
+  const dn = loadDevnet();
+  const provider = dn.providers.find((p) => p.approved) ?? dn.providers[0]!;
+  const end = Date.now() + timeoutMs;
+  for (;;) {
+    const res = await fetch(`${provider.serviceURL}/pdp/data-sets/${dataSetId}`).catch(() => undefined);
+    if (res?.ok) return;
+    if (Date.now() > end) throw new Error(`provider never reported data set ${dataSetId} (last ${res?.status})`);
+    await new Promise((resolve) => setTimeout(resolve, 2_000));
+  }
 }
