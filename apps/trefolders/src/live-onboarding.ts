@@ -1035,6 +1035,7 @@ export function createLiveOnboarding(options: LiveOnboardingOptions = {}): Onboa
           encrypted: input.encrypt,
           volumeName: input.volumeName,
           cas: cas!,
+          datasetId: opened.datasetId,
           removalAdapters: opened.removals,
         };
       }
@@ -1155,6 +1156,7 @@ export function createLiveOnboarding(options: LiveOnboardingOptions = {}): Onboa
         encrypted: input.encrypt || Boolean(privateParts),
         volumeName: input.volumeName,
         cas: observed.cas,
+        datasetId,
         ...(payer
           ? {
               removalAdapters: liveRemovalAdapters({
@@ -1204,7 +1206,7 @@ export function createLiveOnboarding(options: LiveOnboardingOptions = {}): Onboa
         }),
       );
       const volume = await openVolume({ storage, registry: observed.registry, owner: address, name: input.volumeName });
-      return { volume, owner: address, chain: input.chain, encrypted: false, volumeName: input.volumeName, cas: observed.cas };
+      return { volume, owner: address, chain: input.chain, encrypted: false, volumeName: input.volumeName, cas: observed.cas, datasetId };
     },
     async reopen(input) {
       return this.enter(input);

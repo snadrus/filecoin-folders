@@ -39,6 +39,8 @@ export interface Session {
   encrypted: boolean;
   volumeName: string;
   cas: CasObserver;
+  /** Dataset the open volume's storage context is bound to (uploads and Delete forever use this). */
+  datasetId?: string;
   /** Live piece-removal adapters (gasless mode); the drive falls back to local bookkeeping without them. */
   removalAdapters?: RemovalAdapters;
 }

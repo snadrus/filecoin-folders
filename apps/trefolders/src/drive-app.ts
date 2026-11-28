@@ -100,6 +100,10 @@ export interface DriveAppOptions {
   onConnect?: (input: { chain: ChainChoice; volumeName: string; encrypt: boolean }) => Promise<void>;
   onSetupAction?: (action: string, value?: string) => Promise<void>;
   onDisconnect?: () => void;
+  /** Dataset the attached volume was opened against (uploads go here). */
+  datasetId?: string;
+  /** Generation token; attach is ignored when it does not match the current openGeneration. */
+  openGeneration?: number;
   /** Read-only funding quote for the real piece size and copy count. A shortfall skips the upload. */
   quoteUpload?: (input: { pieceBytes: number; copies: number }) => Promise<{ ready: boolean; depositNeeded?: bigint; needsApproval?: boolean }>;
   /** IPFS indexer probe. A miss does not fail the file. */
@@ -382,6 +386,7 @@ export class DriveApp {
   }
 
   attach(options: DriveAppOptions): void {
+    if (options.openGeneration != null && options.openGeneration !== this.openGeneration) return;
     if (
       this.readOnly &&
       options.volume &&
@@ -394,6 +399,7 @@ export class DriveApp {
     }
     this.readOnly = false;
     this.volume = options.volume;
+    this.openDatasetId = options.datasetId ?? options.panel?.selectedDatasetId ?? this.openDatasetId;
     this.owner = options.owner;
     this.chain = options.chain;
     this.encrypted = options.encrypted;
@@ -427,7 +433,9 @@ export class DriveApp {
 
   /** Swap the public read for the writable volume, keep staged edits, then run any save that waited. */
   private upgrade(options: DriveAppOptions): void {
+    if (options.openGeneration != null && options.openGeneration !== this.openGeneration) return;
     this.volume = options.volume;
+    this.openDatasetId = options.datasetId ?? options.panel?.selectedDatasetId ?? this.openDatasetId;
     this.cas = options.cas;
     this.chain = options.chain;
     this.encrypted = options.encrypted;
@@ -465,6 +473,10 @@ export class DriveApp {
 
   /** Last dataset the user clicked; wins over a snapshot that was read before the click. */
   pickedDataset = "";
+  /** Dataset the currently attached volume's storage context is bound to. */
+  openDatasetId = "";
+  /** Bumped on resetForDataset so a slower, earlier open cannot attach over a switch. */
+  openGeneration = 0;
   /** Saves the pick as the preferred dataset right away, not after queued wallet work. */
   onPickDataset?: (id: string) => void;
 
@@ -518,6 +530,8 @@ export class DriveApp {
 
   detachToConnect(): void {
     this.pickedDataset = "";
+    this.openDatasetId = "";
+    this.openGeneration += 1;
     this.volume = null;
     this.panel = null;
     this.owner = "";
@@ -972,6 +986,8 @@ export class DriveApp {
 
   /** Drop the open volume so the next read loads another dataset; shows the loading state meanwhile. */
   resetForDataset(): void {
+    this.openGeneration += 1;
+    this.openDatasetId = "";
     this.volume = null;
     this.readOnly = false;
     this.#draft = null;
@@ -988,7 +1004,9 @@ export class DriveApp {
 
   private async switchDataset(id: string): Promise<void> {
     this.accountMenu = false;
-    if (!id || id === this.panel?.selectedDatasetId) {
+    // Compare against the open volume, not the menu highlight: a create or a stale
+    // auto-pick can select a dataset while uploads still go to a previously opened one.
+    if (!id || (id === this.openDatasetId && this.volume)) {
       this.render();
       return;
     }
@@ -2963,6 +2981,7 @@ export class DriveApp {
       chain: this.chain,
       mainnetBlocked: this.mainnetBlocked,
       volumeName: this.volumeName,
+      openDatasetId: this.openDatasetId,
       encrypt: this.encryptPref,
       encrypted: this.encrypted,
       owner: this.owner,
