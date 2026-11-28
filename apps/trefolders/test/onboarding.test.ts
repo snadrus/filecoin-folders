@@ -407,3 +407,52 @@ describe("dataset visibility", () => {
     expect(root.querySelector("[data-testid=current-visibility]")?.textContent).toMatch(/Public/i);
   });
 });
+
+describe("open volume follows the selected dataset", () => {
+  it("creating a second dataset opens that dataset, not the previous one", async () => {
+    const { app, root } = await openMockDrive();
+    expect(root.querySelector("[data-testid=open-dataset]")?.getAttribute("data-dataset-id")).toBe("1");
+    expect(app.openDatasetId).toBe("1");
+    const openMenu = async () => {
+      if (root.querySelector("[data-testid=create-dataset]")) return;
+      root.querySelector<HTMLElement>("[data-action=account], [data-testid=account]")?.click();
+      await settle(app);
+    };
+    await openMenu();
+    await openMenu();
+    expect(root.querySelector("[data-testid=create-dataset]")).toBeTruthy();
+    root.querySelector<HTMLButtonElement>("[data-testid=create-dataset]")?.click();
+    for (let i = 0; i < 10 && app.openDatasetId !== "2"; i++) await settle(app);
+    expect(app.openDatasetId).toBe("2");
+    expect(root.querySelector("[data-testid=open-dataset]")?.getAttribute("data-dataset-id")).toBe("2");
+  });
+
+  it("ignores a stale volume attach after a dataset switch", () => {
+    const app = new DriveApp({
+      volume: null, owner: "", chain: "calibration", encrypted: false, volumeName: "My Drive",
+      cas: { takeMerged: () => false }, felarumiUrl: "https://felarumi.example", felanumioUrl: "https://felanumio.example",
+    });
+    const started = app.openGeneration;
+    app.resetForDataset();
+    expect(app.openGeneration).toBe(started + 1);
+    const stale = { name: "stale" };
+    const fresh = { name: "fresh" };
+    app.attach({
+      volume: stale as never, owner: "0x70997970C51812dc3A010C7d01b50e0d17dc79C8", chain: "calibration",
+      encrypted: false, volumeName: "My Drive", cas: { takeMerged: () => false },
+      felarumiUrl: "https://felarumi.example", felanumioUrl: "https://felanumio.example",
+      datasetId: "1", openGeneration: started,
+    });
+    expect(app.volume).toBeNull();
+    expect(app.openDatasetId).toBe("");
+    app.attach({
+      volume: fresh as never, owner: "0x70997970C51812dc3A010C7d01b50e0d17dc79C8", chain: "calibration",
+      encrypted: false, volumeName: "My Drive", cas: { takeMerged: () => false },
+      felarumiUrl: "https://felarumi.example", felanumioUrl: "https://felanumio.example",
+      datasetId: "2", openGeneration: app.openGeneration,
+    });
+    expect(app.openDatasetId).toBe("2");
+    expect(app.volume).toBe(fresh);
+  });
+});
+

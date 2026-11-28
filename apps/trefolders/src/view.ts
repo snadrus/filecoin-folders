@@ -140,6 +140,8 @@ export interface ViewModel {
   chain: "calibration" | "mainnet";
   mainnetBlocked: boolean;
   volumeName: string;
+  /** Dataset the open volume is bound to (empty while loading or on the connect screen). */
+  openDatasetId?: string;
   encrypt: boolean;
   encrypted: boolean;
   owner: string;
@@ -556,6 +558,7 @@ function renderNav(model: ViewModel): string {
       ${runway.detail ? `<p class="runway-detail" data-testid="runway-detail">${runwayHtml(runway.detail, runway.datasetLabel)}</p>` : ""}
       ${runway.showAdd ? `<button type="button" class="primary slim" data-action="add-funds" data-testid="add-funds">Add funds</button>` : ""}
     </div>
+    <span class="sr-only" data-testid="open-dataset" data-dataset-id="${escapeHtml(model.openDatasetId ?? "")}"></span>
     <input data-testid="file-input" class="sr-only" type="file" multiple aria-label="Upload files" tabindex="-1" />
     <input data-testid="folder-input" class="sr-only" type="file" multiple webkitdirectory aria-label="Upload folder" tabindex="-1" />
   </aside>`;

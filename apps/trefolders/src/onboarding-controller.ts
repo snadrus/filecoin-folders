@@ -87,6 +87,15 @@ export async function prepareOnboarding(app: DriveApp, io: OnboardingIO): Promis
           app.privateFallbackNotice = PRIVATE_FALLBACK_NOTICE;
         }
         app.finishOp(op);
+        // Creating a dataset used to leave the previous volume attached while the menu
+        // highlighted the new one, so the next upload landed in the old dataset.
+        const created = await io.snapshot({ chain, volumeName });
+        app.showPanel(created);
+        if (canEnter(created) && created.selectedDatasetId && created.selectedDatasetId !== app.openDatasetId) {
+          app.resetForDataset();
+          await openDrive(app, io, { chain, volumeName, encrypt });
+        }
+        return;
       } catch (error) {
         console.error("TreFolders dataset", error);
         const message = isSessionPermissionError(error)
@@ -269,6 +278,7 @@ async function openDrive(
   io: OnboardingIO,
   input: { chain: ChainChoice; volumeName: string; encrypt: boolean },
 ): Promise<void> {
+  const openGeneration = app.openGeneration;
   if (!app.panel) {
     try {
       app.showPanel(await io.snapshot(input));
@@ -291,10 +301,11 @@ async function openDrive(
     app.notePublicReadError(error instanceof Error ? error.message : String(error));
     throw error;
   }
+  if (app.openGeneration !== openGeneration) return;
   storeVolumeName(session.volumeName);
   storeEncrypt(session.chain, session.owner, session.volumeName, session.encrypted);
   const panel = await io.snapshot(input);
-  app.attach(sessionToOptions(app, session, panel));
+  app.attach({ ...sessionToOptions(app, session, panel), datasetId: session.datasetId ?? panel.selectedDatasetId, openGeneration });
 }
 
 function sessionToOptions(app: DriveApp, session: Session, panel: WalletPanel) {

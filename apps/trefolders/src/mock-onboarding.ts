@@ -306,6 +306,7 @@ export function createMockOnboarding(params: URLSearchParams): OnboardingIO {
         encrypted: input.encrypt,
         volumeName: input.volumeName,
         cas: observed.cas,
+        datasetId: current.selectedDatasetId,
       };
       return session;
     },
@@ -323,7 +324,7 @@ export function createMockOnboarding(params: URLSearchParams): OnboardingIO {
       const observed = observeRegistry(registry);
       const volume = await openVolume({ storage, registry: observed.registry, owner: MOCK_ADDRESS, name: input.volumeName });
       failReadsWhenFlagged(volume);
-      return { volume, owner: MOCK_ADDRESS, chain: "calibration", encrypted: false, volumeName: input.volumeName, cas: observed.cas };
+      return { volume, owner: MOCK_ADDRESS, chain: "calibration", encrypted: false, volumeName: input.volumeName, cas: observed.cas, datasetId: chooseDataset(datasets(), loadLastDataset(MOCK_CHAIN_ID, MOCK_ADDRESS)).selectedId ?? "" };
     },
     async reopen() {
       return null;

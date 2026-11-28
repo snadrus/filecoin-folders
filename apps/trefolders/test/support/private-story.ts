@@ -81,9 +81,11 @@ export async function runPrivateStory(io: StoryIO): Promise<void> {
   await item.waitFor({ timeout: 120_000 });
   const badge = await item.getByTestId("dataset-visibility").getAttribute("data-visibility");
   await item.click();
-  await waitFor(page, 5 * 60_000, "private drive open", async () => {
+  await waitFor(page, 5 * 60_000, "private dataset open", async () => {
     if (await visible(page, "open-drive")) await page.getByTestId("open-drive").click().catch(() => undefined);
-    return (await visible(page, "file-input")) && !(await visible(page, "drive-loading"));
+    const openId = (await page.getByTestId("open-dataset").getAttribute("data-dataset-id").catch(() => "")) || "";
+    const reading = /Reading your folders from Filecoin/i.test((await page.locator("body").innerText().catch(() => "")).replace(/\s+/g, " "));
+    return openId === id && !(await visible(page, "drive-loading")) && !reading;
   });
   await openMenu(page);
   const current = (await page.getByTestId("current-visibility").innerText().catch(() => "")).trim();
@@ -107,8 +109,25 @@ export async function runPrivateStory(io: StoryIO): Promise<void> {
   }, 5_000);
   await snap(page, "private-uploaded");
   steps.txlogAfterUpload = await page.locator("[data-testid=activity-item]").evaluateAll((els) => els.map((el) => `${(el as HTMLElement).dataset.status}:${el.textContent?.replace(/\s+/g, " ").trim().slice(0, 120)}`)).catch(() => []);
-  steps.privateUpload = { ok: true, file: name, seconds: secUpload };
-  say(`uploaded ${name} in ${secUpload}s`);
+  const copies = await page.evaluate((datasetId) => {
+    const rows: { datasetId: string; key: string }[] = [];
+    for (const [key, raw] of Object.entries(localStorage)) {
+      if (!/copies/i.test(key) || !raw) continue;
+      try {
+        const parsed = JSON.parse(raw) as Record<string, Array<{ datasetId?: string }>>;
+        for (const copies of Object.values(parsed)) {
+          for (const copy of copies ?? []) if (copy?.datasetId) rows.push({ datasetId: copy.datasetId, key });
+        }
+      } catch {
+        /* ignore */
+      }
+    }
+    return rows;
+  }, id);
+  const copyIds = [...new Set(copies.map((c) => c.datasetId))];
+  if (copyIds.length && !copyIds.includes(id)) throw new Error(`upload landed in dataset #${copyIds.join(",")} not the open #${id}`);
+  steps.privateUpload = { ok: true, file: name, seconds: secUpload, datasetId: id, copyDatasetIds: copyIds };
+  say(`uploaded ${name} in ${secUpload}s (dataset #${id}${copyIds.length ? `, copies ${copyIds.join(",")}` : ""})`);
 
   // 4. Share link; a guest (fresh browser, no account) opens it.
   const entry = page.getByTestId("entry").filter({ hasText: name }).first();
