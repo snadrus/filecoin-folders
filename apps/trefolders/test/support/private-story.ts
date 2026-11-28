@@ -136,11 +136,19 @@ export async function runPrivateStory(io: StoryIO): Promise<void> {
   if (anon === 200) throw new Error("private piece readable anonymously");
 
   // 5. Delete the file forever (schedules the piece removal with the session key).
-  await page.getByTestId("entry").filter({ hasText: name }).first().click({ button: "right" });
-  await page.getByRole("button", { name: /Move to trash/ }).first().click();
+  const openContext = async (action: RegExp) => {
+    await page.getByTestId("entry").filter({ hasText: name }).first().click({ button: "right" });
+    const menu = page.getByTestId("context-menu");
+    await menu.waitFor({ timeout: 10_000 });
+    await page.evaluate(() => Promise.all((document.querySelector("[data-testid=context-menu]")?.getAnimations() ?? []).map((a) => a.finished.catch(() => undefined))));
+    await menu.getByRole("button", { name: action }).click();
+    await menu.waitFor({ state: "hidden", timeout: 10_000 }).catch(() => undefined);
+  };
+  await openContext(/Move to trash/);
   await page.getByTestId("nav-trash").click();
-  await page.getByTestId("entry").filter({ hasText: name }).first().click({ button: "right" });
-  await page.getByRole("button", { name: /Delete forever/ }).first().click();
+  await page.getByTestId("entry").filter({ hasText: name }).first().waitFor({ timeout: 30_000 });
+  await openContext(/Delete forever/);
+  await waitFor(page, 30_000, "Save changes after Delete forever", async () => visible(page, "save-changes"), 500);
   // Trash and Delete forever are staged edits: Save commits them and schedules the released piece's removal.
   await snap(page, "private-delete-staged");
   await page.getByTestId("save-changes").click({ timeout: 60_000 });

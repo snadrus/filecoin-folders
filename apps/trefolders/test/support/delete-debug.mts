@@ -41,11 +41,18 @@ try {
   await page.getByTestId("file-input").setInputFiles({ name, mimeType: "text/plain", buffer: Buffer.from("delete me\n") });
   await until(600_000, "uploaded", async () => (await page.getByTestId("entry").filter({ hasText: name }).count()) > 0 && !(await vis("save-changes")) && /complete/i.test(await page.getByTestId("upload-panel").innerText().catch(() => "")));
   say("uploaded; ops: " + (await ops()).slice(0, 800));
-  await page.getByTestId("entry").filter({ hasText: name }).first().click({ button: "right" });
-  await page.getByRole("button", { name: /Move to trash/ }).first().click();
+  const openContext = async (action: RegExp) => {
+    await page.getByTestId("entry").filter({ hasText: name }).first().click({ button: "right" });
+    const menu = page.getByTestId("context-menu");
+    await menu.waitFor({ timeout: 10_000 });
+    await page.evaluate(() => Promise.all((document.querySelector("[data-testid=context-menu]")?.getAnimations() ?? []).map((a) => a.finished.catch(() => undefined))));
+    await menu.getByRole("button", { name: action }).click();
+    await menu.waitFor({ state: "hidden", timeout: 10_000 }).catch(() => undefined);
+  };
+  await openContext(/Move to trash/);
   await page.getByTestId("nav-trash").click();
-  await page.getByTestId("entry").filter({ hasText: name }).first().click({ button: "right" });
-  await page.getByRole("button", { name: /Delete forever/ }).first().click();
+  await page.getByTestId("entry").filter({ hasText: name }).first().waitFor({ timeout: 30_000 });
+  await openContext(/Delete forever/);
   await page.waitForTimeout(1500);
   await snap("staged");
   say("pre-save store: " + JSON.stringify(await page.evaluate(() => Object.keys(localStorage).filter((k) => /copies|replication|removal/.test(k)).map((k) => `${k}=${(localStorage.getItem(k) || "").slice(0, 500)}`))).slice(0, 1500));
