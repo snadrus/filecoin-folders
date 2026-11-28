@@ -457,6 +457,7 @@ export function createSponsorCore(config: SponsorConfig, deps: SponsorDeps = {})
   }
 
   /** admin allowDataSet + provider createDataSet with the keyless signature (r = s = 1, v = 27). */
+  const DATASET_RETRY_MS = 10_000;
   async function openDataset(account: Address, metadata: Record<string, string>): Promise<{ dataSetId: string; txHash: Hex }> {
     if (deps.openDataset) return deps.openDataset(account, metadata);
     const keys = Object.keys(metadata).sort();
@@ -493,11 +494,18 @@ export function createSponsorCore(config: SponsorConfig, deps: SponsorDeps = {})
       [{ type: "address" }, { type: "uint256" }, { type: "string[]" }, { type: "string[]" }, { type: "bytes" }],
       [account, clientDataSetId, keys, values, signature],
     );
-    let created: { txHash: Hex };
-    try {
-      created = await createDataSetApiRequest({ serviceURL, recordKeeper: FWSS, extraData });
-    } catch (error) {
-      return failed("provider", error);
+    let created: { txHash: Hex } | undefined;
+    // Filecoin applies a tipset's messages in the next one: right after allowDataSet's receipt the provider's gas
+    // estimate can still see the old state and FWSS answers InvalidSignature (keyless signer not logged in yet).
+    // Retry that case for about a minute instead of failing the user's dataset (found on FOC devnet).
+    for (let attempt = 0; !created; attempt++) {
+      try {
+        created = await createDataSetApiRequest({ serviceURL, recordKeeper: FWSS, extraData });
+      } catch (error) {
+        const text = `${error instanceof Error ? error.message : String(error)} ${(error as { details?: string })?.details ?? ""}`;
+        if (attempt >= 6 || !/InvalidSignature/.test(text)) return failed("provider", error);
+        await new Promise((resolve) => setTimeout(resolve, DATASET_RETRY_MS));
+      }
     }
     let receipt: Awaited<ReturnType<typeof receiptWait>>;
     try {
