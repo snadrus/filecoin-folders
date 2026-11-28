@@ -181,4 +181,46 @@ describe("gas budget", () => {
       expect((e as GasBudgetError).limit).toBe("ip");
     }
   });
+
+  it("lets a 30%-padded terminateService estimate (~574M gas) through the default per-tx cap", () => {
+    const defaults = limitsFromEnv({
+      SPONSOR_GAS_HOURLY_FIL: "1",
+      SPONSOR_GAS_BURST_FIL: "1",
+      SPONSOR_GAS_DAILY_FIL: "1",
+      SPONSOR_GAS_LIFETIME_BASE_FIL: "1",
+      SPONSOR_GAS_TX_MAX_FEE_FIL: "1",
+      SPONSOR_GAS_FIL_FLOOR_FIL: "0.05",
+    });
+    expect(defaults.txMaxGas).toBe(1_000_000_000n);
+    const gas = 573_540_834n; // observed live on Calibration for sponsored terminateService
+    const maxFeePerGas = 100n;
+    const cost = reservedCostWei(gas, maxFeePerGas);
+    const state = emptyGasState();
+    reserveGas(state, defaults, {
+      account: "0xabc",
+      reservationId: "term",
+      costWei: cost,
+      gas,
+      maxFeePerGas,
+      lifetimeCapWei: lifetimeCapWei(1, defaults),
+      sponsorFilWei: fil("1"),
+      now: now0,
+    });
+    expect(state.reservations.term?.amount).toBe(cost.toString());
+    try {
+      reserveGas(state, defaults, {
+        account: "0xabc",
+        reservationId: "over",
+        costWei: 1n,
+        gas: 1_000_000_001n,
+        maxFeePerGas,
+        lifetimeCapWei: lifetimeCapWei(1, defaults),
+        sponsorFilWei: fil("1"),
+        now: now0,
+      });
+      throw new Error("expected throw");
+    } catch (e) {
+      expect((e as GasBudgetError).limit).toBe("tx-gas");
+    }
+  });
 });
