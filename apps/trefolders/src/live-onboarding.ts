@@ -2,7 +2,7 @@ import { ipfsSha256, withPieceFallback } from "./piece-fallback.js";
 import { createWithAdoption } from "./create-recovery.js";
 import { reportLoadStep } from "./load-steps.js";
 import { walletWithPublicReads } from "./split-transport.js";
-import { withTransientRetry } from "fil-folders";
+import { retryTransient, withTransientRetry } from "fil-folders";
 import { INTENTS, intentText, sessionIntent, watchWalletPrompts, withWalletIntent, labelMigration } from "./wallet-prompts.js";
 import { calibration, mainnet, type Chain } from "@filoz/synapse-core/chains";
 import { isLegacyRegistry } from "./onboarding-logic.js";
@@ -491,7 +491,7 @@ export function createLiveOnboarding(options: LiveOnboardingOptions = {}): Onboa
       transport: publicTransport(choice),
       source: "fifolders",
     });
-    const found = await synapse.storage.findDataSets({ address: owner() });
+    const found = await retryTransient(() => synapse.storage.findDataSets({ address: owner() }));
     // Terminated (pdpEndEpoch set) data sets are on their way out: not offered any more.
     const remote = found.filter((dataset) => dataset.isLive !== false && !((dataset as { pdpEndEpoch?: bigint }).pdpEndEpoch ?? 0n)).map((dataset) => toDataset(choice, dataset));
     const pending = loadPending(choice, owner());

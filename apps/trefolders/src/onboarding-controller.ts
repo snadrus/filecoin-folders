@@ -1,3 +1,4 @@
+import { retryTransient } from "fil-folders";
 import type { ChainReport } from "./chain-step.js";
 import type { DriveApp } from "./drive-app.js";
 import { canEnter, isSessionPermissionError, type WalletPanel } from "./onboarding-logic.js";
@@ -111,7 +112,7 @@ export async function prepareOnboarding(app: DriveApp, io: OnboardingIO): Promis
       } catch (error) {
         console.error("TreFolders dataset", error);
         // The sponsor may already have created the dataset when the client lost the response.
-        const recovered = await io.snapshot({ chain, volumeName }).catch(() => null);
+        const recovered = await retryTransient(() => io.snapshot({ chain, volumeName })).catch(() => null);
         const adoptedId = recovered ? newDatasetId(beforeIds, recovered.datasets) : undefined;
         if (recovered && adoptedId) {
           io.selectDataset(adoptedId, chain);

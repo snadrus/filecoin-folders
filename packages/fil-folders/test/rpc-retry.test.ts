@@ -10,6 +10,8 @@ describe("transient RPC errors", () => {
   it("recognizes glif's future-epoch, header-not-found and null-round errors, not real failures", () => {
     expect(isTransientRpcError(glifFuture())).toBe(true);
     expect(isTransientRpcError(new Error("header not found"))).toBe(true);
+    expect(isTransientRpcError(new TypeError("Failed to fetch"))).toBe(true);
+    expect(isTransientRpcError(new Error("net::ERR_NETWORK_CHANGED"))).toBe(true);
     expect(isTransientRpcError(new Error("wrapped", { cause: new Error("requested epoch was a null round") }))).toBe(true);
     expect(isTransientRpcError(new Error("execution reverted"))).toBe(false);
     // MetaMask wraps every upstream failure as -32603 "Internal JSON-RPC error": only retry when the cause says lagging node.
