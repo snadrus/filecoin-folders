@@ -27,7 +27,7 @@ describe("createWithAdoption", () => {
     expect(creates).toBe(1);
   });
 
-  it("retries create if no new dataset appears, then succeeds", async () => {
+  it("retries create if a healthy list shows no new dataset, then succeeds", async () => {
     let creates = 0;
     const made = await createWithAdoption({
       listIds: async () => ["1"],
@@ -41,6 +41,27 @@ describe("createWithAdoption", () => {
     });
     expect(made).toEqual({ dataSetId: "3", adopted: false });
     expect(creates).toBe(2);
+  });
+
+  it("does not retry create while listing is failing, and adopts when the list recovers", async () => {
+    let creates = 0;
+    let lists = 0;
+    const made = await createWithAdoption({
+      listIds: async () => {
+        lists += 1;
+        if (lists === 1) return ["1"];
+        if (lists === 2) throw new TypeError("Failed to fetch");
+        return ["1", "2"];
+      },
+      create: async () => {
+        creates += 1;
+        throw new TypeError("Failed to fetch");
+      },
+      adoptWaitMs: 0,
+      sleep: async () => {},
+    });
+    expect(made).toEqual({ dataSetId: "2", adopted: true });
+    expect(creates).toBe(1);
   });
 
   it("does not retry a non-transient create error", async () => {

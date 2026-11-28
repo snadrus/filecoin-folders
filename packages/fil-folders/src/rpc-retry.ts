@@ -5,7 +5,7 @@ import type { Transport } from "viem";
  * "a future epoch" on another, or a header is not found yet, or the epoch was a null round.
  * These clear up within a few blocks, so callers should wait and retry instead of failing.
  */
-const TRANSIENT = /future epoch|beyond "?latest"?|header not found|block not found|null round/i;
+const TRANSIENT = /future epoch|beyond "?latest"?|header not found|block not found|null round|Failed to fetch|fetch failed|NetworkError|ERR_NETWORK_CHANGED|ERR_INTERNET_DISCONNECTED|Load failed|ECONNRESET|ETIMEDOUT|socket hang up/i;
 
 export function isTransientRpcError(error: unknown): boolean {
   for (let e: any = error, depth = 0; e && depth < 8; e = e.cause, depth++) {
