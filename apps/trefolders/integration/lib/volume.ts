@@ -32,7 +32,10 @@ export function devnetSynapse(user: Onboarded): Synapse {
       [DeleteDataSetPermission]: user.sessionExpiry,
     },
   } as never);
-  return Synapse.create({ account: user.account, chain: dn.chain as never, transport: http(dn.rpc), source: "fifolders", sessionKey } as never) as unknown as Synapse;
+  // Same shape as sponsored-client publicTransport: a custom transport over the public RPC (the account is json-rpc).
+  const reads = http(dn.rpc)({ chain: dn.chain as never });
+  const transport = custom({ request: (args: { method: string; params?: unknown }) => reads.request(args as never) });
+  return Synapse.create({ account: user.account, chain: dn.chain as never, transport, source: "fifolders", sessionKey } as never) as unknown as Synapse;
 }
 
 /** Wallet client whose sends become session-key Executes relayed by the sponsor (sponsoredTransport, devnet edition). */

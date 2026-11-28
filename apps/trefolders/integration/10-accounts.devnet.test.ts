@@ -93,7 +93,9 @@ describe.skipIf(!run)("locked accounts on devnet", () => {
       expect(await dn.pub.readContract({ address: dn.contracts.skr, abi: skrAbi, functionName: "authorizationExpiry", args: [account, attacker, permission] })).toBe(0n);
     }
     // The browser session key itself was installed by addSessionKey with FWSS scopes (that is how uploads work).
-    expect(await dn.pub.readContract({ address: dn.contracts.skr, abi: skrAbi, functionName: "authorizationExpiry", args: [account, session.id!.address, CreateDataSetPermission] })).toBeGreaterThan(0n);
+    expect(await dn.pub.readContract({ address: dn.contracts.skr, abi: skrAbi, functionName: "authorizationExpiry", args: [account, session.id!.address, AddPiecesPermission] })).toBeGreaterThan(0n);
+    // ...but never CreateDataSet: new datasets only go through requestDataSet at approved providers (V3).
+    expect(await dn.pub.readContract({ address: dn.contracts.skr, abi: skrAbi, functionName: "authorizationExpiry", args: [account, session.id!.address, CreateDataSetPermission] })).toBe(0n);
   });
 
   it("R-SEC-05 R-SEC-06: the sponsor (factory admin) can sweep only unassigned or retired spares, always to the fixed treasury; never an assigned account", async () => {

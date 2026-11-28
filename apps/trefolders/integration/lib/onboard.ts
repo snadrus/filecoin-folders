@@ -21,7 +21,12 @@ export async function onboard(sp: Sponsor, usd = 10): Promise<Onboarded> {
   const account = getAddress(credit.account);
   const session = sessionIdentity(account);
   const sessionExpiry = BigInt(Math.floor(Date.now() / 1000) + 7 * 86_400);
-  const out = await relay(sp, account, passkey, { target: account, data: addSessionKeyData(session.address, sessionExpiry) });
+  // Like sponsored-client withHandoverRetry: right after the handover the node may still serve pre-assign state.
+  let out = await relay(sp, account, passkey, { target: account, data: addSessionKeyData(session.address, sessionExpiry) });
+  for (let i = 0; i < 20 && out.status === 400 && /no passkey owner/.test(out.json.error ?? ""); i++) {
+    await new Promise((resolve) => setTimeout(resolve, 3_000));
+    out = await relay(sp, account, passkey, { target: account, data: addSessionKeyData(session.address, sessionExpiry) });
+  }
   if (out.status !== 200 || !out.json.hash) throw new Error(`addSessionKey relay failed: ${JSON.stringify(out.json)}`);
   if ((await mined(out.json.hash)).status !== "success") throw new Error("addSessionKey reverted");
   return { passkey, account, session, sessionExpiry };
