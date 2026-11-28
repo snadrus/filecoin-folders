@@ -983,6 +983,20 @@ describe("sponsor server (fake chain)", () => {
     expect(sponsor.state.pool[account]).toMatchObject({ status: "retired", error: "retired: older than max pool age" });
   });
 
+  it("retires a spare that carries a public data set even when the sponsor USDFC is below owed credits (retiring brings USDFC back)", async () => {
+    const { sponsor, terminated, sponsorUsdfc, payAccounts } = await start({ pool: 0, poolCare: { minRunwayDays: 45, topUpMonths: 3, maxAgeDays: 90 } });
+    const legacy = "0x00000000000000000000000000000000000000B2" as Address;
+    sponsor.state.pool[legacy] = { account: legacy, salt: "2", sessionExpiry: String(Math.floor(Date.now() / 1000) + 86_400), status: "ready", hashes: [], factory: sponsor.config.factory, dataSetId: "998", providerId: "2" } as never;
+    payAccounts.set(legacy.toLowerCase(), [3n * 10n ** 18n, 5n * 10n ** 17n, 10n ** 18n / 86_400n, 1000n]);
+    // A paid credit is waiting for USDFC the sponsor does not hold: the old gate refused the very action that refills it.
+    sponsor.state.credits.cs_waiting = { status: "awaiting-funds", usdfc: (10n ** 18n).toString(), hashes: [] } as never;
+    sponsorUsdfc.value = 5n * 10n ** 17n;
+    const tick = await sponsor.cronTick();
+    expect(tick.care.retired).toContain(legacy);
+    expect(terminated.some((row) => row.account === legacy)).toBe(true);
+    expect(sponsor.state.pool[legacy]!.status).toBe("retired");
+  });
+
   it("skips pool care when the sponsor is under the 0.05 FIL floor", async () => {
     const { sponsor, sponsorFil, payAccounts, terminated } = await start({ pool: 1, poolCare: { minRunwayDays: 45, topUpMonths: 3, maxAgeDays: 90 } });
     await sponsor.refillPool();

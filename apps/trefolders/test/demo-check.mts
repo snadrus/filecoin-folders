@@ -31,6 +31,7 @@ async function until(ms: number, label: string, fn: () => Promise<boolean>, ever
   throw new Error(`timeout: ${label}`);
 }
 async function step<T>(name: string, fn: () => Promise<T>, note: (v: T) => string = () => ""): Promise<T | undefined> {
+  if (process.env.DEMO_ONLY_PUBLIC === "1" && /^[457]/.test(name)) return undefined;
   const s = Date.now();
   say(`▶ ${name}`);
   try {
@@ -61,6 +62,10 @@ async function chainSets(payer: string): Promise<DS[]> {
 const browser = await chromium.launch({ args: ["--no-sandbox", "--disable-dev-shm-usage"] });
 const ctx = await browser.newContext({ viewport: { width: 1280, height: 800 } });
 const page = await ctx.newPage();
+page.on("response", async (r) => {
+  if (!r.url().startsWith(WORKER) || r.status() < 400) return;
+  say(`sponsor ${r.request().method()} ${new URL(r.url()).pathname} -> ${r.status()} ${(await r.text().catch(() => "")).slice(0, 160)}`);
+});
 page.on("dialog", (d) => void d.accept());
 const consoleErrors: string[] = [];
 page.on("console", (m) => { if (m.type() === "error") consoleErrors.push(m.text().slice(0, 200)); });
@@ -76,6 +81,15 @@ let sessionId = "";
 const status0 = MOCK ? null : await (await fetch(`${WORKER}/status`, { headers: { "user-agent": "Mozilla/5.0" } })).json();
 if (status0) say(`sponsor funds ${status0.funds?.level} usdfc=${status0.funds?.usdfc} pool.ready=${status0.pool?.ready}`);
 
+const RESUME = process.env.DEMO_RESUME || ""; // path of a saved demo-check credential: reuse that account (skips 1-3)
+const payerFromStorage = (p: Page) =>
+  p.evaluate(() => {
+    for (const key of Object.keys(localStorage)) {
+      const m = /fifolders:session:[^:]+:(0x[0-9a-fA-F]{40})/.exec(key);
+      if (m) return m[1];
+    }
+    return "";
+  });
 const openMenu = async (p: Page) => {
   await p.keyboard.press("Escape").catch(() => undefined);
   if (!(await visible(p, "account-menu"))) await p.getByTestId("account").click().catch(() => undefined);
@@ -104,7 +118,13 @@ const entry = (p: Page, name: string) => p.getByTestId("entry").filter({ hasText
 async function reloadDrive(p: Page) {
   if (MOCK) return 0; // the mock chain lives in memory: a reload would wipe it
   await p.reload({ waitUntil: "networkidle" });
-  return waitDrive(p);
+  try {
+    return await waitDrive(p, 4 * 60_000);
+  } catch (e) {
+    await snap(p, "reload-stuck");
+    say(`reload stuck: ${(await body(p)).slice(0, 300)}`);
+    throw e;
+  }
 }
 async function contextAction(p: Page, name: string, action: RegExp) {
   await entry(p, name).click({ button: "right" });
@@ -129,6 +149,7 @@ async function waitUpload(p: Page, name: string) {
   return until(10 * 60_000, `upload ${name}`, async () => {
     const err = await p.locator("[data-testid=activity-item][data-status=error]").count();
     if (err) throw new Error(`upload error: ${(await p.getByTestId("activity").innerText().catch(() => "")).slice(0, 300)}`);
+    if (/upload(s)? failed/i.test(await p.getByTestId("upload-title").innerText().catch(() => ""))) throw new Error(`upload failed: ${(await p.getByTestId("toast").first().innerText().catch(() => "")).replace(/\s+/g, " ").slice(0, 300)}`);
     const there = (await p.getByTestId("entry").filter({ hasText: name }).count()) > 0;
     const busy = (await p.locator(".upload-row[data-status=uploading]").count()) > 0 || /uploading|waiting/i.test(await p.getByTestId("upload-title").innerText().catch(() => ""));
     return there && !busy;
@@ -136,14 +157,28 @@ async function waitUpload(p: Page, name: string) {
 }
 
 try {
-  if (MOCK) {
+  if (RESUME) {
+    const saved = JSON.parse((await import("node:fs")).readFileSync(RESUME, "utf8")) as { credentials: Array<Record<string, unknown>> };
+    for (const credential of saved.credentials) await cdp.send("WebAuthn.addCredential", { authenticatorId, credential } as never);
+    await step("resume: sign in with saved passkey, open private drive", async () => {
+      await page.goto(SITE, { waitUntil: "networkidle" });
+      await page.getByTestId("chain-calibration").click().catch(() => undefined);
+      const sec = await waitDrive(page, 8 * 60_000);
+      payer = process.env.DEMO_PAYER || (await payerFromStorage(page));
+      const sets = await chainSets(payer);
+      privateId = sets.find((d) => d.metadata?.read === "restricted")?.dataSetId.toString() ?? "";
+      await snap(page, "resume-drive");
+      return `payer ${payer.slice(0, 8)}… private #${privateId} drive in ${sec}s`;
+    }, (v) => String(v));
+  } else if (MOCK) {
     await page.goto(`${SITE}/?onboard=1&pay=ready&datasets=1`);
     await page.getByTestId("connect-wallet").click();
     await waitDrive(page, 60_000);
-  } else {
+  }
+  if (!MOCK && !RESUME) {
     // 1. Account.
     await step("1 create account (passkey)", async () => {
-      await page.goto(SITE, { waitUntil: "networkidle" });
+      await page.goto(process.env.DEMO_USD ? `${SITE}/?usd=${process.env.DEMO_USD}` : SITE, { waitUntil: "networkidle" });
       await page.getByTestId("chain-calibration").click().catch(() => undefined);
       await snap(page, "landing");
       const label = (await page.getByTestId("passkey-new").first().innerText()).trim();
@@ -153,8 +188,7 @@ try {
       const creds = await cdp.send("WebAuthn.getCredentials", { authenticatorId });
       writeFileSync(CRED, JSON.stringify({ authenticatorId, rpId: "fifolders.scionbase.ai", credentials: creds.credentials }));
       chmodSync(CRED, 0o600);
-      payer = (await page.getByTestId("account").getAttribute("title")) || "";
-      return `button "${label}"; payer ${payer.slice(0, 8)}…; pay button: ${(await page.getByTestId("fix-payments").first().innerText()).trim()}`;
+      return `button "${label}"; pay button: ${(await page.getByTestId("fix-payments").first().innerText()).trim()}`;
     }, (v) => String(v));
     // 2. Stripe.
     await step("2 Stripe first-purchase (4242, test mode)", async () => {
@@ -164,8 +198,23 @@ try {
       const text = await body(page);
       const price = /\$\s?[0-9]+\.[0-9]{2}/.exec(text)?.[0] ?? "?";
       await snap(page, "stripe-checkout");
-      await payOnPage(page, { email: "trefolders-demo-check@example.com", screenshot: `${OUT}/stripe-fail.png` });
+      say(`checkout session ${sessionId.slice(0, 14)}…`);
+      for (let attempt = 1; ; attempt += 1) {
+        try {
+          await payOnPage(page, { email: "trefolders-demo-check@example.com", screenshot: `${OUT}/stripe-fail-${attempt}.png` });
+          break;
+        } catch (e) {
+          if (attempt >= 3 || /fifolders\.scionbase\.ai/.test(page.url())) { if (/fifolders\.scionbase\.ai/.test(page.url())) break; throw e; }
+          say(`Stripe attempt ${attempt} failed (${String(e).slice(0, 80)}); reloading checkout`);
+          await page.reload({ waitUntil: "domcontentloaded" }).catch(() => undefined);
+        }
+      }
       await page.waitForURL(/fifolders\.scionbase\.ai/, { timeout: 150_000 });
+      await until(5 * 60_000, "worker assigned an account", async () => {
+        const c = (await (await fetch(`${WORKER}/credits?session=${sessionId}`, { headers: { "user-agent": "Mozilla/5.0" } })).json().catch(() => ({}))) as { account?: string; status?: string };
+        if (c.account) payer = c.account;
+        return Boolean(c.account);
+      }, 2_000);
       return price;
     }, (v) => `checkout total ${v}`);
     // 3. Handover + private dataset from onboarding.
@@ -173,7 +222,6 @@ try {
     await step("3 onboarding finishes: private dataset created, drive opens", async () => {
       const sec = await waitDrive(page, 12 * 60_000);
       await snap(page, "drive-ready");
-      payer = payer || (await page.getByTestId("account").getAttribute("title")) || "";
       const sets = await chainSets(payer);
       const priv = sets.filter((d) => d.metadata?.read === "restricted");
       if (!priv.length) throw new Error(`no restricted dataset on chain; sets=${JSON.stringify(sets.map((d) => ({ id: d.dataSetId.toString(), meta: d.metadata }))).slice(0, 300)}`);

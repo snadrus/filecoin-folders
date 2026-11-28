@@ -255,7 +255,7 @@ export interface SponsorResponse {
 export const CORS_HEADERS = { "content-type": "application/json", "access-control-allow-origin": "*", "access-control-allow-headers": "content-type" } as const;
 
 export class HttpError extends Error {
-  constructor(readonly status: number, message: string) {
+  constructor(readonly status: number, message: string, readonly extra?: Record<string, unknown>) {
     super(message);
   }
 }
@@ -447,13 +447,41 @@ export function createSponsorCore(config: SponsorConfig, deps: SponsorDeps = {})
     return hash;
   }
 
+  async function creditPosition(account: Address): Promise<{ available: string; lockup: string }> {
+    const epoch = await pub.getBlockNumber();
+    const [funds, lockupCurrent, lockupRate, settledAt] = (await pub.readContract({ address: PAY, abi: payAbi, functionName: "accounts", args: [USDFC, account] })) as readonly bigint[];
+    const settled = settledPayAccount(funds, lockupCurrent, lockupRate, settledAt, epoch);
+    return { available: formatUnits(settled.available, 18), lockup: formatUnits(settled.lockup, 18) };
+  }
+
   /** admin allowDataSet + provider createDataSet with the keyless signature (r = s = 1, v = 27). */
   async function openDataset(account: Address, metadata: Record<string, string>): Promise<{ dataSetId: string; txHash: Hex }> {
     if (deps.openDataset) return deps.openDataset(account, metadata);
     const keys = Object.keys(metadata).sort();
     const values = keys.map((key) => String(metadata[key]));
     const clientDataSetId = BigInt(Date.now());
-    await relayer.relay({ to: account, label: `allowDataSet ${account}`, data: encodeFunctionData({ abi: lockedAccountAbi, functionName: "allowDataSet", args: [config.providerId, clientDataSetId, keys, values] }) });
+    // Any chain/provider failure below used to surface as a bare 500 "internal error": say what happened, and for a
+    // lack of credits answer 402 with the buyer's available amount so the app can ask for a top-up.
+    const failed = async (what: string, error: unknown): Promise<never> => {
+      if (error instanceof HttpError) throw error;
+      const text = (error instanceof Error ? `${error.message} ${(error as { shortMessage?: string; details?: string }).shortMessage ?? ""} ${(error as { details?: string }).details ?? ""}` : String(error)).replace(/\s+/g, " ").trim();
+      const position = await creditPosition(account).catch(() => undefined);
+      console.error(`[sponsor] open data set for ${account}: ${what}: ${describeError(error)}`);
+      const lacking = /insufficient|lockup|allowance|not enough|funds|balance|exceed/i.test(text);
+      if (lacking) {
+        throw new HttpError(402, "Not enough storage credits to open another data set. Add credits, then try again.", {
+          code: "insufficient_credits",
+          ...(position ? { availableUsdfc: position.available, lockedUsdfc: position.lockup } : {}),
+          stage: what,
+        });
+      }
+      throw new HttpError(502, `Could not open the data set (${what}): ${text.slice(0, 200)}`, { code: "dataset_open_failed", stage: what, ...(position ? { availableUsdfc: position.available } : {}) });
+    };
+    try {
+      await relayer.relay({ to: account, label: `allowDataSet ${account}`, data: encodeFunctionData({ abi: lockedAccountAbi, functionName: "allowDataSet", args: [config.providerId, clientDataSetId, keys, values] }) });
+    } catch (error) {
+      return failed("allow", error);
+    }
     const provider = (await getPDPProvider(pub as never, { providerId: config.providerId } as never)) as { pdp?: { serviceURL?: string }; products?: { PDP?: { data?: { serviceURL?: string } } } };
     const serviceURL = provider.pdp?.serviceURL ?? provider.products?.PDP?.data?.serviceURL;
     if (!serviceURL) throw new HttpError(502, `provider ${config.providerId} has no PDP service URL`);
@@ -463,9 +491,19 @@ export function createSponsorCore(config: SponsorConfig, deps: SponsorDeps = {})
       [{ type: "address" }, { type: "uint256" }, { type: "string[]" }, { type: "string[]" }, { type: "bytes" }],
       [account, clientDataSetId, keys, values, signature],
     );
-    const created = await createDataSetApiRequest({ serviceURL, recordKeeper: FWSS, extraData });
-    const receipt = await receiptWait(created.txHash);
-    if (receipt.status !== "success") throw new HttpError(502, `createDataSet reverted: ${created.txHash}`);
+    let created: { txHash: Hex };
+    try {
+      created = await createDataSetApiRequest({ serviceURL, recordKeeper: FWSS, extraData });
+    } catch (error) {
+      return failed("provider", error);
+    }
+    let receipt: Awaited<ReturnType<typeof receiptWait>>;
+    try {
+      receipt = await receiptWait(created.txHash);
+    } catch (error) {
+      return failed("confirm", error);
+    }
+    if (receipt.status !== "success") throw new HttpError(402, "The data set could not be opened (likely not enough storage credits). Add credits, then try again.", { code: "insufficient_credits", stage: "reverted", hash: created.txHash });
     const log = receipt.logs.find((entry) => getAddress(entry.address) === PDP && entry.topics[1]);
     if (!log?.topics[1]) throw new HttpError(502, "createDataSet receipt has no DataSetCreated log");
     return { dataSetId: BigInt(log.topics[1]).toString(), txHash: created.txHash };
@@ -1717,13 +1755,15 @@ export function createSponsorCore(config: SponsorConfig, deps: SponsorDeps = {})
     return { available: settled.available, lockup: settled.lockup, rate: lockupRate, runwayDays: days };
   }
 
-  function canSpendForPoolCare(funds: { fil: bigint; usdfc: bigint }, usdfcNeed: bigint): string | null {
+  /** `usdfcNeed` null = the action spends no USDFC (retiring a spare sweeps its USDFC back), so only FIL gas is gated. */
+  function canSpendForPoolCare(funds: { fil: bigint; usdfc: bigint }, usdfcNeed: bigint | null): string | null {
     if (funds.fil < filFloor() || funds.fil < minFil()) return `FIL floor ${formatUnits(filFloor(), 18)}`;
-    if (funds.usdfc < pendingUsdfc() + usdfcNeed) return "sponsor USDFC reserved for paid credits";
+    if (usdfcNeed !== null && funds.usdfc < pendingUsdfc() + usdfcNeed) return "sponsor USDFC reserved for paid credits";
     return null;
   }
 
-  async function withCareGas<T>(account: Address, work: () => Promise<T>): Promise<T> {
+  /** `admin`: the sponsor retiring its own spare is not user gas, so the per-account lifetime cap (spent building the spare) does not apply. */
+  async function withCareGas<T>(account: Address, work: () => Promise<T>, opts: { admin?: boolean } = {}): Promise<T> {
     if (!state.gas) state.gas = { budget: emptyGasState() };
     const funds = await sponsorFunds();
     const reservationId = `pool-care:${account}:${now()}`;
@@ -1734,7 +1774,7 @@ export function createSponsorCore(config: SponsorConfig, deps: SponsorDeps = {})
       costWei: cost,
       gas: 1n,
       maxFeePerGas: cost,
-      lifetimeCapWei: lifetimeCapWei(0, gasLimits),
+      lifetimeCapWei: opts.admin ? lifetimeCapWei(0, gasLimits) * 20n : lifetimeCapWei(0, gasLimits),
       sponsorFilWei: funds.fil,
       sessionKey: null,
       ip: null,
@@ -1835,7 +1875,7 @@ export function createSponsorCore(config: SponsorConfig, deps: SponsorDeps = {})
       // M2: a purchase may have taken this spare while we awaited the chain.
       if (entry.status !== "ready" || assigningNow.has(entry.account)) continue;
       if (action === "retire") {
-        const blocked = canSpendForPoolCare(funds, 0n);
+        const blocked = canSpendForPoolCare(funds, null);
         if (blocked) {
           entry.care = { at: new Date(now()).toISOString(), action: "skip", error: blocked };
           out.skipped.push({ account: entry.account, reason: blocked });
@@ -1845,7 +1885,7 @@ export function createSponsorCore(config: SponsorConfig, deps: SponsorDeps = {})
         entry.status = "trimming";
         save();
         try {
-          const hash = await withCareGas(entry.account, () => terminateSpareDataset(entry));
+          const hash = await withCareGas(entry.account, () => terminateSpareDataset(entry), { admin: true });
           let result: SweepResult;
           try {
             result = await sweepAccount(pub, relayer, entry.account, config.network);
@@ -2190,7 +2230,7 @@ export function createSponsorCore(config: SponsorConfig, deps: SponsorDeps = {})
       console.error(`[sponsor] ${req.method} ${req.url}: ${describeError(error)}`);
       // Internal (non-HTTP) errors can carry RPC URLs or provider detail: log them, answer generically.
       const message = error instanceof HttpError ? error.message : "internal error";
-      return { status, body: { error: message }, headers };
+      return { status, body: { error: message, ...(error instanceof HttpError ? error.extra : {}) }, headers };
     }
   }
 
