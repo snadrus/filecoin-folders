@@ -67,7 +67,7 @@ import {
   skipLivePricing,
   type CostQuote,
 } from "./pricing.js";
-import type { CasObserver, ChainChoice } from "./session.js";
+import { volumeStorageName, type CasObserver, type ChainChoice } from "./session.js";
 import {
   autoSaveUploads,
   bytesToB64,
@@ -2186,7 +2186,7 @@ export class DriveApp {
     if (!form) return;
     if (form.dataset.testid === "connect") {
       const data = new FormData(form);
-      const volumeName = String(data.get("volume") ?? "").trim() || "My Drive";
+      const volumeName = volumeStorageName(String(data.get("volume") ?? ""));
       const encrypt = form.querySelector<HTMLInputElement>("[data-testid=encrypt]")?.checked ?? false;
       // Gasless sign-in uses submit buttons (passkey choices; "Connect full wallet" defers to the full-wallet picker).
       const submitter = (event as SubmitEvent).submitter as HTMLButtonElement | null;

@@ -24,6 +24,7 @@ import {
 import { gatewayUrl, groupByFolder } from "./drive-pieces.js";
 import type { UnixfsEntry } from "./unixfs.js";
 import { DOCS_COSTS_URL, type Runway } from "./pricing.js";
+import { volumeLabel } from "./session.js";
 
 export interface UploadRow {
   id: string;
@@ -279,7 +280,7 @@ function renderConnect(model: ViewModel): string {
         ${chainButton("mainnet", "Mainnet", model.chain)}
       </div>
       <label class="field">Volume name
-        <input data-testid="volume-name" name="volume" value="${escapeHtml(model.volumeName)}" autocomplete="off" />
+        <input data-testid="volume-name" name="volume" value="${escapeHtml(volumeLabel(model.volumeName))}" autocomplete="off" />
       </label>
       ${isSponsored() ? sponsoredSignIn(model) : `${walletPicker(model)}
       <label class="check"><input data-testid="encrypt" name="encrypt" type="checkbox" ${model.encrypt ? "checked" : ""}/> Encrypt this volume</label>
@@ -951,11 +952,6 @@ function renderDialog(dialog: DialogState): string {
       </div>
     </form>
   </div>`;
-}
-
-/** The default volume is stored as "My Drive" (storage key, unchanged); users see "My Folders". */
-export function volumeLabel(name: string): string {
-  return name === "My Drive" ? "My Folders" : name;
 }
 
 function renderPreview(preview: PreviewState): string {

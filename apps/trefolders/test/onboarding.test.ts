@@ -3,6 +3,7 @@ import { afterEach, describe, expect, it } from "vitest";
 import { DriveApp } from "../src/drive-app.js";
 import { createMockOnboarding } from "../src/mock-onboarding.js";
 import { datasetVisibilityFor, prepareOnboarding, resumeOnboarding } from "../src/onboarding-controller.js";
+import { volumeLabel, volumeStorageName } from "../src/session.js";
 import { OPS_KEY } from "../src/ops.js";
 import {
   SESSION_PERMISSION_ERROR,
@@ -408,6 +409,7 @@ describe("dataset visibility", () => {
   });
 });
 
+
 describe("open volume follows the selected dataset", () => {
   it("creating a second dataset opens that dataset, not the previous one", async () => {
     const { app, root } = await openMockDrive();
@@ -453,6 +455,31 @@ describe("open volume follows the selected dataset", () => {
     });
     expect(app.openDatasetId).toBe("2");
     expect(app.volume).toBe(fresh);
+  });
+});
+
+describe("default volume display name", () => {
+  it("shows My Folders for the stored My Drive key and maps it back", () => {
+    expect(volumeLabel("My Drive")).toBe("My Folders");
+    expect(volumeLabel("Work")).toBe("Work");
+    expect(volumeStorageName("My Folders")).toBe("My Drive");
+    expect(volumeStorageName("")).toBe("My Drive");
+    expect(volumeStorageName("Work")).toBe("Work");
+  });
+
+  it("the connect form labels the default volume My Folders", async () => {
+    const root = document.createElement("div");
+    document.body.appendChild(root);
+    const app = new DriveApp({
+      volume: null, owner: "", chain: "calibration", encrypted: false, volumeName: "My Drive",
+      cas: { takeMerged: () => false }, felarumiUrl: "https://felarumi.example", felanumioUrl: "https://felanumio.example",
+    });
+    const io = createMockOnboarding(new URLSearchParams(""));
+    await prepareOnboarding(app, io);
+    app.mount(root);
+    await settle(app);
+    const input = root.querySelector<HTMLInputElement>("[data-testid=volume-name]");
+    expect(input?.value).toBe("My Folders");
   });
 });
 
