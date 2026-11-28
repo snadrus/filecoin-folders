@@ -30,14 +30,23 @@ describe.skipIf(!run)("sponsor on devnet", () => {
   });
   afterAll(async () => sp?.close());
 
-  it("R-POOL-01 R-POOL-02: the warm pool builds a spare: ownerless, 1 USDFC in Filecoin Pay, and no dataset", async () => {
+  // Andy 2026-11-27/28 (t123u): every spare carries ONE private dataset funded with 1 USDFC, so a buyer's drive opens at once.
+  // acffc9d built spares without a dataset; the revert is in progress in the sponsor (owner: gelato, other executor).
+  // Expected-fail until it lands; then remove `.fails`.
+  it.fails("R-POOL-01 R-POOL-02: every ready spare is ownerless with exactly one private (read=restricted) dataset and 1 USDFC in Filecoin Pay", async () => {
     await sp.sponsor.refillPool();
     const ready = Object.values(sp.sponsor.state.pool).filter((e) => e.status === "ready");
-    expect(ready).toHaveLength(1);
-    const spare = ready[0]!;
-    expect(spare.dataSetId ?? null).toBeNull();
-    expect(await payFunds(spare.account)).toBe(parseUnits("1", 18));
-    expect(await dn.pub.readContract({ address: spare.account, abi: accountAbi, functionName: "unassigned" })).toBe(true);
+    expect(ready.length).toBeGreaterThan(0);
+    const fwssView = (dn.chain.contracts as unknown as { fwssView: { address: Address; abi: unknown } }).fwssView;
+    for (const spare of ready) {
+      expect(await dn.pub.readContract({ address: spare.account, abi: accountAbi, functionName: "unassigned" })).toBe(true);
+      expect(await payFunds(spare.account)).toBe(parseUnits("1", 18));
+      const ids = (await dn.pub.readContract({ address: fwssView.address, abi: fwssView.abi as never, functionName: "getClientDataSets", args: [spare.account] })) as readonly unknown[];
+      expect(ids).toHaveLength(1);
+      expect(spare.dataSetId).toBeTruthy();
+      const [keys, values] = (await dn.pub.readContract({ address: fwssView.address, abi: fwssView.abi as never, functionName: "getAllDataSetMetadata", args: [BigInt(spare.dataSetId!)] })) as [string[], string[]];
+      expect(Object.fromEntries(keys.map((k, i) => [k, values[i]]))).toMatchObject({ read: "restricted" });
+    }
   });
 
   it("R-SEC-11: webhooks need a valid Stripe signature, test mode off mainnet, and USD", async () => {
@@ -77,6 +86,22 @@ describe.skipIf(!run)("sponsor on devnet", () => {
     expect(await dn.pub.readContract({ address: account, abi: accountAbi, functionName: "unassigned" })).toBe(false);
     const status = await sp.call<{ status: string; account: string }>(`/credits?session=${firstSessionId}`);
     expect(status.json).toMatchObject({ status: "done" });
+  });
+
+  it.fails("R-POOL-05 R-UX-10: the buyer gets the spare's private dataset at handover, so the drive can open right after Stripe confirms", async () => {
+    // Expected-fail with R-POOL-02 until spares carry a dataset again (see above).
+    const record = Object.values(sp.sponsor.state.users).find((u) => u.account && getAddress(u.account) === account)!;
+    expect(record.dataSetId).toBeTruthy();
+    const status = await sp.call<{ status: string; account?: string; dataSetId?: string }>(`/credits?session=${firstSessionId}`);
+    expect(status.json.status).toBe("done");
+    expect(String(status.json.dataSetId ?? record.dataSetId)).toBe(String(record.dataSetId));
+  });
+
+  it("R-UX-10: /credits answers done with the account as soon as the handover is sent; chain finality is reported separately as background progress", async () => {
+    const status = await sp.call<{ status: string; account?: string; finality?: string }>(`/credits?session=${firstSessionId}`);
+    expect(status.json.status).toBe("done");
+    expect(status.json.account).toBeTruthy();
+    expect(["sent", "included", "finalized"]).toContain(status.json.finality);
   });
 
   it("R-PAY-03: a replayed payment webhook does not credit twice", async () => {

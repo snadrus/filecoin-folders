@@ -53,9 +53,10 @@ against FOC devnet; `unit:`/`e2e:`/`forge:` = existing suites (`apps/trefolders/
 | ID | Requirement | Source | Coverage |
 |---|---|---|---|
 | R-POOL-01 | Pre-built spare accounts make onboarding instant: payment assigns a spare in one tx. | A 2026-11-26 | devnet:20-sponsor; unit:pool-care |
-| R-POOL-02 | A spare is ownerless, holds exactly 1 USDFC in Pay and has no dataset until the user picks one. | A 2026-11-26/28 | devnet:20-sponsor |
+| R-POOL-02 | Every ready spare is ownerless, holds 1 USDFC in Pay and has exactly one attached PRIVATE (`read=restricted`) dataset. (acffc9d's no-dataset spares were wrong.) | A 2026-11-27/28 (t123u) | devnet:20-sponsor (XFAIL until the sponsor revert lands) |
 | R-POOL-03 | Failed pool builds are retried by cron with backoff; dead spares are swept. | commit 2026-11-26/27 | unit:pool-care |
 | R-POOL-04 | Balance alerts fire before the sponsor wallet runs dry. | A 2026-11-27 | unit:balance-alerts |
+| R-POOL-05 | The handover gives the buyer the spare's private dataset immediately (no dataset creation after payment). | A 2026-11-27/28 (t123u) | devnet:20-sponsor (XFAIL until the sponsor revert lands) |
 
 ## Sponsor service
 
@@ -68,6 +69,7 @@ against FOC devnet; `unit:`/`e2e:`/`forge:` = existing suites (`apps/trefolders/
 | R-SPN-05 | The relay refuses SessionKeyRegistry targets and fund-moving calls before spending gas. | audit 2026-11-27 | devnet:20-sponsor; unit:sponsor-backend |
 | R-SPN-06 | Server errors reach users as generic messages; details go to logs/alerts only. | A 2026-11-27 | unit:friendly-error |
 | R-SPN-07 | Every response (including a Durable Object reset during deploy) carries CORS; resets answer 503 + Retry-After. | A 2026-11-27 | devnet:20-sponsor; unit:worker-reset |
+| R-SPN-11 | Opening a dataset survives Filecoin's deferred execution (provider createDataSet right after allowDataSet) and handover finality survives a lost fee bump. | devnet findings 2026-11-28 (da77a98, 43851f8) | devnet:20-sponsor, 40-private; unit:sponsor-backend |
 | R-SPN-08 | `/config` publishes the factory/registry so clients need no hard-coded addresses. | commit 2026-11-26 | devnet:20-sponsor |
 | R-SPN-09 | Feedback/alerts are emailed to Andy, not shown to users. | A 2026-11-27 | unit:feedback |
 | R-SPN-10 | The Worker deploy is CI-only (GitHub Actions secrets), SHA-pinned actions. | A 2026-11-27 | NONE (workflow review only) |
@@ -82,7 +84,7 @@ against FOC devnet; `unit:`/`e2e:`/`forge:` = existing suites (`apps/trefolders/
 | R-DS-04 | `POST /dataset` accepts only exactly read=restricted, foc/enc=1, foc/gkid, foc/kc (no arbitrary metadata). | audit; commit 2026-11-28 | devnet:20-sponsor; unit:sponsor-backend |
 | R-DS-05 | At most 3 private datasets per account. | commit 2026-11-28 | devnet:20-sponsor |
 | R-DS-06 | Datasets open only at an approved provider, paid by the user's own account. | commit V3 2026-11-27 | devnet:20-sponsor; forge:LockedSignerAccountV3 |
-| R-DS-07 | Private data is encrypted client-side; the provider refuses reads without a grant; no plaintext leaks. | A 2026-11-28; docs/private-datasets.md | devnet:40-private; unit:private-folders |
+| R-DS-07 | Private data is encrypted client-side; the provider refuses reads without a grant; no plaintext leaks. | A 2026-11-28; docs/private-datasets.md | devnet:40-private (no-plaintext; the grant gate SKIPs: foc-devnet ships Curio v1.29.3 without /download); e2e-stories:live-private; unit:private-folders |
 | R-DS-08 | The private key is derived from the passkey PRF (same passkey, same key on any device). | A 2026-11-28 | unit:private-key-source; e2e:passkey-prf |
 | R-DS-09 | A user can terminate a dataset (stop paying) with a relayed session-key call. | A 2026-11-26 | devnet:30-files |
 
@@ -114,6 +116,7 @@ against FOC devnet; `unit:`/`e2e:`/`forge:` = existing suites (`apps/trefolders/
 | R-UX-07 | Grid attribute renamed `data-figrid` → `data-tregrid` with old docs still opening. | A 2026-11-27 | unit:legacy-names |
 | R-UX-08 | Accessibility and perf budgets hold on the main pages. | S70s | e2e-stories:a11y, perf |
 | R-UX-09 | All user stories S01–S75 have a story test. | docs/user-stories.md | e2e-stories:trefolders (partial) |
+| R-UX-10 | The drive opens right after Stripe confirms; chain steps (assign, session key, finality) show as background progress, not a blocking wait. | A 2026-11-28 | devnet:20-sponsor (sponsor side: done + finality); unit:sponsor-backend (usable on broadcast); UI: NONE |
 
 ## Collaborative editing (Collab-Edit owns code)
 
