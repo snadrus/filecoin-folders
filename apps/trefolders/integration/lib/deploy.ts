@@ -1,11 +1,11 @@
 // Deploy TreFolders' contracts onto a running FOC devnet, the same way Calibration/mainnet were set up:
 // FolderRegistryV2, the LockedSignerAccount beacon factory (sponsor = admin), the beacon handed to a "Ledger" key,
 // then the V3 implementation deployed by the sponsor and switched in by the Ledger's upgradeTo (no timelock).
-import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { encodeDeployData, encodeFunctionData, getAddress, parseAbi, type Address, type Hex } from "viem";
-import { deploy, freshKey, loadDevnet, send } from "./devnet.js";
+import { deploy, freshKey, loadDevnet, reclaim, send } from "./devnet.js";
 
 const OUT = new URL("../../../../contracts/out/", import.meta.url);
 export const STATE_DIR = process.env.DEVNET_STATE_DIR ?? join(tmpdir(), "trefolders-devnet");
@@ -57,7 +57,11 @@ export async function deployAll(): Promise<DeployState> {
   const dn = loadDevnet();
   const provider = dn.providers.find((p) => p.approved) ?? dn.providers[0];
   if (!provider) throw new Error("devnet has no PDP provider");
-  const sponsor = await freshKey({ fil: "200", usdfc: "100000" });
+  if (existsSync(STATE_FILE)) {
+    const previous = readState();
+    for (const key of [previous.sponsorKey, previous.ledgerKey]) await reclaim(key);
+  }
+  const sponsor = await freshKey({ fil: "100", usdfc: "100000" });
   const ledger = await freshKey({ fil: "5" });
   const treasury = (await freshKey()).address;
 

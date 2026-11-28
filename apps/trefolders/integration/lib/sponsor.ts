@@ -4,7 +4,7 @@
 import type { AddressInfo } from "node:net";
 import { join } from "node:path";
 import type { Hex } from "viem";
-import { loadDevnet } from "./devnet.js";
+import { loadDevnet, settleChain } from "./devnet.js";
 import { readState, STATE_DIR } from "./deploy.js";
 import type { TestIdentity } from "./identity.js";
 
@@ -59,6 +59,7 @@ export async function startSponsor(env: Record<string, string> = {}) {
     const event = webhookEvent(id, Math.round(usd * 100), { identity: record.identity, first: record.first ? "1" : "0", factory: st.factory });
     const webhook = await deliver(event);
     await sponsor.settled();
+    await settleChain();
     return { checkout: out, webhook, credit: sponsor.state.credits[id] };
   }
 

@@ -62,6 +62,13 @@ export async function waitReceipt(hash: Hex, timeoutMs = 300_000): Promise<Trans
   }
 }
 
+/** Wait until the head is two tipsets past now, so Lotus has executed everything mined so far ("latest" reads see it). */
+export async function settleChain(): Promise<void> {
+  const dn = loadDevnet();
+  const start = await dn.pub.getBlockNumber({ cacheTime: 0 });
+  while ((await dn.pub.getBlockNumber({ cacheTime: 0 })) < start + 2n) await new Promise((resolve) => setTimeout(resolve, 1_000));
+}
+
 let cached: Devnet | undefined;
 
 export function loadDevnet(): Devnet {
@@ -136,11 +143,28 @@ export async function deploy(key: Hex, bytecode: Hex): Promise<Address> {
 }
 
 /** A fresh throwaway key funded from a devnet user: `fil` FIL and `usdfc` minted MockUSDFC. Never printed. */
+/** The devnet user with the most FIL (each starts with 1000; repeated runs drain them unevenly). */
+export async function richestUser() {
+  const dn = loadDevnet();
+  const balances = await Promise.all(dn.users.map((u) => dn.pub.getBalance({ address: u.address })));
+  return dn.users[balances.indexOf(balances.reduce((a, b) => (b > a ? b : a)))]!;
+}
+
+/** Send what is left on a throwaway devnet key back to a devnet user (keeps repeated runs from draining the faucet). */
+export async function reclaim(key: Hex): Promise<void> {
+  const dn = loadDevnet();
+  const from = privateKeyToAccount(key).address;
+  const balance = await dn.pub.getBalance({ address: from });
+  const fee = parseEther("1");
+  if (balance <= fee) return;
+  await send(key, dn.users[0]!.address, "0x", balance - fee).catch(() => undefined);
+}
+
 export async function freshKey(opts: { fil?: string; usdfc?: string } = {}): Promise<{ key: Hex; address: Address }> {
   const dn = loadDevnet();
   const key = generatePrivateKey();
   const address = privateKeyToAccount(key).address;
-  const faucet = dn.users.find((u) => u.name === "USER_3") ?? dn.users[dn.users.length - 1]!;
+  const faucet = await richestUser();
   if (opts.fil && opts.fil !== "0") await send(faucet.key, address, "0x", parseEther(opts.fil));
   if (opts.usdfc && opts.usdfc !== "0") await send(faucet.key, dn.contracts.usdfc, encodeFunctionData({ abi: erc20, functionName: "mint", args: [address, parseUnits(opts.usdfc, 18)] }));
   return { key, address };

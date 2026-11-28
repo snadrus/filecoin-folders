@@ -71,7 +71,7 @@ describe.skipIf(!run)("sponsor on devnet", () => {
     const quote = creditFor(DEFAULT_PRICING, { chargeCents: 1000, feeCents: estimateStripeFeeCents(1000), first: true });
     expect(quote.setupCents).toBe(150);
     expect(quote.reserveCents).toBe(100);
-    expect(parseUnits(credit!.usdfc, 18)).toBe(quote.creditUsdfc);
+    expect(BigInt(credit!.usdfc)).toBe(quote.creditUsdfc); // credits record USDFC in wei
     expect(await payFunds(account)).toBe(quote.creditUsdfc);
     expect(((await dn.pub.readContract({ address: account, abi: accountAbi, functionName: "passkeyX" })) as Hex).toLowerCase()).toBe(buyer.x.toLowerCase());
     expect(await dn.pub.readContract({ address: account, abi: accountAbi, functionName: "unassigned" })).toBe(false);
@@ -201,7 +201,7 @@ describe.skipIf(!run)("sponsor on devnet", () => {
     await sp.sponsor.refillPool();
     const who = passkeyIdentity();
     const { credit } = await sp.buy(who, 3.91);
-    expect(credit).toMatchObject({ status: "done", path: "pool", usdfc: "1" });
+    expect(credit).toMatchObject({ status: "done", path: "pool", usdfc: parseUnits("1", 18).toString() });
     expect(await payFunds(getAddress(credit!.account!))).toBe(parseUnits("1", 18));
   });
 

@@ -29,7 +29,7 @@ export async function createAccount(payerKey: Hex, owner: { address?: Address; x
   const dn = loadDevnet();
   const st = readState();
   const zero = `0x${"0".repeat(64)}` as Hex;
-  const args = [owner.address ?? "0x0000000000000000000000000000000000000000", owner.x ?? zero, owner.y ?? zero, BigInt(Date.now()), 0n] as const;
+  const args = [owner.address ?? "0x0000000000000000000000000000000000000000", owner.x ?? zero, owner.y ?? zero, BigInt(Date.now()), BigInt(Math.floor(Date.now() / 1000) + 365 * 86_400)] as const; // salt, sessionExpiry cap
   const hash = await walletFor(payerKey).writeContract({ address: st.factory, abi: factoryAbi, functionName: "create", args } as never);
   const receipt = await waitReceipt(hash);
   if (receipt.status !== "success") throw new Error(`create reverted ${hash}`);
