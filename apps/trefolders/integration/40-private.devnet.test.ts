@@ -14,6 +14,8 @@ import { privateCreateMetadata, privateCredential, privateVolumeName, privateVol
 import { makeVolumeFileShare } from "../src/private/share-link.js";
 
 const run = devnetAvailable();
+/** Does the devnet's Curio have the restricted-read gate? (401 = gate present; 404 = route missing.) */
+const gatedCurio = run ? (await fetch(`${loadDevnet().providers[0]!.serviceURL.replace(/\/+$/, "")}/download/bafkqaaa`).then((r) => r.status === 401 || r.status === 403, () => false)) : false;
 const text = (s: string) => new TextEncoder().encode(s);
 const read = (b: Uint8Array) => new TextDecoder().decode(b);
 const prompt = <T>(_intent: object, fn: () => Promise<T>) => fn();
@@ -57,16 +59,24 @@ describe.skipIf(!run)("private dataset (devnet)", () => {
     expect(read(await v.volume.get("/secret.txt"))).toBe(secret);
   });
 
-  it("R-DS-07: the provider refuses the private piece without a grant, and no ungated path returns plaintext", async () => {
+  it("R-DS-07: no ungated provider path returns the plaintext of a private file", async () => {
     const info = await v.volume.fileShareInfo("/secret.txt");
     const base = v.providers[0]!.replace(/\/+$/, "");
-    const gated = await fetch(`${base}/download/${info.piece}`);
-    expect([401, 403]).toContain(gated.status);
     const raw = await fetch(`${base}/piece/${info.piece}`).catch(() => undefined);
     if (raw?.ok) expect(Buffer.from(await raw.arrayBuffer()).includes(Buffer.from(secret))).toBe(false);
   });
 
-  it("R-FILE-04 R-DS-07: a private share link (key in the fragment) opens for a guest with nothing else", async () => {
+  // Curio's read=restricted ACL (/download + FOC-Grant, curio#1617/#1668) is on Curio main, not in v1.29.3 that
+  // foc-devnet ships: /download is 404 there and restricted pieces are served openly (still encrypted). These run
+  // once foc-devnet's Curio has the gate; until then they report SKIP (covered on Calibration by e2e-stories/live-private).
+  it.skipIf(!gatedCurio)("R-DS-07: the provider refuses the private piece without a grant (401/403)", async () => {
+    const info = await v.volume.fileShareInfo("/secret.txt");
+    const base = v.providers[0]!.replace(/\/+$/, "");
+    const gated = await fetch(`${base}/download/${info.piece}`);
+    expect([401, 403]).toContain(gated.status);
+  });
+
+  it.skipIf(!gatedCurio)("R-FILE-04 R-DS-07: a private share link (key in the fragment) opens for a guest with nothing else", async () => {
     const dn = loadDevnet();
     const link = await makeVolumeFileShare({ volume: v.volume, credential, labels: parts.labels, storage: parts.storage, providers: v.providers, chain: "calibration", chainId: dn.chainId, path: "/secret.txt", base: "https://fifolders.scionbase.ai/" });
     const url = new URL(link);
