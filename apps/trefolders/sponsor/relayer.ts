@@ -53,12 +53,32 @@ export interface ChainOptions {
 const ENV: Record<string, string | undefined> = typeof process !== "undefined" && process.env ? process.env : {};
 export const NETWORK: SponsorNetwork = ENV.SPONSOR_NETWORK === "mainnet" ? "mainnet" : "calibration";
 
+// Local FOC devnet (integration harness, Node only): a test chain that stands in for Calibration. Never mainnet.
+let devnet: { chain: typeof calibration; rpc: string } | undefined;
+
+/** Point the "calibration" network at a local devnet chain (from @filoz/synapse-core/devnet toChain) and its RPC. */
+export function useDevnetChain(chain: unknown, rpc: string): void {
+  devnet = { chain: chain as typeof calibration, rpc };
+}
+
+export function devnetActive(): boolean {
+  return devnet != null;
+}
+
 export function chainFor(network: SponsorNetwork = NETWORK) {
-  return network === "mainnet" ? mainnet : calibration;
+  if (network === "mainnet") return mainnet;
+  return devnet?.chain ?? calibration;
+}
+
+/** RPCs to race for broadcasts and receipts: only the devnet node when a devnet is active. */
+export function relayRpcUrls(network: SponsorNetwork, primary?: string): string[] {
+  if (devnet && network !== "mainnet") return [primary ?? devnet.rpc];
+  return receiptRpcUrls(network, primary);
 }
 
 export function rpcFor(network: SponsorNetwork = NETWORK, override?: string): string {
   if (override) return override;
+  if (devnet && network !== "mainnet") return devnet.rpc;
   if (network === "mainnet") return ENV.SPONSOR_RPC ?? ENV.MAINNET_RPC ?? "https://api.node.glif.io/rpc/v1";
   return ENV.SPONSOR_RPC ?? ENV.CALIBRATION_RPC ?? "https://api.calibration.node.glif.io/rpc/v1";
 }
@@ -133,7 +153,7 @@ export class SponsorWalletRelayer implements Relayer {
         maxFeePerGas: fees.maxFeePerGas,
         maxPriorityFeePerGas: fees.maxPriorityFeePerGas,
       } as never);
-      const urls = receiptRpcUrls(this.network, this.rpcUrl);
+      const urls = relayRpcUrls(this.network, this.rpcUrl);
       const hash = await this.broadcastRaw(signed, urls);
       const sendMs = Date.now() - tSend;
       this.nextNonce = nonce + 1;
@@ -162,7 +182,7 @@ export class SponsorWalletRelayer implements Relayer {
 
   async relay(call: RelayCall): Promise<TransactionReceipt> {
     const hash = await this.send(call);
-    const receipt = await waitForReceipt(this.pub, hash, { rpcUrls: receiptRpcUrls(this.network, this.rpcUrl) });
+    const receipt = await waitForReceipt(this.pub, hash, { rpcUrls: relayRpcUrls(this.network, this.rpcUrl) });
     if (receipt.status !== "success") throw new Error(`${call.label} reverted: ${hash}`);
     this.pending.delete(hash.toLowerCase());
     return receipt;
@@ -194,7 +214,7 @@ export class SponsorWalletRelayer implements Relayer {
         maxFeePerGas,
         maxPriorityFeePerGas,
       } as never);
-      const urls = receiptRpcUrls(this.network, this.rpcUrl);
+      const urls = relayRpcUrls(this.network, this.rpcUrl);
       const nextHash = await this.broadcastRaw(signed, urls);
       this.pending.delete(hash.toLowerCase());
       this.pending.set(nextHash.toLowerCase(), { ...prev, hash: nextHash, maxFeePerGas, maxPriorityFeePerGas });

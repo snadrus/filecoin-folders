@@ -31,10 +31,10 @@ import { AuthError, parseIdentityId, passkeyId, verifyAuth, type Identity } from
 import { DEFAULT_PRICING, creditFor, poolTopUp, pricingFromEnv, type Pricing } from "./pricing.js";
 import { RateLimiter } from "./ratelimit.js";
 import { DatasetMetadataError, MAX_PRIVATE_DATASETS, parseDatasetRequestMetadata, type PrivateDatasetMetadata } from "./private-dataset.js";
-import { SponsorWalletRelayer, chainFor, publicClient, type Relayer } from "./relayer.js";
+import { SponsorWalletRelayer, chainFor, publicClient, relayRpcUrls, type Relayer } from "./relayer.js";
 import { sweepAccount, type SweepResult } from "./sweeplib.js";
 import { assertStripeMode, checkoutSessionIdForPaymentIntent, createCheckoutSession, estimateStripeFeeCents, fakeCheckoutSession, refundPayment, retrieveCheckoutSession, stripeFeeCents, verifyStripeSignature, type CheckoutSession, type Network } from "./stripe.js";
-import { FINALITY_EPOCHS, receiptFate, receiptRpcUrls, waitForReceipt, waitForTxInHead, type RecordedInclusion } from "../src/receipt.js";
+import { FINALITY_EPOCHS, receiptFate, waitForReceipt, waitForTxInHead, type RecordedInclusion } from "../src/receipt.js";
 import { assertRelayAllowed, blockAccount, emptyGasState, gasStatus, lifetimeCapWei, limitsFromEnv, recordRelayFailure, releaseGas, reserveGas, reservedCostWei, settleGas, GasBudgetError, type GasBudgetLimits, type GasBudgetState } from "./gas-budget.js";
 import { EXECUTE_TYPES, executeDomain } from "../src/sponsored-abi.js";
 import { privateKeyToAccount } from "viem/accounts";
@@ -378,7 +378,7 @@ export function createSponsorCore(config: SponsorConfig, deps: SponsorDeps = {})
   const relayer = deps.relayer ?? new SponsorWalletRelayer(deps.sponsorKey!, { network: config.network, rpc: deps.rpc });
   const includeWithinEpochs = deps.includeWithinEpochs ?? 2;
   const maxRebroadcasts = 8;
-  const receiptWait = (hash: Hex) => waitForReceipt(pub, hash, { rpcUrls: deps.pub ? undefined : receiptRpcUrls(config.network, deps.rpc) });
+  const receiptWait = (hash: Hex) => waitForReceipt(pub, hash, { rpcUrls: deps.pub ? undefined : relayRpcUrls(config.network, deps.rpc) });
   const { pay: PAY, usdfc: USDFC, fwss: FWSS, pdp: PDP } = config.contracts;
   const loaded = deps.state ?? {};
   const state: SponsorState = {
@@ -810,7 +810,7 @@ export function createSponsorCore(config: SponsorConfig, deps: SponsorDeps = {})
   }
 
   async function waitAndRecord(credit: CreditRecord, kind: string, hash: Hex): Promise<{ transactionHash: Hex; status: string; blockNumber?: bigint; blockHash?: Hex }> {
-    const included = await waitForTxInHead(pub, hash, { rpcUrls: deps.pub ? undefined : receiptRpcUrls(config.network, deps.rpc) });
+    const included = await waitForTxInHead(pub, hash, { rpcUrls: deps.pub ? undefined : relayRpcUrls(config.network, deps.rpc) });
     if (included.reverted) throw new Error(`${kind} reverted: ${hash}`);
     recordInclusion(credit, kind, { transactionHash: hash, blockNumber: included.blockNumber, blockHash: included.blockHash });
     void confirmOptimisticReceipt(credit, kind, hash);

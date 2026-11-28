@@ -1,0 +1,34 @@
+// The onboarding a new user goes through, end to end on devnet: passkey → card purchase → pooled account handover →
+// one passkey signature for a browser session key → a dataset from the sponsor. Returns what the app would hold.
+import { getAddress, type Address } from "viem";
+import { addSessionKeyData } from "./account.js";
+import { passkeyIdentity, sessionIdentity } from "./identity.js";
+import { mined, relay } from "./relay.js";
+import type { Sponsor } from "./sponsor.js";
+
+export interface Onboarded {
+  passkey: ReturnType<typeof passkeyIdentity>;
+  account: Address;
+  session: ReturnType<typeof sessionIdentity>;
+  sessionExpiry: bigint;
+}
+
+export async function onboard(sp: Sponsor, usd = 10): Promise<Onboarded> {
+  const passkey = passkeyIdentity();
+  if (!Object.values(sp.sponsor.state.pool).some((e) => e.status === "ready")) await sp.sponsor.refillPool();
+  const { credit } = await sp.buy(passkey, usd);
+  if (credit?.status !== "done" || !credit.account) throw new Error(`purchase did not complete: ${JSON.stringify(credit)}`);
+  const account = getAddress(credit.account);
+  const session = sessionIdentity(account);
+  const sessionExpiry = BigInt(Math.floor(Date.now() / 1000) + 7 * 86_400);
+  const out = await relay(sp, account, passkey, { target: account, data: addSessionKeyData(session.address, sessionExpiry) });
+  if (out.status !== 200 || !out.json.hash) throw new Error(`addSessionKey relay failed: ${JSON.stringify(out.json)}`);
+  if ((await mined(out.json.hash)).status !== "success") throw new Error("addSessionKey reverted");
+  return { passkey, account, session, sessionExpiry };
+}
+
+export async function createDataset(sp: Sponsor, user: Onboarded, metadata: Record<string, string> = {}): Promise<string> {
+  const out = await sp.signed<{ dataSetId: string; error?: string }>("/dataset", user.session, { metadata });
+  if (out.status !== 200) throw new Error(`/dataset ${out.status}: ${out.json.error}`);
+  return out.json.dataSetId;
+}
