@@ -1277,6 +1277,8 @@ export function createSponsorCore(config: SponsorConfig, deps: SponsorDeps = {})
     const funds = await sponsorFunds();
     const reservationId = `${account}:${nonce}:${now()}`;
     const purchases = purchasesFor(account);
+    const terminate = data.slice(0, 10).toLowerCase() === toFunctionSelector("function terminateService(uint256)").toLowerCase()
+      && target.toLowerCase() === FWSS.toLowerCase();
     reserveGas(state.gas.budget, gasLimits, {
       account,
       reservationId,
@@ -1288,6 +1290,7 @@ export function createSponsorCore(config: SponsorConfig, deps: SponsorDeps = {})
       sessionKey: asOwner ? null : signed.signer ?? null,
       ip: ip ?? null,
       now: now(),
+      txMaxGas: terminate ? gasLimits.txMaxGasTerminate : gasLimits.txMaxGas,
     });
     save();
     let hash: Hex;
