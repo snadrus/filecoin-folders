@@ -409,6 +409,7 @@ function renderSetup(model: ViewModel): string {
       <h1>TreFolders</h1>
       <p class="account-line" data-testid="setup-address">${escapeHtml(panel.address)}</p>
       ${isSponsored() ? "" : `<p class="balances" data-testid="balances"><span>${escapeHtml(panel.fil)} FIL</span><span>${escapeHtml(panel.usdfc)} USDFC</span></p>`}
+      ${model.setupError ? `<p class="error" data-testid="setup-error" role="alert">${escapeHtml(friendlyError(model.setupError))}</p>` : ""}
       ${legacy}
       ${failed ? renderChainSteps(model.chainSteps) : ""}
       ${payment}
@@ -421,7 +422,6 @@ function renderSetup(model: ViewModel): string {
       ${open}
       <p class="note" data-testid="wallet-signatures">Wallet signatures ${panel.signatures}. Connect prompts ${panel.connectPrompts}.</p>
       ${privateFallbackBanner(model)}
-      ${model.setupError ? `<p class="error" data-testid="setup-error">${escapeHtml(friendlyError(model.setupError))}</p>` : ""}
     </div>
   </div>`;
 }

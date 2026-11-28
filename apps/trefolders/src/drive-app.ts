@@ -2415,6 +2415,14 @@ export class DriveApp {
     if (this.root && !this.volume) this.render();
   }
 
+  /** A sponsor/network error before the wallet step finished: stop showing "Waiting for wallet signature". */
+  failChain(flow: ChainReport["flow"], error: string): void {
+    this.chainSteps = this.chainSteps.filter((item) => !(item.phase === "signing" || item.phase === "submitted" || item.phase === "confirming"));
+    const id = `chain:${flow}`;
+    if (loadOps().some((item) => item.id === id)) this.failOp(id, error);
+    else if (this.root) this.render();
+  }
+
   beginOp(partial: { id?: string; kind: OpKind; label: string; detail?: string; stage?: string; path?: string; name?: string; size?: number; mime?: string; volume?: string; owner?: string }): string {
     const id = partial.id ?? `op-${Date.now()}-${++this.#opSeq}`;
     upsertOp(newOp({ ...partial, id }));

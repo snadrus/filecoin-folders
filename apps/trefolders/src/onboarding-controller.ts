@@ -55,12 +55,22 @@ export async function prepareOnboarding(app: DriveApp, io: OnboardingIO): Promis
       return;
     }
     else if (action === "fix-payments") {
-      await io.fixPayments(chain, report, false);
+      try {
+        await io.fixPayments(chain, report, false);
+      } catch (error) {
+        app.failChain("payment", error instanceof Error ? error.message : "Payment could not start.");
+        throw error;
+      }
       await continueOnboarding(app, io, { chain, volumeName, encrypt }, true);
       return;
     }
     else if (action === "add-funds") {
-      await io.fixPayments(chain, report, true);
+      try {
+        await io.fixPayments(chain, report, true);
+      } catch (error) {
+        app.failChain("payment", error instanceof Error ? error.message : "Payment could not start.");
+        throw error;
+      }
       app.showPanel(await io.snapshot({ chain, volumeName }));
       return;
     }
