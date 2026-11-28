@@ -109,7 +109,8 @@ export const DEFAULT_GAS_LIMITS = {
   lifetimeBaseFil: "0.01",
   lifetimePerPurchaseFil: "0.002",
   // Filecoin EVM gas units are much larger than Ethereum; addSessionKey uses ~62M on Calibration and estimates can exceed 200M.
-  txMaxGas: "500000000",
+  // Relayed terminateService is padded 30% because FEVM estimates run tight; a live Calibration terminate was 573,540,834.
+  txMaxGas: "1000000000",
   txMaxFeeFil: "0.01",
   sessionDailyFil: "0.02",
   ipHourlyFil: "0.03",
