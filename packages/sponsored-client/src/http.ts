@@ -12,7 +12,41 @@ export class SponsorRateLimitError extends Error {
   }
 }
 
-export async function sponsorCall<T>(path: string, body?: unknown, chain?: ChainChoice): Promise<T> {
+/** Dropped fetches, browser net changes, and brief 5xx — not 4xx (except 429, handled separately). */
+const TRANSIENT_FETCH = /Failed to fetch|fetch failed|NetworkError|ERR_NETWORK_CHANGED|ERR_INTERNET_DISCONNECTED|Load failed|The request took too long|TimeoutError|ECONNRESET|ETIMEDOUT|socket hang up|Sponsor .+ failed \(50[234]\)/i;
+
+export function isTransientSponsorError(error: unknown): boolean {
+  if (error instanceof TypeError && /fetch|network/i.test(error.message)) return true;
+  const text = error instanceof Error ? error.message : String(error ?? "");
+  return TRANSIENT_FETCH.test(text);
+}
+
+export interface TransientSponsorRetryOptions {
+  maxWaitMs?: number;
+  baseDelayMs?: number;
+  maxDelayMs?: number;
+  sleep?: (ms: number) => Promise<void>;
+}
+
+const defaultSleep = (ms: number) => new Promise<void>((r) => setTimeout(r, ms));
+
+/** Retry `fn` with exponential backoff while it fails with a transient network error. */
+export async function retryTransientSponsor<T>(fn: () => Promise<T>, options: TransientSponsorRetryOptions = {}): Promise<T> {
+  const { maxWaitMs = 20_000, baseDelayMs = 500, maxDelayMs = 8_000, sleep = defaultSleep } = options;
+  let waited = 0;
+  for (let attempt = 0; ; attempt++) {
+    try {
+      return await fn();
+    } catch (error) {
+      if (!isTransientSponsorError(error) || waited >= maxWaitMs) throw error;
+      const delay = Math.min(maxDelayMs, baseDelayMs * 2 ** attempt, maxWaitMs - waited);
+      waited += delay;
+      await sleep(delay);
+    }
+  }
+}
+
+async function sponsorCallOnce<T>(path: string, body?: unknown, chain?: ChainChoice): Promise<T> {
   const base = sponsorUrl(chain ?? readNetworkPreference());
   if (!base) throw new Error("Sponsor is not configured for this network.");
   const response = await fetch(`${base}${path}`, {
@@ -27,6 +61,13 @@ export async function sponsorCall<T>(path: string, body?: unknown, chain?: Chain
   }
   if (!response.ok) throw new Error(json.error || `Sponsor ${path} failed (${response.status})`);
   return json;
+}
+
+export async function sponsorCall<T>(path: string, body?: unknown, chain?: ChainChoice, retry?: TransientSponsorRetryOptions): Promise<T> {
+  // GET is safe to retry. POST (/dataset, /checkout, /execute) may already have landed; callers recover or use sponsorCallRetry (429 only).
+  const once = () => sponsorCallOnce<T>(path, body, chain);
+  if (body !== undefined) return once();
+  return retryTransientSponsor(once, retry);
 }
 
 /** Retry a sponsor call that 429s, waiting Retry-After (capped). Used so queued ops stay pending and commits can fold. */

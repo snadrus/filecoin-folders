@@ -1,4 +1,5 @@
 import { ipfsSha256, withPieceFallback } from "./piece-fallback.js";
+import { createWithAdoption } from "./create-recovery.js";
 import { reportLoadStep } from "./load-steps.js";
 import { walletWithPublicReads } from "./split-transport.js";
 import { withTransientRetry } from "fil-folders";
@@ -895,10 +896,19 @@ export function createLiveOnboarding(options: LiveOnboardingOptions = {}): Onboa
           ? await privateCreateMetadata(await privateSigner(input.chain), chainId, base, (intent, run) => withWalletIntent(intent as never, run))
           : null;
         const metadata = privateMetadata ?? base;
-        const made = await createSponsoredDataset(await sponsorSigner(input.chain), chainId, metadata).catch(async (error: unknown) => {
-          // Right after a handover the new session key may not be on chain yet: sign this one request as the owner.
-          if (!/session key not authorized/i.test(error instanceof Error ? error.message : String(error))) throw error;
-          return createSponsoredDataset(await sponsorSigner(input.chain, false), chainId, metadata);
+        // A dropped fetch after the sponsor already created the dataset must not leave the user stuck
+        // or immediately POST /dataset again (that would open a second dataset).
+        const made = await createWithAdoption({
+          listIds: async () => (await listDatasets(input.chain)).map((dataset) => dataset.id),
+          create: async () => {
+            try {
+              return await createSponsoredDataset(await sponsorSigner(input.chain), chainId, metadata);
+            } catch (error: unknown) {
+              // Right after a handover the new session key may not be on chain yet: sign this one request as the owner.
+              if (!/session key not authorized/i.test(error instanceof Error ? error.message : String(error))) throw error;
+              return createSponsoredDataset(await sponsorSigner(input.chain, false), chainId, metadata);
+            }
+          },
         });
         if (privateMetadata) noteVisibility(chainId, made.dataSetId, privateMetadata);
         saveLastDataset(chainId, account, made.dataSetId);

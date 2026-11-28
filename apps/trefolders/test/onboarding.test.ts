@@ -429,6 +429,37 @@ describe("open volume follows the selected dataset", () => {
     expect(root.querySelector("[data-testid=open-dataset]")?.getAttribute("data-dataset-id")).toBe("2");
   });
 
+  it("picks up an already-created dataset after a dropped create fetch, without another click", async () => {
+    const root = document.createElement("div");
+    document.body.appendChild(root);
+    const app = new DriveApp({
+      volume: null, owner: "", chain: "calibration", encrypted: false, volumeName: "My Drive",
+      cas: { takeMerged: () => false }, felarumiUrl: "https://felarumi.example", felanumioUrl: "https://felanumio.example",
+    });
+    const io = createMockOnboarding(new URLSearchParams("pay=ready&datasets=1&createfail=fetch"));
+    await prepareOnboarding(app, io);
+    app.mount(root);
+    await app.settled;
+    root.querySelector("form")?.dispatchEvent(new Event("submit", { bubbles: true, cancelable: true }));
+    await settle(app);
+    expect(root.querySelector("[data-testid=nav-drive]")).toBeTruthy();
+    root.querySelector<HTMLElement>("[data-action=account]")?.click();
+    root.querySelector<HTMLElement>("[data-testid=authorize-session]")?.click();
+    await settle(app);
+    expect(root.querySelector("[data-testid=open-dataset]")?.getAttribute("data-dataset-id") ?? app.openDatasetId).toBe("1");
+    const openMenu = async () => {
+      if (root.querySelector("[data-testid=create-dataset]")) return;
+      root.querySelector<HTMLElement>("[data-action=account], [data-testid=account]")?.click();
+      await settle(app);
+    };
+    await openMenu();
+    await openMenu();
+    root.querySelector<HTMLButtonElement>("[data-testid=create-dataset]")?.click();
+    for (let i = 0; i < 10 && app.openDatasetId !== "2"; i++) await settle(app);
+    expect(app.openDatasetId).toBe("2");
+    expect(root.querySelector("[data-testid=open-dataset]")?.getAttribute("data-dataset-id")).toBe("2");
+  });
+
   it("ignores a stale volume attach after a dataset switch", () => {
     const app = new DriveApp({
       volume: null, owner: "", chain: "calibration", encrypted: false, volumeName: "My Drive",

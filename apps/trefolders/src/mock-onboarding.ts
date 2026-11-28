@@ -263,6 +263,11 @@ export function createMockOnboarding(params: URLSearchParams): OnboardingIO {
       };
       list.push(created);
       localStorage.setItem(DATASETS_KEY, JSON.stringify(list));
+      // Leave last-used unset so recovery has to pick up the already-created dataset (r5j).
+      if (params.get("createfail") === "fetch") {
+        params.delete("createfail");
+        throw new TypeError("Failed to fetch");
+      }
       saveLastDataset(MOCK_CHAIN_ID, MOCK_ADDRESS, created.id);
       localStorage.setItem(
         `fifolders:dataset-meta:${MOCK_CHAIN_ID}:${MOCK_ADDRESS.toLowerCase()}:${created.id}`,

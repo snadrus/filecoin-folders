@@ -5,6 +5,7 @@ import type { OnboardingIO } from "./onboarding-io.js";
 import { INTENTS, withWalletIntent } from "./wallet-prompts.js";
 import { storeEncrypt, storeVolumeName, type ChainChoice, type Session } from "./session.js";
 import { isNoPrfError, PRIVATE_FALLBACK_NOTICE } from "./private/key-source.js";
+import { newDatasetId } from "./create-recovery.js";
 
 export async function prepareOnboarding(app: DriveApp, io: OnboardingIO): Promise<void> {
   try {
@@ -66,6 +67,7 @@ export async function prepareOnboarding(app: DriveApp, io: OnboardingIO): Promis
     else if (action === "create-dataset" || action === "create-private-dataset") {
       const visibility = datasetVisibilityFor(action, value);
       const op = app.beginOp({ kind: "dataset", label: visibility === "private" ? "Create private dataset" : "Create dataset", stage: "pending" });
+      const beforeIds = new Set(((await io.snapshot({ chain, volumeName }).catch(() => null))?.datasets ?? []).map((dataset) => dataset.id));
       try {
         const run = async (v: "public" | "private") => {
           // First write for a new account: authorize the session key now (lazy, not at Connect).
@@ -98,12 +100,27 @@ export async function prepareOnboarding(app: DriveApp, io: OnboardingIO): Promis
         return;
       } catch (error) {
         console.error("TreFolders dataset", error);
+        // The sponsor may already have created the dataset when the client lost the response.
+        const recovered = await io.snapshot({ chain, volumeName }).catch(() => null);
+        const adoptedId = recovered ? newDatasetId(beforeIds, recovered.datasets) : undefined;
+        if (recovered && adoptedId) {
+          io.selectDataset(adoptedId, chain);
+          const created = await io.snapshot({ chain, volumeName });
+          app.finishOp(op);
+          app.showPanel(created);
+          if (canEnter(created) && created.selectedDatasetId && created.selectedDatasetId !== app.openDatasetId) {
+            app.resetForDataset();
+            await openDrive(app, io, { chain, volumeName, encrypt });
+          }
+          return;
+        }
         const message = isSessionPermissionError(error)
           ? "Session expired — Renew (1 signature)"
           : error instanceof Error
             ? error.message
             : "Dataset was not created.";
         app.failOp(op, message);
+        if (recovered) app.showPanel(recovered, message);
         throw error;
       }
     }
