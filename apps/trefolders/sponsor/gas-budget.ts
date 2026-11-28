@@ -22,6 +22,8 @@ export interface GasBudgetLimits {
   lifetimeBaseWei: bigint;
   lifetimePerPurchaseWei: bigint;
   txMaxGas: bigint;
+  /** Higher cap used only for FWSS terminateService. Other sponsored calls use txMaxGas. */
+  txMaxGasTerminate: bigint;
   txMaxFeeWei: bigint;
   sessionDailyWei: bigint;
   ipHourlyWei: bigint;
@@ -109,8 +111,9 @@ export const DEFAULT_GAS_LIMITS = {
   lifetimeBaseFil: "0.01",
   lifetimePerPurchaseFil: "0.002",
   // Filecoin EVM gas units are much larger than Ethereum; addSessionKey uses ~62M on Calibration and estimates can exceed 200M.
+  txMaxGas: "500000000",
   // Relayed terminateService is padded 30% because FEVM estimates run tight; a live Calibration terminate was 573,540,834.
-  txMaxGas: "1000000000",
+  txMaxGasTerminate: "1000000000",
   txMaxFeeFil: "0.01",
   sessionDailyFil: "0.02",
   ipHourlyFil: "0.03",
@@ -126,6 +129,7 @@ export function limitsFromEnv(env: Record<string, string | undefined> = {}): Gas
     lifetimeBaseWei: fil("SPONSOR_GAS_LIFETIME_BASE_FIL", DEFAULT_GAS_LIMITS.lifetimeBaseFil),
     lifetimePerPurchaseWei: fil("SPONSOR_GAS_LIFETIME_PER_PURCHASE_FIL", DEFAULT_GAS_LIMITS.lifetimePerPurchaseFil),
     txMaxGas: BigInt(env.SPONSOR_GAS_TX_MAX_GAS || DEFAULT_GAS_LIMITS.txMaxGas),
+    txMaxGasTerminate: BigInt(env.SPONSOR_GAS_TX_MAX_GAS_TERMINATE || DEFAULT_GAS_LIMITS.txMaxGasTerminate),
     txMaxFeeWei: fil("SPONSOR_GAS_TX_MAX_FEE_FIL", DEFAULT_GAS_LIMITS.txMaxFeeFil),
     sessionDailyWei: fil("SPONSOR_GAS_SESSION_DAILY_FIL", DEFAULT_GAS_LIMITS.sessionDailyFil),
     ipHourlyWei: fil("SPONSOR_GAS_IP_HOURLY_FIL", DEFAULT_GAS_LIMITS.ipHourlyFil),
@@ -193,14 +197,17 @@ export function reserveGas(
     sessionKey?: string | null;
     ip?: string | null;
     now?: number;
+    /** Override the per-tx gas unit cap (used for FWSS terminateService). Defaults to limits.txMaxGas. */
+    txMaxGas?: bigint;
   },
 ): { reserved: bigint } {
   const now = input.now ?? Date.now();
   const available = input.sponsorFilWei;
+  const txMaxGas = input.txMaxGas ?? limits.txMaxGas;
   if (available < limits.filFloorWei || available - input.costWei < limits.filFloorWei) {
     throw new GasBudgetError("fil-floor", 300, "sponsor FIL is at or below the gas floor");
   }
-  if (input.gas > limits.txMaxGas) throw new GasBudgetError("tx-gas", 0, `gas ${input.gas} exceeds per-transaction max ${limits.txMaxGas}`);
+  if (input.gas > txMaxGas) throw new GasBudgetError("tx-gas", 0, `gas ${input.gas} exceeds per-transaction max ${txMaxGas}`);
   if (input.costWei > limits.txMaxFeeWei) throw new GasBudgetError("tx-fee", 0, `fee ${input.costWei} exceeds per-transaction max ${limits.txMaxFeeWei}`);
   const row = accountOf(state, input.account, now, limits);
   const reserved = BigInt(row.reserved || "0");

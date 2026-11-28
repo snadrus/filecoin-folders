@@ -182,7 +182,7 @@ describe("gas budget", () => {
     }
   });
 
-  it("lets a 30%-padded terminateService estimate (~574M gas) through the default per-tx cap", () => {
+  it("applies the 1B gas cap only when reserveGas is given the terminateService override", () => {
     const defaults = limitsFromEnv({
       SPONSOR_GAS_HOURLY_FIL: "1",
       SPONSOR_GAS_BURST_FIL: "1",
@@ -191,32 +191,36 @@ describe("gas budget", () => {
       SPONSOR_GAS_TX_MAX_FEE_FIL: "1",
       SPONSOR_GAS_FIL_FLOOR_FIL: "0.05",
     });
-    expect(defaults.txMaxGas).toBe(1_000_000_000n);
+    expect(defaults.txMaxGas).toBe(500_000_000n);
+    expect(defaults.txMaxGasTerminate).toBe(1_000_000_000n);
     const gas = 573_540_834n; // observed live on Calibration for sponsored terminateService
     const maxFeePerGas = 100n;
     const cost = reservedCostWei(gas, maxFeePerGas);
-    const state = emptyGasState();
-    reserveGas(state, defaults, {
+    const base = {
       account: "0xabc",
-      reservationId: "term",
       costWei: cost,
       gas,
       maxFeePerGas,
       lifetimeCapWei: lifetimeCapWei(1, defaults),
       sponsorFilWei: fil("1"),
       now: now0,
-    });
+    };
+    try {
+      reserveGas(emptyGasState(), defaults, { ...base, reservationId: "ordinary" });
+      throw new Error("expected throw");
+    } catch (e) {
+      expect((e as GasBudgetError).limit).toBe("tx-gas");
+    }
+    const state = emptyGasState();
+    reserveGas(state, defaults, { ...base, reservationId: "term", txMaxGas: defaults.txMaxGasTerminate });
     expect(state.reservations.term?.amount).toBe(cost.toString());
     try {
       reserveGas(state, defaults, {
-        account: "0xabc",
+        ...base,
         reservationId: "over",
         costWei: 1n,
         gas: 1_000_000_001n,
-        maxFeePerGas,
-        lifetimeCapWei: lifetimeCapWei(1, defaults),
-        sponsorFilWei: fil("1"),
-        now: now0,
+        txMaxGas: defaults.txMaxGasTerminate,
       });
       throw new Error("expected throw");
     } catch (e) {
