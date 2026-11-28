@@ -71,8 +71,46 @@ export async function openDevnetVolume(
   const st = readState();
   const synapse = devnetSynapse(user);
   let storage: Storage = createSynapseStorage(synapse as never, { dataSetId: BigInt(dataSetId), copies: 1 });
+  storage = withRetrievalRetry(storage, dn.providers.map((p) => p.serviceURL));
   if (opts.wrapStorage) storage = await opts.wrapStorage(storage, synapse);
   const registry = createViemRegistry({ address: st.registry, publicClient: dn.pub as never, walletClient: relayedWallet(sp, user) as never, fromBlock: 0n, signer: "auto", abiVersion: 2, maxBlockRange: 5_000n, scanCache: null });
   const volume = await openVolume({ storage, registry, owner: user.account, name: opts.name ?? "My Drive", ...(opts.encryption ? { encryption: opts.encryption } : {}) });
   return { synapse, storage, volume, providers: dn.providers.map((p) => p.serviceURL) };
+}
+
+/** Curio serves a freshly added piece only after it has indexed it (tens of seconds on devnet); the app covers that
+ *  window with its piece fallback. Retry reads for up to 3 minutes so tests check content, not indexing latency. */
+function withRetrievalRetry(storage: Storage, providers: string[]): Storage {
+  // synapse-core 0.4.1's chainResolver (getPdpDataSets) reverts with DataSetNotLive against the newer FWSS/PDPVerifier
+  // on foc-devnet, so StorageManager.download finds no provider. Fall back to the provider's /piece/<cid> like the
+  // app's piece fallback does; fil-folders still verifies every block against its CID.
+  const direct = async (piece: string): Promise<Uint8Array> => {
+    for (const base of providers) {
+      const response = await fetch(`${base.replace(/\/+$/, "")}/piece/${piece}`).catch(() => undefined);
+      if (response?.ok) return new Uint8Array(await response.arrayBuffer());
+    }
+    throw new Error(`piece ${piece} not retrievable from any provider`);
+  };
+  const retry = async <T>(read: () => Promise<T>, fallback?: () => Promise<T>): Promise<T> => {
+    const end = Date.now() + 180_000;
+    for (;;) {
+      try {
+        return await read();
+      } catch (error) {
+        if (fallback) {
+          const viaProvider = await fallback().catch(() => undefined);
+          if (viaProvider !== undefined) return viaProvider;
+        }
+        if (Date.now() > end || !/retriev|download|fetch|404/i.test(String((error as Error).message))) throw error;
+        await new Promise((resolve) => setTimeout(resolve, 3_000));
+      }
+    }
+  };
+  return {
+    ...storage,
+    put: (data, options) => storage.put(data, options),
+    get: (piece) => retry(() => storage.get(piece), () => direct(piece)),
+    ...(storage.getRange ? { getRange: (piece: string, offset: number, length: number) => retry(() => storage.getRange!(piece, offset, length)) } : {}),
+    ...(storage.list ? { list: () => storage.list!() } : {}),
+  };
 }

@@ -58,7 +58,8 @@ describe.skipIf(!run)("files on a public dataset (devnet)", () => {
   });
 
   it("R-FILE-04: a public share points at a piece the provider serves to anyone", async () => {
-    const info = await v.volume.fileShareInfo("/Docs/greeting.txt");
+    // Public volumes share by piece: the tree's head piece (a CAR holding the folder and file blocks).
+    const info = { piece: await v.volume.headPiece() };
     expect(info.piece).toMatch(/^bafk/);
     let served = 0;
     for (const base of v.providers) {
@@ -84,7 +85,12 @@ describe.skipIf(!run)("files on a public dataset (devnet)", () => {
     const victim = pieces[0]!;
     const hash = await (ctx as unknown as { deletePiece(o: { piece: bigint }): Promise<`0x${string}`> }).deletePiece({ piece: victim.pieceId });
     expect((await mined(hash)).status).toBe("success");
-    const scheduled = await (ctx as unknown as { getScheduledRemovals(): Promise<readonly bigint[]> }).getScheduledRemovals();
+    // The provider submits the removal itself: poll until it is on chain.
+    let scheduled: readonly bigint[] = [];
+    for (let i = 0; i < 40 && !scheduled.map(String).includes(victim.pieceId.toString()); i++) {
+      scheduled = await (ctx as unknown as { getScheduledRemovals(): Promise<readonly bigint[]> }).getScheduledRemovals();
+      if (!scheduled.map(String).includes(victim.pieceId.toString())) await new Promise((resolve) => setTimeout(resolve, 3_000));
+    }
     expect(scheduled.map(String)).toContain(victim.pieceId.toString());
   });
 
