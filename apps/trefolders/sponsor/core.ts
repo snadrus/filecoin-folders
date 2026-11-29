@@ -816,9 +816,9 @@ export function createSponsorCore(config: SponsorConfig, deps: SponsorDeps = {})
         seen.add(block.hash.toLowerCase());
         const hit = hashesIn(block);
         if (hit) return hit;
-        const parent = block.parentHash;
-        if (!parent || parent === (`0x${"00".repeat(32)}` as Hex)) break;
-        block = await pub.getBlock({ blockHash: parent, includeTransactions: true } as never);
+        const parentHash: Hex | undefined = block.parentHash;
+        if (!parentHash || parentHash === (`0x${"00".repeat(32)}` as Hex)) break;
+        block = await pub.getBlock({ blockHash: parentHash, includeTransactions: true } as never);
       }
     } catch { /* head not available */ }
     return undefined;
