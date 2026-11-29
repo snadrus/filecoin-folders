@@ -29,11 +29,11 @@ const thresholds = (over: Partial<AlertThresholds> = {}): AlertThresholds => ({
 describe("usdfcReserveNeed", () => {
   it("is 2 spares at 3-month runway plus 3 minimum first-purchase credits", () => {
     const need = usdfcReserveNeed({ poolSize: 2, seedUsdfc: "1", topUpMonths: 3, pricing: DEFAULT_PRICING });
-    // min first $3.91 → 1 USDFC credit; 2 × 3 USDFC + 3 × 1 USDFC = 9
-    expect(need.firstPurchaseWei).toBe(one);
+    // min first $5 → 2.05 USDFC credit; 2 × 3 USDFC + 3 × 2.05 USDFC = 12.15
+    expect(need.firstPurchaseWei).toBe(parseUnits("2.05", 18));
     expect(need.spareWei).toBe(6n * one);
-    expect(need.warnWei).toBe(9n * one);
-    expect(need.criticalWei).toBe(4n * one);
+    expect(need.warnWei).toBe(parseUnits("12.15", 18));
+    expect(need.criticalWei).toBe(parseUnits("5.05", 18));
   });
 });
 

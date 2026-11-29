@@ -142,7 +142,7 @@ describe("pricing", () => {
     expect(creditFor(DEFAULT_PRICING, { chargeCents: 391, feeCents: 50, first: true })).toMatchObject({ creditCents: 100, reserveCents: 91, setupCents: 150 });
   });
   it("minimums (exact): charge − Stripe fee (2.9% + 30¢) ≥ $2.00, + $1.50 creation fee on a first purchase", () => {
-    expect(DEFAULT_PRICING).toMatchObject({ minTopUpCents: 237, minFirstCents: 391, minNetCents: 200, reserveCents: 100, minCreditCents: 100, suggestedCents: 1000 });
+    expect(DEFAULT_PRICING).toMatchObject({ minTopUpCents: 500, minFirstCents: 500, minNetCents: 200, reserveCents: 100, minCreditCents: 100, suggestedCents: 500 });
     expect(236 - stripeFeeModelCents(236)).toBe(199);
     expect(390 - stripeFeeModelCents(390) - 150).toBe(199);
     for (let c = DEFAULT_PRICING.minTopUpCents; c <= DEFAULT_PRICING.maxCents; c += 1) expect(c - stripeFeeModelCents(c)).toBeGreaterThanOrEqual(200);
@@ -152,7 +152,7 @@ describe("pricing", () => {
       expect(q.reserveCents + q.setupCents).toBe(250); // reserve + creation fee stay whole at the modelled fee
     }
     // configurable; overrides can only raise a minimum
-    expect(pricingFromEnv({ SPONSOR_RESERVE_USD: "0.20" })).toMatchObject({ minNetCents: 120, minTopUpCents: 154, minFirstCents: 309 });
+    expect(pricingFromEnv({ SPONSOR_RESERVE_USD: "0.20" })).toMatchObject({ minNetCents: 120, minTopUpCents: 500, minFirstCents: 500 });
     expect(pricingFromEnv({ SPONSOR_MIN_FIRST_USD: "1" }).minFirstCents).toBe(391);
     expect(pricingFromEnv({ SPONSOR_MIN_FIRST_USD: "4" }).minFirstCents).toBe(400);
     expect(pricingFromEnv({ SPONSOR_SUGGESTED_USD: "20" }).suggestedCents).toBe(2000);
@@ -331,7 +331,7 @@ describe("sponsor server (fake chain)", () => {
     await sponsor.refillPool();
     expect((await get("/health")).json).toMatchObject({ ok: true, network: "calibration", factory: FACTORY, stripe: { checkout: false, webhook: false }, pool: { target: 1, ready: 1 } });
     expect((await get("/pool")).json).toMatchObject({ counts: { ready: 1 }, entries: [{ status: "ready" }] });
-    expect((await get("/pricing")).json).toMatchObject({ minFirstUsd: 3.91, minTopUpUsd: 2.37, minNetUsd: 2, reserveUsd: 1, setupFeeUsd: 1.5, minCreditUsd: 1, suggestedUsd: 10 });
+    expect((await get("/pricing")).json).toMatchObject({ minFirstUsd: 5, minTopUpUsd: 5, minNetUsd: 2, reserveUsd: 1, setupFeeUsd: 1.5, minCreditUsd: 1, suggestedUsd: 5 });
     const user = newUser();
     const checkout = await as(user.signed)("checkout", checkoutBody(5));
     expect(checkout).toMatchObject({ status: 503, json: { error: expect.stringMatching(/^Stripe not configured/) } });
@@ -351,8 +351,8 @@ describe("sponsor server (fake chain)", () => {
     sponsorUsdfc.value = 2n * 10n ** 18n; // 2 USDFC < $5 − $1.50 creation − $1.00 reserve
     expect(await as(user.signed)("checkout", checkoutBody(5))).toMatchObject({ status: 503, json: { error: expect.stringMatching(/temporarily unavailable.*not been charged/) } });
     expect(Object.keys(sponsor.state.checkouts)).toHaveLength(0);
-    sponsorUsdfc.value = 25n * 10n ** 17n;
-    expect((await as(user.signed)("checkout", checkoutBody(4.99))).status).toBe(200); // a fresh request (no replay)
+    sponsorUsdfc.value = 3n * 10n ** 18n;
+    expect((await as(user.signed)("checkout", checkoutBody(5.01))).status).toBe(200); // a fresh request (no replay)
   });
 
   it("warm pool: first purchase hands over a ready account in one assign tx; top-up above the 1 USDFC seed", async () => {
@@ -367,7 +367,7 @@ describe("sponsor server (fake chain)", () => {
     expect((await post("/checkout", checkoutBody(5))).status).toBe(401);
     const forged = await user.signed.auth(CHAIN_ID, "checkout", checkoutBody(5));
     expect((await post("/checkout", { ...checkoutBody(5), auth: { ...forged, signature: `0x${"11".repeat(65)}` } })).status).toBe(401); // malformed, not 500
-    expect((await as(user.signed)("checkout", checkoutBody(3.9))).status).toBe(400); // first-purchase minimum $3.91
+    expect((await as(user.signed)("checkout", checkoutBody(4.9))).status).toBe(400); // first-purchase minimum $5
     const checkout = await as(user.signed)("checkout", checkoutBody(5));
     expect(checkout.json).toMatchObject({ first: true });
     const sessionId = String(checkout.json.id);
@@ -389,28 +389,28 @@ describe("sponsor server (fake chain)", () => {
     expect(Object.values(sponsor.state.pool).filter((e) => e.status === "ready")).toHaveLength(1);
     expect(opened).toHaveLength(2); // spare at build + the replacement spare
 
-    // Top-up: no creation fee, minimum $2.37, plain deposit.
-    expect((await as(user.signed)("checkout", checkoutBody(2.36))).status).toBe(400);
-    const topUp = await as(user.signed)("checkout", checkoutBody(2.37));
+    // Top-up: no creation fee, minimum $5, plain deposit. $6 (not $5) so the signed body is not a replay of the first purchase.
+    expect((await as(user.signed)("checkout", checkoutBody(4.8))).status).toBe(400);
+    const topUp = await as(user.signed)("checkout", checkoutBody(6));
     expect(topUp.json).toMatchObject({ first: false });
-    await pay(String(topUp.json.id), user.id, 237);
+    await pay(String(topUp.json.id), user.id, 600);
     await sponsor.settled();
-    expect(sponsor.state.credits[String(topUp.json.id)]).toMatchObject({ status: "done", path: "topup", creditCents: 100, reserveCents: 100, setupCents: 0 });
+    expect(sponsor.state.credits[String(topUp.json.id)]).toMatchObject({ status: "done", path: "topup", creditCents: 453, reserveCents: 100, setupCents: 0 });
     // Ledger: reserve + creation fee owed to the sponsor.
     expect((await get("/status")).json).toMatchObject({ ledger: { purchases: 2, firstPurchases: 1, reserveUsd: 2, creationFeesUsd: 1.5, owedToSponsorUsd: 3.5 } });
   });
 
-  it("warm pool: a minimum (1 USDFC) credit hands over the account without a top-up", async () => {
+  it("warm pool: a $5 first purchase always tops up (credit 2.05 USDFC, deposit 1.05; never negative)", async () => {
     const { sponsor, sends, as, pay } = await start({ pool: 1 });
     await sponsor.refillPool();
     await sponsor.refillPool(); // no-op on a full pool must not block later refills
     const user = newUser();
-    const checkout = await as(user.signed)("checkout", checkoutBody(3.91));
-    await pay(String(checkout.json.id), user.id, 391);
+    const checkout = await as(user.signed)("checkout", checkoutBody(5));
+    await pay(String(checkout.json.id), user.id, 500);
     await sponsor.settled();
     const assign = sends.find((s) => s.label.startsWith("assign"))!;
-    expect(decodeFunctionData({ abi: lockedFactoryAbi, data: assign.data }).args[4]).toBe(0n);
-    expect(sponsor.state.credits[String(checkout.json.id)]).toMatchObject({ path: "pool", creditCents: 100, usdfc: (100n * E).toString(), depositUsdfc: "0" });
+    expect(decodeFunctionData({ abi: lockedFactoryAbi, data: assign.data }).args[4]).toBe(105n * E);
+    expect(sponsor.state.credits[String(checkout.json.id)]).toMatchObject({ path: "pool", creditCents: 205, usdfc: (205n * E).toString(), depositUsdfc: (105n * E).toString() });
     await sponsor.refillPool();
     expect(Object.values(sponsor.state.pool).filter((e) => e.status === "ready")).toHaveLength(1);
   });

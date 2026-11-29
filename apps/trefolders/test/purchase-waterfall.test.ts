@@ -16,13 +16,18 @@ describe("purchase waterfall", () => {
     expect(waterfall(500, true)).toEqual({ fee: 45, setup: 150, txFee: 100, credit: 205, deposit: 1.05 });
     expect(waterfall(1000, true)).toEqual({ fee: 59, setup: 150, txFee: 100, credit: 691, deposit: 5.91 });
   });
-  it("minimum first purchase $3.91 leaves exactly the pre-funded 1 USDFC (top-up 0)", () => {
-    expect(DEFAULT_PRICING.minFirstCents).toBe(391);
+  it("policy minimum is $5; a $5 first purchase credits 2.05 USDFC (1.05 top-up, never negative)", () => {
+    expect(DEFAULT_PRICING.minFirstCents).toBe(500);
+    expect(DEFAULT_PRICING.minTopUpCents).toBe(500);
+    expect(DEFAULT_PRICING.suggestedCents).toBe(500);
+    expect(waterfall(500, true)).toEqual({ fee: 45, setup: 150, txFee: 100, credit: 205, deposit: 1.05 });
+  });
+  it("fee-derived floor still leaves exactly the pre-funded 1 USDFC (top-up 0) at $3.91", () => {
     expect(waterfall(391, true)).toEqual({ fee: 41, setup: 150, txFee: 100, credit: 100, deposit: 0 });
   });
-  it("top-ups: Stripe fee, $1 tx fee, rest deposited; minimum $2.37 deposits 1 USDFC", () => {
-    expect(DEFAULT_PRICING.minTopUpCents).toBe(237);
+  it("top-ups: Stripe fee, $1 tx fee, rest deposited; $5 minimum deposits 3.55 USDFC", () => {
     expect(waterfall(237, false)).toEqual({ fee: 37, setup: 0, txFee: 100, credit: 100, deposit: 1 });
+    expect(waterfall(500, false)).toEqual({ fee: 45, setup: 0, txFee: 100, credit: 355, deposit: 3.55 });
     expect(waterfall(1000, false)).toEqual({ fee: 59, setup: 0, txFee: 100, credit: 841, deposit: 8.41 });
   });
 });

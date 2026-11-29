@@ -60,9 +60,9 @@ describe.skipIf(!run)("sponsor on devnet", () => {
     expect(Object.keys(sp.sponsor.state.credits)).toHaveLength(0);
   });
 
-  it("R-PAY-02: a first purchase below the $3.91 minimum or above $200 is refused before checkout", async () => {
+  it("R-PAY-02: a first purchase below the $5 minimum or above $200 is refused before checkout", async () => {
     const who = passkeyIdentity();
-    for (const usd of [3.9, 200.01]) {
+    for (const usd of [3.9, 4.99, 200.01]) {
       const out = await sp.signed("/checkout", who, { usd, successUrl: "http://localhost/", cancelUrl: "http://localhost/" });
       expect(out.status).toBe(400);
     }
@@ -273,12 +273,12 @@ describe.skipIf(!run)("sponsor on devnet", () => {
     expect(out.status).toBe(429);
   });
 
-  it("R-PAY-02 R-POOL-02: the minimum first purchase ($3.91) leaves exactly the pre-funded 1 USDFC (no top-up)", async () => {
+  it("R-PAY-02 R-POOL-02: a $5 first purchase credits 2.05 USDFC (1.05 top-up above the 1 USDFC seed)", async () => {
     await sp.sponsor.refillPool();
     const who = passkeyIdentity();
-    const { credit } = await sp.buy(who, 3.91);
-    expect(credit).toMatchObject({ status: "done", path: "pool", usdfc: parseUnits("1", 18).toString() });
-    expect(await payFunds(getAddress(credit!.account!))).toBe(parseUnits("1", 18));
+    const { credit } = await sp.buy(who, 5);
+    expect(credit).toMatchObject({ status: "done", path: "pool", usdfc: parseUnits("2.05", 18).toString() });
+    expect(await payFunds(getAddress(credit!.account!))).toBe(parseUnits("2.05", 18));
   });
 
   it("R-SPN-02: the lifetime gas cap (tied to purchases) answers 429 with Retry-After", async () => {

@@ -6,7 +6,7 @@ import { runNoPrfRefusal, runPrivateStory } from "./support/private-story.js";
 
 const OUT = process.env.LIVE_E2E_OUT || "/workspace/fil-gasless/live";
 const SITE = "https://fifolders.scionbase.ai";
-const PURCHASE_USD = 3.91;
+const PURCHASE_USD = 5;
 // Virtual passkey credentials are keys: they live under the bot secrets dir, never in /workspace.
 const CRED_FILE = process.env.LIVE_E2E_CRED || `/home/box/.secrets/bots/fil-gasless/webauthn/live-e2e-${OUT.split("/").pop()}.credential.json`;
 const RESUME = process.env.LIVE_E2E_RESUME === "1" || process.argv.includes("--resume");

@@ -5,9 +5,10 @@
 // account and dataset creation; /status reports the running total. A warm-pool account already holds
 // `poolSeedUsdfc` (1 USDFC); only credit above that is deposited at handover.
 //
-// Minimum charge (Andy's rule): charge − Stripe fee ≥ minNet (= reserve + minimum credit: $1.00 + 1 USDFC = $2.00),
-// plus the creation fee on a first purchase. Minimums are derived exactly from Stripe's standard card fee
-// (2.9% + $0.30, rounded to the cent) with `minStepCents` 1¢: top-up $2.37, first purchase $3.91.
+// Fee-derived floor: charge − Stripe fee ≥ minNet (= reserve + minimum credit: $1.00 + 1 USDFC = $2.00),
+// plus the creation fee on a first purchase. That floor is $2.37 top-up / $3.91 first purchase (Stripe 2.9% + $0.30,
+// rounded to the cent, `minStepCents` 1¢). Andy's policy minimum is $5 on both networks (t139u, 2026-11-28), so the
+// handover top-up (credit − 1 USDFC seed) stays positive: a $5 first purchase credits 2.05 USDFC (1.05 top-up).
 import { parseUnits } from "viem";
 
 export interface Pricing {
@@ -48,7 +49,10 @@ function derive(base: Omit<Pricing, "minTopUpCents" | "minFirstCents">, override
   return { ...base, minTopUpCents: Math.max(topUp, overrides.minTopUpCents ?? 0), minFirstCents: Math.max(first, overrides.minFirstCents ?? 0) };
 }
 
-export const DEFAULT_PRICING: Pricing = derive({ reserveCents: 100, setupCents: 150, minCreditCents: 100, minNetCents: 200, stripeFeeBps: 290, stripeFeeFixedCents: 30, minStepCents: 1, maxCents: 20_000, suggestedCents: 1_000, usdfcPerUsd: "1" });
+/** Andy's $5 purchase floor (t139u, 2026-11-28), above the fee-derived $3.91 / $2.37 minima. */
+export const MIN_PURCHASE_CENTS = 500;
+
+export const DEFAULT_PRICING: Pricing = derive({ reserveCents: 100, setupCents: 150, minCreditCents: 100, minNetCents: 200, stripeFeeBps: 290, stripeFeeFixedCents: 30, minStepCents: 1, maxCents: 20_000, suggestedCents: MIN_PURCHASE_CENTS, usdfcPerUsd: "1" }, { minTopUpCents: MIN_PURCHASE_CENTS, minFirstCents: MIN_PURCHASE_CENTS });
 
 export function pricingFromEnv(env: Record<string, string | undefined>): Pricing {
   const set = (name: string) => env[name] !== undefined && env[name] !== "";
@@ -70,7 +74,7 @@ export function pricingFromEnv(env: Record<string, string | undefined>): Pricing
       suggestedCents: cents("SPONSOR_SUGGESTED_USD", DEFAULT_PRICING.suggestedCents),
       usdfcPerUsd: env.SPONSOR_USDFC_PER_USD ?? DEFAULT_PRICING.usdfcPerUsd,
     },
-    { minTopUpCents: set("SPONSOR_MIN_TOPUP_USD") ? cents("SPONSOR_MIN_TOPUP_USD", 0) : undefined, minFirstCents: set("SPONSOR_MIN_FIRST_USD") ? cents("SPONSOR_MIN_FIRST_USD", 0) : undefined },
+    { minTopUpCents: set("SPONSOR_MIN_TOPUP_USD") ? cents("SPONSOR_MIN_TOPUP_USD", 0) : DEFAULT_PRICING.minTopUpCents, minFirstCents: set("SPONSOR_MIN_FIRST_USD") ? cents("SPONSOR_MIN_FIRST_USD", 0) : DEFAULT_PRICING.minFirstCents },
   );
 }
 

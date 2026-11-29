@@ -89,7 +89,7 @@ export function isSponsored(chain: ChainChoice = readNetworkPreference()): boole
   return sponsorUrl(chain) !== "";
 }
 
-export const SPONSORED_DEPOSIT_NOTE = "Pay by card. Credits pay only for storage; no FIL or USDFC needed. First purchase includes a one-time $1.50 account setup (minimum $3.91; top-ups from $2.37).";
+export const SPONSORED_DEPOSIT_NOTE = "Pay by card. Credits pay only for storage; no FIL or USDFC needed. First purchase includes a one-time $1.50 account setup (minimum $5; top-ups from $5).";
 export const SPONSORED_DATASET_NOTE = "Created once for you and paid from your TreFolders credits.";
 
 export interface SponsorPricing {
@@ -105,13 +105,13 @@ export interface SponsorPricing {
 }
 
 /**
- * Fallback limits, mirroring the sponsor's defaults: charge − Stripe fee (2.9% + 30¢) must
- * reach $2.00 ($1.00 reserve + at least 1 USDFC credit), plus the $1.50 creation fee on a first purchase.
+ * Fallback limits, mirroring the sponsor's defaults. Andy's $5 floor (t139u) sits above the fee-derived
+ * $3.91 / $2.37 minima so a first purchase always tops up the 1 USDFC seed.
  */
-export const DEFAULT_SPONSOR_LIMITS = { minFirstUsd: 3.91, minTopUpUsd: 2.37, maxUsd: 200, suggestedUsd: 10 } as const;
+export const DEFAULT_SPONSOR_LIMITS = { minFirstUsd: 5, minTopUpUsd: 5, maxUsd: 200, suggestedUsd: 5 } as const;
 
 export function sponsoredCreditUsd(fromSponsor?: number): number {
-  return Number(readEnv("VITE_SPONSOR_CREDIT_USD") || fromSponsor || 10) || 10;
+  return Number(readEnv("VITE_SPONSOR_CREDIT_USD") || fromSponsor || 5) || 5;
 }
 
 export function sponsoredPurchaseUsd(

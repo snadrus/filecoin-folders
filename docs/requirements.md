@@ -40,7 +40,7 @@ against FOC devnet; `unit:`/`e2e:`/`forge:` = existing suites (`apps/trefolders/
 | ID | Requirement | Source | Coverage |
 |---|---|---|---|
 | R-PAY-01 | Card purchase (Stripe) credits USDFC into the account's Filecoin Pay, per the pricing formula. | A 2026-11-26 | devnet:20-sponsor; unit:sponsor-backend |
-| R-PAY-02 | Pricing: $1.00 reserve, $1.50 setup, 1 USDFC minimum, Stripe fee 2.9%+30¢; minimum first $3.91, top-up $2.37, cap $200. | A 2026-11-26 ($3.91 chosen over $4.94); commit 2026-11-26 | devnet:20-sponsor; unit:pricing-empty, purchase-waterfall |
+| R-PAY-02 | Pricing: $1.00 reserve, $1.50 setup, 1 USDFC minimum, Stripe fee 2.9%+30¢; policy minimum $5 first and top-up (fee-derived floor $3.91 / $2.37), cap $200. | A 2026-11-28 (t139u, was $10 then $5; fee floor 2026-11-26) | devnet:20-sponsor; unit:purchase-waterfall |
 | R-PAY-03 | A replayed webhook never credits twice. | audit | devnet:20-sponsor; unit:sponsor-backend |
 | R-PAY-04 | The pricing page shows the same numbers the sponsor charges (`/pricing`). | A 2026-11-26 | unit:pricing-empty |
 | R-PAY-05 | Top-ups go to an existing account without creating a new one. | A 2026-11-26 | unit:sponsor-backend |

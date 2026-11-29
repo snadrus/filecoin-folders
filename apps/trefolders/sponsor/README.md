@@ -15,8 +15,8 @@ All amounts are in USD, and 1 USDFC is credited per $1.
 | --- | --- |
 | Net | Charge minus Stripe's actual fee, read from the charge's balance transaction. |
 | Credit | Net minus the $1.00 reserve, minus the $1.50 creation fee on the first purchase only; at least 1 USDFC. Reserve and creation fee stay off-chain and are owed to the sponsor (it paid for account and dataset creation); `/status` → `ledger` keeps the running total. |
-| Minimum charge | $2.37 for a top-up, $3.91 for a first purchase (exact, to the cent), so that (charge − Stripe fee at 2.9% + 30¢) ≥ $2.00 ($1.00 reserve + 1 USDFC), plus the $1.50 creation fee. |
-| Maximum | $200. The UI suggests $10 (a first $10 purchase credits 6.91 USDFC). |
+| Minimum charge | $5 for a first purchase and for a top-up (Andy, 2026-11-28). The fee-derived floor is $3.91 first / $2.37 top-up (charge − Stripe fee at 2.9% + 30¢ ≥ $2.00, plus the $1.50 creation fee on a first purchase), so a $5 first purchase always tops up the 1 USDFC seed. |
+| Maximum | $200. The UI suggests $5 (a first $5 purchase credits 2.05 USDFC). |
 | Balance floor | None. Users can spend their whole balance. |
 
 The first purchase shows the setup fee as its own line item on the Stripe page.
@@ -40,21 +40,19 @@ The user's wallet ends up holding steps 4 + 5 = A − Stripe fee − $2.50 (at l
 
 | Charge | Stripe fee | Creation | Tx fee | Pre-funded seed | Top-up deposited | Wallet total |
 | --- | --- | --- | --- | --- | --- | --- |
-| $3.91 (minimum) | $0.41 | $1.50 | $1.00 | 1 USDFC | 0 USDFC | 1.00 USDFC |
-| $5.00 | $0.45 | $1.50 | $1.00 | 1 USDFC | 1.05 USDFC | 2.05 USDFC |
+| $5.00 (minimum) | $0.45 | $1.50 | $1.00 | 1 USDFC | 1.05 USDFC | 2.05 USDFC |
 | $10.00 | $0.59 | $1.50 | $1.00 | 1 USDFC | 5.91 USDFC | 6.91 USDFC |
 
 **Top-up** (an account already exists): Stripe fee, then the $1.00 transaction fee, then the rest is deposited.
 
 | Charge | Stripe fee | Tx fee | Deposited |
 | --- | --- | --- | --- |
-| $2.37 (minimum) | $0.37 | $1.00 | 1.00 USDFC |
-| $5.00 | $0.45 | $1.00 | 3.55 USDFC |
+| $5.00 (minimum) | $0.45 | $1.00 | 3.55 USDFC |
 | $10.00 | $0.59 | $1.00 | 8.41 USDFC |
 
-The minimums are set so the wallet always ends with at least 1 USDFC. On the minimum first purchase, that 1 USDFC is
-the pre-funded seed, and the extra top-up is 0. If Stripe's real fee is higher than the estimate (for example an
-international card), the difference comes out of the $1.00 transaction fee, never the user's 1 USDFC minimum.
+The $5 policy minimum is above the fee-derived floor, so a first purchase always deposits a 1.05 USDFC top-up on top of
+the 1 USDFC seed (wallet total 2.05 USDFC). If Stripe's real fee is higher than the estimate (for example an
+international card), the difference comes out of the $1.00 transaction fee, never the user's credit. 
 `test/purchase-waterfall.test.ts` pins these numbers.
 
 ## Warm pool (first purchase fast path)
@@ -85,9 +83,9 @@ deposits the credit, and opens the dataset (the slow path).
 | `SPONSOR_USDFC_PER_USD` | sponsor | Credit rate. Default `1`. |
 | `SPONSOR_RESERVE_USD` | sponsor | Default `1.00`. |
 | `SPONSOR_MIN_CREDIT_USD` | sponsor | Minimum user credit per purchase. Default `1`. |
-| `SPONSOR_SUGGESTED_USD` | sponsor | Recommended purchase returned by `/pricing`. Default `10`. |
+| `SPONSOR_SUGGESTED_USD` | sponsor | Recommended purchase returned by `/pricing`. Default `5`. |
 | `SPONSOR_SETUP_FEE_USD` | sponsor | Creation fee (first purchase). Default `1.50`. |
-| `SPONSOR_MIN_TOPUP_USD` / `SPONSOR_MIN_FIRST_USD` / `SPONSOR_MAX_USD` | sponsor | Defaults are `2.37`, `3.91`, and `200` (overrides can only raise the minimums). |
+| `SPONSOR_MIN_TOPUP_USD` / `SPONSOR_MIN_FIRST_USD` / `SPONSOR_MAX_USD` | sponsor | Defaults are `5`, `5`, and `200` (overrides can only raise the fee-derived $2.37 / $3.91 floors). |
 | `SPONSOR_MIN_NET_USD` / `SPONSOR_STRIPE_FEE_PCT` / `SPONSOR_STRIPE_FEE_FIXED_USD` | sponsor | Minimum net after Stripe's fee (default reserve + minimum credit = `2.00`; can only raise it) and the fee model (`2.9`, `0.30`). |
 | `SPONSOR_MIN_FIL` | sponsor | FIL kept for gas. Below it, checkout and pool refill pause. Default `0.005`. |
 | `SPONSOR_LOW_FIL` / `SPONSOR_LOW_USDFC` | sponsor | `/status` and `/health` report `low` below these. Defaults `0.05` and `20`. |
@@ -102,7 +100,7 @@ deposits the credit, and opens the dataset (the slow path).
 | `RESEND_API_KEY` / `RESEND_FROM` | sponsor secret | Fallback mailer if the Email Routing `send_email` binding is not usable. |
 | `SPONSOR_STRIPE_FAKE=1` | sponsor | Calibration only, and only when no Stripe key is set. Creates a local Checkout session; you then post a webhook signed with `STRIPE_WEBHOOK_SECRET` yourself. |
 | `VITE_SPONSOR_URL` | app | Turns on gasless mode. |
-| `VITE_SPONSOR_CREDIT_USD` | app | Suggested purchase. Default: the sponsor's `suggestedUsd`, else `10`. |
+| `VITE_SPONSOR_CREDIT_USD` | app | Suggested purchase. Default: the sponsor's `suggestedUsd`, else `5`. |
 | `VITE_STRIPE_PUBLISHABLE_KEY` | app | Optional. Only used to check test vs live mode, since Checkout is a redirect. Calibration: `pk_test_…`. Mainnet: `pk_live_…`. |
 
 For local testing with real test keys, run

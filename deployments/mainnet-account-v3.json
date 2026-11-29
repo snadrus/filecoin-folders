@@ -1,0 +1,34 @@
+{
+  "network": "mainnet",
+  "chainId": 314,
+  "factory": "0xA06109D9cdA71e1691d910B2DE44839F4723c83e",
+  "admin": "0xa69A4eF204eA951976bd6bDaCbd932Bbd18B08Db",
+  "beacon": "0xcF97b581b8e6045173eeA187AbBAF87547e19EC1",
+  "beaconOwner": "0xD62bD538bcEaB1284950E513f6Da796dD790642a",
+  "beaconOwnerIsLedger": true,
+  "previousImplementation": "0xba3d86201E6BA12267de3059dBD25544DAc00627",
+  "implementation": "0x9AAa8b22d437130970E28e58bCeFBaFfCA83c8ee",
+  "treasury": "0xFf00000000000000000000000000000000399a90",
+  "deployTx": "0x9218a9e8f7f979cd7c2f9a21ea44ae2747a2f830a4d39a19f6055b878e9a7e7c",
+  "upgraded": false,
+  "ledgerTx": {
+    "from": "0xD62bD538bcEaB1284950E513f6Da796dD790642a",
+    "to": "0xcF97b581b8e6045173eeA187AbBAF87547e19EC1",
+    "value": "0",
+    "data": "0x3659cfe60000000000000000000000009aaa8b22d437130970e28e58bcefbaffca83c8ee",
+    "function": "upgradeTo(0x9AAa8b22d437130970E28e58bCeFBaFfCA83c8ee)"
+  },
+  "date": "2026-11-28",
+  "timeCT": "2026-11-28 10:25 PM CT",
+  "block": 6587330,
+  "gasUsed": 146632973,
+  "effectiveGasPrice": 812766,
+  "filSpent": "0.000119178294933318",
+  "verified": {
+    "bytecode": "matches LockedSignerAccountV3 artifact (immutables: factory + treasury); codesize 18954",
+    "beaconOwner": "0xD62bD538bcEaB1284950E513f6Da796dD790642a",
+    "beaconStillV2": "0xba3d86201E6BA12267de3059dBD25544DAc00627",
+    "filfoxImpl": "https://filfox.info/en/address/0x9aaa8b22d437130970e28e58bcefbaffca83c8ee",
+    "filfoxDeploy": "https://filfox.info/en/message/0x9218a9e8f7f979cd7c2f9a21ea44ae2747a2f830a4d39a19f6055b878e9a7e7c"
+  }
+}

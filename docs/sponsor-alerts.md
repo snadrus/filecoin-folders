@@ -7,7 +7,7 @@ Defaults:
 | Check | Warn | Critical |
 | --- | --- | --- |
 | FIL | `< 0.1` | `< 0.06` (just above the 0.05 FIL gas floor) |
-| USDFC | enough for 2 spares at 3-month runway plus 3 minimum first purchases (about 9 USDFC with current pricing) | 1 spare + 1 first purchase (about 4 USDFC) |
+| USDFC | enough for 2 spares at 3-month runway plus 3 minimum first purchases (about 12.15 USDFC with a $5 minimum) | 1 spare + 1 first purchase (about 5.05 USDFC) |
 | Spare runway | `< 45` days | `< 7` days |
 
 Override with `SPONSOR_ALERT_FIL_WARN_FIL`, `SPONSOR_ALERT_FIL_CRITICAL_FIL`, `SPONSOR_ALERT_USDFC_WARN`, `SPONSOR_ALERT_USDFC_CRITICAL`, `SPONSOR_ALERT_MIN_RUNWAY_DAYS`, `SPONSOR_ALERT_CRITICAL_RUNWAY_DAYS`, `SPONSOR_ALERT_REMINDER_HOURS`. Set `SPONSOR_ALERT_DISABLED=1` to silence sending. `/status` → `alerts` shows the live level, reserve math, last email, and any send error.
