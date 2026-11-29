@@ -24,20 +24,43 @@ const BEACON = "0xcF97b581b8e6045173eeA187AbBAF87547e19EC1";
 const OWNER = "0xD62bD538bcEaB1284950E513f6Da796dD790642a";
 
 describe("tredeploy approvals", () => {
-  it("loads the checked-in mainnet catalog and decodes the seeded upgradeTo", () => {
+  const RECLAIM_IMPL = "0xeC6178f4aCd2Ec41598F8C7D8b06340e8b79b137";
+  const RECLAIM_CALLDATA = "0x3659cfe6000000000000000000000000ec6178f4acd2ec41598f8c7d8b06340e8b79b137";
+  const SPARE_A = "0x620f782310b965077582AF18fFFC9a0eeA9766ae";
+  const SPARE_B = "0x90989Df76988248ebc1B8D7a4b46595cF406B845";
+  const SWEEP_AMOUNT = 2499999999999980800n;
+
+  it("loads the checked-in mainnet catalog: obsolete 9AAa, then reclaim upgradeTo and spare sweeps", () => {
     const catalog = catalogForChain(314);
     expect(validateCatalog(catalog)).toEqual([]);
     expect(expectedOwnerOf(catalog)).toBe(getAddress(OWNER));
-    expect(catalog.entries).toHaveLength(1);
-    const entry = catalog.entries[0]!;
-    expect(entry.target).toBe(BEACON);
-    expect(entry.calldata).toBe(SEED_CALLDATA);
-    expect(entry.status).toBe("superseded");
-    expect(entry.statusNote).toMatch(/reclaim-enabled V3/i);
-    const decoded = decodeApprovalCall(entry);
+    expect(catalog.entries).toHaveLength(4);
+    const obsolete = catalog.entries[0]!;
+    expect(obsolete.target).toBe(BEACON);
+    expect(obsolete.calldata).toBe(SEED_CALLDATA);
+    expect(obsolete.status).toBe("superseded");
+    expect(obsolete.statusNote).toMatch(/wrong treasury, do not sign/i);
+    const decoded = decodeApprovalCall(obsolete);
     expect(decoded.name).toBe("upgradeTo");
     expect(decoded.args).toEqual([{ name: "newImplementation", type: "address", value: IMPL }]);
-    expect(toFunctionSelector(abiForCall(entry))).toBe("0x3659cfe6");
+    expect(toFunctionSelector(abiForCall(obsolete))).toBe("0x3659cfe6");
+
+    const upgrade = catalog.entries[1]!;
+    expect(upgrade.status).toBe("pending");
+    expect(upgrade.target).toBe(BEACON);
+    expect(upgrade.calldata).toBe(RECLAIM_CALLDATA);
+    expect(upgrade.check.equals).toBe(RECLAIM_IMPL);
+    expect(decodeApprovalCall(upgrade).args).toEqual([{ name: "newImplementation", type: "address", value: RECLAIM_IMPL }]);
+
+    const sweeps = catalog.entries.slice(2);
+    expect(sweeps.map((e) => e.target)).toEqual([SPARE_A, SPARE_B]);
+    for (const sweep of sweeps) {
+      expect(sweep.status).toBe("pending");
+      expect(sweep.abi).toMatch(/sweep\(uint256/);
+      const decodedSweep = decodeApprovalCall(sweep);
+      expect(decodedSweep.name).toBe("sweep");
+      expect(decodedSweep.args).toEqual([{ name: "amount", type: "uint256", value: SWEEP_AMOUNT.toString() }]);
+    }
   });
 
   it("loads the checked-in calibration catalog and decodes upgradeTo of the reclaim-enabled V3", () => {

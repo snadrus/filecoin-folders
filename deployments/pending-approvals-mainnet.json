@@ -5,8 +5,8 @@
   "entries": [
     {
       "id": "mainnet-beacon-v3-9aaa",
-      "title": "Upgrade account beacon to LockedSignerAccountV3",
-      "description": "Point the mainnet UpgradeableBeacon at the V3 implementation deployed 28 Nov 2026. Do not sign this one: its TREASURY is the f1 recovery id 0xFf00\u2026399a90, which cannot spend the ERC-20. A reclaim-enabled V3 with TREASURY = sponsor 0xa69A4eF204eA951976bd6bDaCbd932Bbd18B08Db must be deployed first (Andy approval required; do not deploy yet). Estimated new impl deploy: ~183M gas, ~0.00004\u20130.00012 FIL versus ~0.115 FIL on the sponsor. After that deploy, replace this with upgradeTo(newImpl) and Ledger sweep() of the two ready spares' available balances (~2.5 USDFC each; leave the 0.5 lockup until pdpEndEpoch). Do not sweep on the current V2: those funds would go to the f1 treasury and become harder to use.",
+      "title": "Upgrade account beacon to LockedSignerAccountV3 (obsolete)",
+      "description": "Obsolete. Wrong treasury, do not sign. This upgradeTo(0x9AAa8b22\u2026c8ee) would point the beacon at a V3 whose TREASURY is the f1 recovery id 0xFf00\u2026399a90, which cannot spend the ERC-20. Use the reclaim-enabled upgradeTo(0xeC6178f4\u2026b137) entry instead (TREASURY = sponsor 0xa69A\u202608Db).",
       "chainId": 314,
       "target": "0xcF97b581b8e6045173eeA187AbBAF87547e19EC1",
       "value": "0",
@@ -17,7 +17,54 @@
         "equals": "0x9AAa8b22d437130970E28e58bCeFBaFfCA83c8ee"
       },
       "status": "superseded",
-      "statusNote": "superseded: TREASURY is the f1 recovery id; waiting on reclaim-enabled V3 (TREASURY = sponsor 0xa69A\u202608Db) after Andy approves the mainnet impl deploy"
+      "statusNote": "wrong treasury, do not sign"
+    },
+    {
+      "id": "mainnet-beacon-v3-ec6178",
+      "title": "Upgrade account beacon to reclaim-enabled LockedSignerAccountV3",
+      "description": "Point the mainnet UpgradeableBeacon at LockedSignerAccountV3 0xeC6178f4\u2026b137, deployed 29 Nov 2026 10:49 AM CT (tx 0xde1a27a8\u202684b7). TREASURY is the sponsor 0xa69A4eF204eA951976bd6bDaCbd932Bbd18B08Db. Sign this before the spare sweeps below. Do not sign the obsolete 0x9AAa\u2026c8ee upgrade (wrong treasury).",
+      "chainId": 314,
+      "target": "0xcF97b581b8e6045173eeA187AbBAF87547e19EC1",
+      "value": "0",
+      "calldata": "0x3659cfe6000000000000000000000000ec6178f4acd2ec41598f8c7d8b06340e8b79b137",
+      "abi": "upgradeTo(address newImplementation)",
+      "check": {
+        "signature": "implementation()(address)",
+        "equals": "0xeC6178f4aCd2Ec41598F8C7D8b06340e8b79b137"
+      },
+      "status": "pending"
+    },
+    {
+      "id": "mainnet-sweep-spare-620f78",
+      "title": "Sweep ready spare 0x620f78\u2026 to sponsor",
+      "description": "After upgradeTo(0xeC6178f4aCd2Ec41598F8C7D8b06340e8b79b137) is confirmed (beacon.implementation() must be that address), call sweep(2499999999999980800) on ready spare 0x620f782310b965077582AF18fFFC9a0eeA9766ae as the Ledger beacon owner. That is the current Filecoin Pay available balance (funds 2.9999999999999808 minus 0.5 lockup). The 0.5 USDFC lockup stays until pdpEndEpoch. Destination is immutable TREASURY = sponsor 0xa69A4eF204eA951976bd6bDaCbd932Bbd18B08Db. Do not sign this while the beacon still points at V2: V2 sweep would send USDFC to the f1 recovery id 0xFf00\u2026399a90. This check does not auto-complete (account owner is not the Ledger); mark done after the sweep receipt.",
+      "chainId": 314,
+      "target": "0x620f782310b965077582AF18fFFC9a0eeA9766ae",
+      "value": "0",
+      "calldata": "0xaa60e73300000000000000000000000000000000000000000000000022b1c8c12279b500",
+      "abi": "sweep(uint256 amount)",
+      "check": {
+        "signature": "owner()(address)",
+        "equals": "0xD62bD538bcEaB1284950E513f6Da796dD790642a"
+      },
+      "status": "pending",
+      "statusNote": "Sign only after upgradeTo(0xeC6178f4\u2026b137) is confirmed on the beacon"
+    },
+    {
+      "id": "mainnet-sweep-spare-90989d",
+      "title": "Sweep ready spare 0x90989D\u2026 to sponsor",
+      "description": "After upgradeTo(0xeC6178f4aCd2Ec41598F8C7D8b06340e8b79b137) is confirmed (beacon.implementation() must be that address), call sweep(2499999999999980800) on ready spare 0x90989Df76988248ebc1B8D7a4b46595cF406B845 as the Ledger beacon owner. That is the current Filecoin Pay available balance (funds 2.9999999999999808 minus 0.5 lockup). The 0.5 USDFC lockup stays until pdpEndEpoch. Destination is immutable TREASURY = sponsor 0xa69A4eF204eA951976bd6bDaCbd932Bbd18B08Db. Do not sign this while the beacon still points at V2: V2 sweep would send USDFC to the f1 recovery id 0xFf00\u2026399a90. This check does not auto-complete (account owner is not the Ledger); mark done after the sweep receipt.",
+      "chainId": 314,
+      "target": "0x90989Df76988248ebc1B8D7a4b46595cF406B845",
+      "value": "0",
+      "calldata": "0xaa60e73300000000000000000000000000000000000000000000000022b1c8c12279b500",
+      "abi": "sweep(uint256 amount)",
+      "check": {
+        "signature": "owner()(address)",
+        "equals": "0xD62bD538bcEaB1284950E513f6Da796dD790642a"
+      },
+      "status": "pending",
+      "statusNote": "Sign only after upgradeTo(0xeC6178f4\u2026b137) is confirmed on the beacon"
     }
   ]
 }

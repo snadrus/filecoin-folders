@@ -2,7 +2,7 @@
 
 ## V3 (pending: Ledger must sign)
 
-Prefer signing from [TreDeploy Approvals](https://fifolders.scionbase.ai/tredeploy/#approvals) (see `apps/trefolders/README.md`, `deployments/pending-approvals-<network>.json`). The checked-in mainnet `upgradeTo(0x9AAa…c8ee)` entry is superseded: that implementation's TREASURY is the f1 recovery id, and a reclaim-enabled V3 (TREASURY = sponsor) must be deployed first.
+Prefer signing from [TreDeploy Approvals](https://fifolders.scionbase.ai/tredeploy/#approvals) (see `apps/trefolders/README.md`, `deployments/pending-approvals-<network>.json`). The checked-in mainnet `upgradeTo(0x9AAa…c8ee)` entry is obsolete (wrong treasury, do not sign). Sign `upgradeTo(0xeC6178f4…b137)` instead; that implementation's TREASURY is the sponsor `0xa69A…08Db`.
 
 `LockedSignerAccountV3` closes audit C1 and H3: no direct SessionKeyRegistry login by owner or session keys (an SP
 signer could otherwise bill Filecoin Pay), datasets only via `requestDataSet` at FWSS-approved providers, and an
@@ -11,8 +11,8 @@ assigned accounts to that treasury; passkey owners and session keys still cannot
 layout is unchanged from V2. The constructor takes
 **two** args: `(factory, treasury)`. Implementations are deployed by the `deploy-v3-impl` workflow (one sponsor-key
 tx; it never touches the beacon) and recorded in `deployments/<network>-account-v3.json`. `deploy-v3-impl` defaults
-`TREASURY` to the factory admin (sponsor). On mainnet do not upgrade to `0x9AAa8b22…c8ee` (TREASURY is the f1 id
-`0xFf00…399a90`); wait for a new implementation with `V3_TREASURY=0xa69A4eF204eA951976bd6bDaCbd932Bbd18B08Db`.
+`TREASURY` to the factory admin (sponsor). On mainnet do not upgrade to `0x9AAa8b22…c8ee` (wrong treasury, do not sign; TREASURY is the f1 id
+`0xFf00…399a90`). The reclaim-enabled implementation is `0xeC6178f4aCd2Ec41598F8C7D8b06340e8b79b137` (TREASURY = sponsor `0xa69A4eF204eA951976bd6bDaCbd932Bbd18B08Db`).
 
 The Ledger `0xD62bD538bcEaB1284950E513f6Da796dD790642a` has 0 FIL on both networks: fund it with a little FIL first.
 
@@ -35,22 +35,24 @@ cast send 0xbF8D1Ff1c632E953c52Cc4a7CdFD81E17374D9fA "upgradeTo(address)" 0x42bE
   --ledger --from 0xD62bD538bcEaB1284950E513f6Da796dD790642a
 ```
 
-### Mainnet
+### Mainnet (reclaim-enabled implementation deployed; Ledger must still sign upgradeTo)
 
-Do not deploy or upgrade on mainnet until Andy approves. The already-deployed `0x9AAa8b22…c8ee` has the wrong
-TREASURY and is marked superseded on TreDeploy Approvals. After approval, run `deploy-v3-impl` with
-`V3_TREASURY=0xa69A4eF204eA951976bd6bDaCbd932Bbd18B08Db` (the sponsor; also the script default), commit
-`deployments/mainnet-account-v3.json`, and add the Ledger `upgradeTo` plus spare `sweep` calls to
-`deployments/pending-approvals-mainnet.json`. A fresh implementation deploy is about 183M gas,
-~0.00004–0.00012 FIL (sponsor holds ~0.115 FIL). Then from the Ledger on chain 314 (or TreDeploy Approvals):
+| | |
+|---|---|
+| Beacon | `0xcF97b581b8e6045173eeA187AbBAF87547e19EC1` |
+| Current implementation (V2) | `0xba3d86201E6BA12267de3059dBD25544DAc00627` |
+| Reclaim-enabled V3 | `0xeC6178f4aCd2Ec41598F8C7D8b06340e8b79b137` (treasury = sponsor `0xa69A4eF204eA951976bd6bDaCbd932Bbd18B08Db`) |
+| Obsolete earlier V3 | `0x9AAa8b22d437130970E28e58bCeFBaFfCA83c8ee` (wrong treasury, do not sign) |
+| Calldata | `0x3659cfe6000000000000000000000000ec6178f4acd2ec41598f8c7d8b06340e8b79b137` |
+| Deploy tx | `0xde1a27a85306d04eebc7bc490c247097cd30c169fe845d8f8199b1fc9d5784b7` (29 Nov 2026, 10:49 AM CT, 0.000119771 FIL) |
+
+Sign `upgradeTo` and the two ready-spare `sweep`s from [TreDeploy Approvals](https://fifolders.scionbase.ai/tredeploy/#approvals), in that order, or:
 
 ```sh
-cast send 0xcF97b581b8e6045173eeA187AbBAF87547e19EC1 "upgradeTo(address)" "$V3_IMPL" \
+cast send 0xcF97b581b8e6045173eeA187AbBAF87547e19EC1 "upgradeTo(address)" 0xeC6178f4aCd2Ec41598F8C7D8b06340e8b79b137 \
   --rpc-url https://api.node.glif.io/rpc/v1 --chain 314 \
   --ledger --from 0xD62bD538bcEaB1284950E513f6Da796dD790642a
 ```
-
-(current mainnet implementation: `0xba3d86201E6BA12267de3059dBD25544DAc00627`)
 
 ### Verify
 

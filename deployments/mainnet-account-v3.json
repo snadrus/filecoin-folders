@@ -7,28 +7,31 @@
   "beaconOwner": "0xD62bD538bcEaB1284950E513f6Da796dD790642a",
   "beaconOwnerIsLedger": true,
   "previousImplementation": "0xba3d86201E6BA12267de3059dBD25544DAc00627",
-  "implementation": "0x9AAa8b22d437130970E28e58bCeFBaFfCA83c8ee",
-  "treasury": "0xFf00000000000000000000000000000000399a90",
-  "deployTx": "0x9218a9e8f7f979cd7c2f9a21ea44ae2747a2f830a4d39a19f6055b878e9a7e7c",
+  "previousV3Implementation": "0x9AAa8b22d437130970E28e58bCeFBaFfCA83c8ee",
+  "implementation": "0xeC6178f4aCd2Ec41598F8C7D8b06340e8b79b137",
+  "treasury": "0xa69A4eF204eA951976bd6bDaCbd932Bbd18B08Db",
+  "deployTx": "0xde1a27a85306d04eebc7bc490c247097cd30c169fe845d8f8199b1fc9d5784b7",
   "upgraded": false,
   "ledgerTx": {
     "from": "0xD62bD538bcEaB1284950E513f6Da796dD790642a",
     "to": "0xcF97b581b8e6045173eeA187AbBAF87547e19EC1",
     "value": "0",
-    "data": "0x3659cfe60000000000000000000000009aaa8b22d437130970e28e58bcefbaffca83c8ee",
-    "function": "upgradeTo(0x9AAa8b22d437130970E28e58bCeFBaFfCA83c8ee)"
+    "data": "0x3659cfe6000000000000000000000000ec6178f4acd2ec41598f8c7d8b06340e8b79b137",
+    "function": "upgradeTo(0xeC6178f4aCd2Ec41598F8C7D8b06340e8b79b137)"
   },
-  "date": "2026-11-28",
-  "timeCT": "2026-11-28 10:25 PM CT",
-  "block": 6587330,
-  "gasUsed": 146632973,
-  "effectiveGasPrice": 812766,
-  "filSpent": "0.000119178294933318",
+  "date": "2026-11-29",
+  "timeCT": "2026-11-29 10:49 AM CT",
+  "block": 6588817,
+  "gasUsed": 147359433,
+  "effectiveGasPrice": 812783,
+  "filSpent": "0.000119771242032039",
   "verified": {
-    "bytecode": "matches LockedSignerAccountV3 artifact (immutables: factory + treasury); codesize 18954",
+    "TREASURY": "0xa69A4eF204eA951976bd6bDaCbd932Bbd18B08Db",
+    "FACTORY": "0xA06109D9cdA71e1691d910B2DE44839F4723c83e",
     "beaconOwner": "0xD62bD538bcEaB1284950E513f6Da796dD790642a",
     "beaconStillV2": "0xba3d86201E6BA12267de3059dBD25544DAc00627",
-    "filfoxImpl": "https://filfox.info/en/address/0x9aaa8b22d437130970e28e58bcefbaffca83c8ee",
-    "filfoxDeploy": "https://filfox.info/en/message/0x9218a9e8f7f979cd7c2f9a21ea44ae2747a2f830a4d39a19f6055b878e9a7e7c"
+    "codesize": 19464,
+    "filfoxImpl": "https://filfox.info/en/address/0xec6178f4acd2ec41598f8c7d8b06340e8b79b137",
+    "filfoxDeploy": "https://filfox.info/en/message/0xde1a27a85306d04eebc7bc490c247097cd30c169fe845d8f8199b1fc9d5784b7"
   }
 }
