@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { isTransientSponsorError, retryTransientSponsor, sponsorCall } from "../src/http.js";
+import { isTransientSponsorError, retryTransientSponsor, sponsorCall, SponsorCallError } from "../src/http.js";
 
 afterEach(() => {
   vi.unstubAllEnvs();
@@ -73,5 +73,29 @@ describe("sponsorCall", () => {
     });
     await expect(sponsorCall("/dataset", { metadata: {} }, "calibration")).rejects.toThrow(/Failed to fetch/);
     expect(calls).toBe(1);
+  });
+
+  it("throws SponsorCallError with status and code for 402 and 502", async () => {
+    vi.stubEnv("VITE_SPONSOR_URL", "https://sponsor.test");
+    vi.stubGlobal(
+      "fetch",
+      async () =>
+        new Response(JSON.stringify({ error: "not enough credit", code: "insufficient_credits", availableUsdfc: "0", lockedUsdfc: "1" }), {
+          status: 402,
+          headers: { "content-type": "application/json" },
+        }),
+    );
+    const err = await sponsorCall("/dataset", { metadata: {} }, "calibration").catch((e: unknown) => e);
+    expect(err).toBeInstanceOf(SponsorCallError);
+    if (!(err instanceof SponsorCallError)) throw err;
+    expect(err).toMatchObject({ status: 402, code: "insufficient_credits", path: "/dataset" });
+    expect(err.extra).toMatchObject({ availableUsdfc: "0", lockedUsdfc: "1" });
+    expect(isTransientSponsorError(err)).toBe(false);
+  });
+
+  it("does not treat dataset_open_failed as a transient retry", async () => {
+    const err = new SponsorCallError("open failed", 502, "/dataset", { code: "dataset_open_failed", stage: "allow" });
+    expect(isTransientSponsorError(err)).toBe(false);
+    expect(isTransientSponsorError(new SponsorCallError("upstream", 503, "/pricing"))).toBe(true);
   });
 });

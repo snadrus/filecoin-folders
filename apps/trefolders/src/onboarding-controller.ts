@@ -7,6 +7,7 @@ import { INTENTS, withWalletIntent } from "./wallet-prompts.js";
 import { storeEncrypt, storeVolumeName, type ChainChoice, type Session } from "./session.js";
 import { isNoPrfError, PRIVATE_FALLBACK_NOTICE } from "./private/key-source.js";
 import { newDatasetId } from "./create-recovery.js";
+import { friendlyError } from "./friendly-error.js";
 
 export async function prepareOnboarding(app: DriveApp, io: OnboardingIO): Promise<void> {
   try {
@@ -127,9 +128,7 @@ export async function prepareOnboarding(app: DriveApp, io: OnboardingIO): Promis
         }
         const message = isSessionPermissionError(error)
           ? "Session expired — Renew (1 signature)"
-          : error instanceof Error
-            ? error.message
-            : "Dataset was not created.";
+          : friendlyError(error) || "Dataset was not created.";
         app.failOp(op, message);
         if (recovered) app.showPanel(recovered, message);
         throw error;

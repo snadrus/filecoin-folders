@@ -1,7 +1,7 @@
 import { visibilityBadge } from "./private/visibility.js";
 import { isDriveSource } from "./drive-pieces.js";
 import { LEGACY_NAME_KEY, SESSION_NAME_KEYS, avatarHtml, cachedIdentity, pickDisplayName, type ResolvedIdentity } from "treperson/view";
-import { friendlyError } from "./friendly-error.js";
+import { friendlyError, isOutOfCreditError } from "./friendly-error.js";
 import { isSponsored } from "./sponsored.js";
 import type { HistoryEntry, Stat } from "fil-folders";
 import type { ChainStepView } from "./chain-step.js";
@@ -409,7 +409,7 @@ function renderSetup(model: ViewModel): string {
       <h1>TreFolders</h1>
       <p class="account-line" data-testid="setup-address">${escapeHtml(panel.address)}</p>
       ${isSponsored() ? "" : `<p class="balances" data-testid="balances"><span>${escapeHtml(panel.fil)} FIL</span><span>${escapeHtml(panel.usdfc)} USDFC</span></p>`}
-      ${model.setupError ? `<p class="error" data-testid="setup-error" role="alert">${escapeHtml(friendlyError(model.setupError))}</p>` : ""}
+      ${model.setupError ? `<p class="error" data-testid="setup-error" role="alert">${escapeHtml(friendlyError(model.setupError))}${isOutOfCreditError(model.setupError) ? ` <button type="button" data-action="add-funds" data-testid="add-credits-from-error">Add credits</button>` : ""}</p>` : ""}
       ${legacy}
       ${failed ? renderChainSteps(model.chainSteps) : ""}
       ${payment}
