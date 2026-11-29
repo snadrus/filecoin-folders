@@ -12,7 +12,9 @@ import { DEFAULT_PRICING, creditFor, minChargeCents, poolTopUp, pricingFromEnv, 
 import { isPoolPlaceholderMetadata, parseDatasetRequestMetadata, poolPrivateMetadata } from "../sponsor/private-dataset.js";
 import { folderRegistryV2Abi } from "fil-folders";
 import { lockedAccountAbi, lockedFactoryAbi } from "../src/sponsored-abi.js";
-import { assertStripeMode, stripeSignatureHeader, verifyStripeSignature } from "../sponsor/stripe.js";
+import { assertLivemode, assertStripeMode, assertStripeObjectMode, assertStripeSecrets, stripeSignatureHeader, verifyStripeSignature } from "../sponsor/stripe.js";
+import { assertBodyMatchesNetwork, validateConfig } from "../sponsor/core.js";
+import { networkEnv, sponsorNetworkForRequest, sponsorPathForRequest } from "../sponsor/network-route.js";
 import { derToRS, encodeContractAssertion } from "../src/passkey.js";
 import { passkeySponsorSigner, sessionSponsorSigner, sponsorRequestTyped, walletSponsorSigner } from "../src/sponsored.js";
 
@@ -35,6 +37,17 @@ describe("stripe webhook signatures", () => {
     expect(() => assertStripeMode("sk_live_x", "calibration")).toThrow();
     expect(() => assertStripeMode("sk_test_x", "mainnet")).toThrow();
     expect(() => assertStripeMode("sk_live_x", "mainnet")).not.toThrow();
+    expect(() => assertStripeSecrets("sk_test_x", "whsec_test", "calibration")).not.toThrow();
+    expect(() => assertStripeSecrets("sk_live_x", "whsec_live", "mainnet")).not.toThrow();
+    expect(() => assertStripeSecrets("sk_test_x", "sk_test_x", "calibration")).toThrow(/whsec_/);
+    expect(() => assertStripeSecrets(undefined, undefined, "mainnet")).toThrow(/WEBHOOK_SECRET/);
+    expect(() => assertLivemode(false, "calibration")).not.toThrow();
+    expect(() => assertLivemode(true, "calibration")).toThrow(/livemode/);
+    expect(() => assertLivemode(false, "mainnet")).toThrow(/livemode/);
+    expect(() => assertLivemode(true, "mainnet")).not.toThrow();
+    expect(() => assertStripeObjectMode({ id: "cs_test_abc", livemode: false }, "calibration")).not.toThrow();
+    expect(() => assertStripeObjectMode({ id: "cs_test_abc", livemode: false }, "mainnet")).toThrow();
+    expect(() => assertStripeObjectMode({ id: "cs_live_abc", livemode: true }, "calibration")).toThrow();
   });
   it("converts cents to USDFC", () => {
     expect(usdfcForCents(500, "1")).toBe(5n * 10n ** 18n);
@@ -169,7 +182,10 @@ describe("sponsor server (fake chain)", () => {
   let close: (() => void) | undefined;
   afterEach(() => close?.());
 
-  async function start(opts: { pool?: number; secretKey?: string; fetch?: typeof fetch; noStripe?: boolean; poolCare?: { minRunwayDays?: number; topUpMonths?: number; maxAgeDays?: number }; alerts?: AlertThresholds; sendEmail?: false } = {}) {
+  async function start(opts: { pool?: number; secretKey?: string; webhookSecret?: string; network?: "calibration" | "mainnet"; fetch?: typeof fetch; noStripe?: boolean; poolCare?: { minRunwayDays?: number; topUpMonths?: number; maxAgeDays?: number }; alerts?: AlertThresholds; sendEmail?: false } = {}) {
+    const network = opts.network ?? "calibration";
+    const chainId = network === "mainnet" ? 314 : CHAIN_ID;
+    const webhookSecret = opts.webhookSecret ?? (network === "mainnet" ? "whsec_live_local" : WHSEC);
     const sends: { label: string; to?: Address; data: Hex }[] = [];
     const emails: { to: string; from: string; subject: string; text: string }[] = [];
     const sponsorUsdfc = { value: 10n ** 24n };
@@ -268,15 +284,21 @@ describe("sponsor server (fake chain)", () => {
     const openedMetadata: Record<string, string>[] = [];
     const sponsor = createSponsor(
       {
-        network: "calibration",
-        chainId: CHAIN_ID,
+        network,
+        chainId,
         factory: FACTORY,
         providerId: 2n,
         contracts: { pay: getAddress("0x0000000000000000000000000000000000000001"), usdfc: getAddress("0x0000000000000000000000000000000000000002"), fwss: getAddress("0x0000000000000000000000000000000000000003"), pdp: getAddress("0x0000000000000000000000000000000000000004") },
         pool: { size: opts.pool ?? 0, seedUsdfc: "1" },
         poolCare: { minRunwayDays: 0, topUpMonths: 3, maxAgeDays: 0, ...opts.poolCare },
         alerts: opts.alerts,
-        stripe: opts.noStripe ? { allowedOrigins: [] } : { webhookSecret: WHSEC, ...(opts.secretKey ? { secretKey: opts.secretKey } : { fake: true }), allowedOrigins: ["http://localhost"] },
+        stripe: opts.noStripe
+          ? { allowedOrigins: [] }
+          : {
+              webhookSecret,
+              ...(opts.secretKey ? { secretKey: opts.secretKey } : network === "mainnet" ? { secretKey: "sk_live_test" } : { fake: true }),
+              allowedOrigins: ["http://localhost"],
+            },
         limits: { executePerMinute: 2, executeIpPerMinute: 1000 },
       },
       {
@@ -308,16 +330,16 @@ describe("sponsor server (fake chain)", () => {
       const response = await fetch(`${base}${path}`, { method: "POST", headers: { "content-type": "application/json", ...headers }, body: typeof body === "string" ? body : JSON.stringify(body) });
       return { status: response.status, json: (await response.json()) as Record<string, unknown> };
     };
-    const as = (signer: ReturnType<typeof walletSponsorSigner>) => async (action: string, body: Record<string, unknown>) => post(`/${action}`, { ...body, auth: await signer.auth(CHAIN_ID, action, body) });
+    const as = (signer: ReturnType<typeof walletSponsorSigner>) => async (action: string, body: Record<string, unknown>) => post(`/${action}`, { ...body, auth: await signer.auth(chainId, action, body) });
     const pay = async (sessionId: string, identity: string, cents: number) => {
-      const raw = JSON.stringify({ id: `evt_${sessionId}`, type: "checkout.session.completed", livemode: false, data: { object: { id: sessionId, payment_status: "paid", currency: "usd", amount_total: cents, payment_intent: `pi_${sessionId}`, metadata: { identity, factory: FACTORY } } } });
-      return post("/stripe/webhook", raw, { "stripe-signature": stripeSignatureHeader(raw, WHSEC) });
+      const raw = JSON.stringify({ id: `evt_${sessionId}`, type: "checkout.session.completed", livemode: network === "mainnet", data: { object: { id: sessionId, payment_status: "paid", currency: "usd", amount_total: cents, payment_intent: `pi_${sessionId}`, metadata: { identity, factory: FACTORY } } } });
+      return post("/stripe/webhook", raw, { "stripe-signature": stripeSignatureHeader(raw, webhookSecret) });
     };
     const get = async (path: string) => {
       const response = await fetch(`${base}${path}`);
       return { status: response.status, json: (await response.json()) as Record<string, unknown> };
     };
-    return { chainSessions, pub, sponsor, sends, post, get, as, pay, opened, openedMetadata, factoryAccounts, sponsorUsdfc, sponsorFil, payAccounts, terminated, clock, onChainUnassigned, droppedReceipts, revertedReceipts, receiptsHidden, blockTxs, block, holdInclusion, relayer, emails };
+    return { chainSessions, pub, sponsor, sends, post, get, as, pay, opened, openedMetadata, factoryAccounts, sponsorUsdfc, sponsorFil, payAccounts, terminated, clock, onChainUnassigned, droppedReceipts, revertedReceipts, receiptsHidden, blockTxs, block, holdInclusion, relayer, emails, chainId, webhookSecret, network };
   }
 
   const newUser = () => {
@@ -909,6 +931,9 @@ describe("sponsor server (fake chain)", () => {
     const base = { network: "mainnet", chainId: 314, factory: FACTORY, providerId: 1n, contracts: { pay: FACTORY, usdfc: FACTORY, fwss: FACTORY, pdp: FACTORY } } as const;
     expect(() => createSponsor({ ...base, stripe: { fake: true, allowedOrigins: [] } }, { pub: {} as never, relayer: {} as never })).toThrow();
     expect(() => createSponsor({ ...base, stripe: { secretKey: "sk_test_x", webhookSecret: WHSEC, allowedOrigins: ["https://x"] } }, { pub: {} as never, relayer: {} as never })).toThrow(/live key/);
+    expect(() => createSponsor({ ...base, stripe: { secretKey: "sk_live_x", webhookSecret: "sk_live_x", allowedOrigins: ["https://x"] } }, { pub: {} as never, relayer: {} as never })).toThrow(/whsec_/);
+    expect(() => validateConfig({ ...base, stripe: { secretKey: "sk_live_x", allowedOrigins: ["https://x"] } } as never)).toThrow(/WEBHOOK_SECRET/);
+    expect(() => validateConfig({ network: "calibration", chainId: 314159, factory: FACTORY, providerId: 1n, contracts: base.contracts, stripe: { secretKey: "sk_live_x", webhookSecret: WHSEC, allowedOrigins: [] } } as never)).toThrow(/test key/);
   });
 
   it("payment_intent.succeeded starts the handover (same credit as the checkout session)", async () => {
@@ -1267,5 +1292,121 @@ describe("sponsor server (fake chain)", () => {
     const status = await get("/status");
     expect(status.json.alerts).toMatchObject({ enabled: true, level: "warn", lastAction: "low" });
     expect(String((status.json.alerts as { lastError: string }).lastError)).toMatch(/no mailer/);
+  });
+
+  describe("stripe mode is bound to the sponsor network", () => {
+  it("rejects a live event on Calibration and a test event on mainnet", async () => {
+    const cal = await start({ pool: 1 });
+    await cal.sponsor.refillPool();
+    const liveOnCal = JSON.stringify({ id: "evt_live_on_cal", type: "checkout.session.completed", livemode: true, data: { object: { id: "cs_live_on_cal", payment_status: "paid", currency: "usd", amount_total: 500, metadata: { identity: "0x0000000000000000000000000000000000000001", factory: FACTORY } } } });
+    const liveRes = await cal.post("/stripe/webhook", liveOnCal, { "stripe-signature": stripeSignatureHeader(liveOnCal, WHSEC) });
+    expect(liveRes.status).toBe(400);
+    expect(String(liveRes.json.error)).toMatch(/livemode/);
+
+    const main = await start({ network: "mainnet", pool: 1 });
+    await main.sponsor.refillPool();
+    const testOnMain = JSON.stringify({ id: "evt_test_on_main", type: "checkout.session.completed", livemode: false, data: { object: { id: "cs_test_on_main", payment_status: "paid", currency: "usd", amount_total: 500, metadata: { identity: "0x0000000000000000000000000000000000000001", factory: FACTORY } } } });
+    // Signed with the live (route) secret so signature verification passes; livemode must still be rejected.
+    const testRes = await main.post("/stripe/webhook", testOnMain, { "stripe-signature": stripeSignatureHeader(testOnMain, main.webhookSecret) });
+    expect(testRes.status).toBe(400);
+    expect(String(testRes.json.error)).toMatch(/livemode|test id/);
+
+    // A test-mode secret must not verify on the mainnet route.
+    const wrongSecret = await main.post("/stripe/webhook", testOnMain, { "stripe-signature": stripeSignatureHeader(testOnMain, WHSEC) });
+    expect(wrongSecret.status).toBe(400);
+    expect(String(wrongSecret.json.error)).toMatch(/mismatch/);
+
+    // A live-mode secret must not verify on the Calibration route.
+    const liveSecretOnCal = await cal.post("/stripe/webhook", liveOnCal, { "stripe-signature": stripeSignatureHeader(liveOnCal, main.webhookSecret) });
+    expect(liveSecretOnCal.status).toBe(400);
+    expect(String(liveSecretOnCal.json.error)).toMatch(/mismatch/);
+  });
+
+  it("rejects a checkout whose body forges chainId or network, and a checkout session in the wrong Stripe mode", async () => {
+    const { as, post, sponsor } = await start({ pool: 1, secretKey: "sk_test_x", fetch: (async (input: RequestInfo | URL, init?: RequestInit) => {
+      if (typeof input === "string" && input.includes("/checkout/sessions") && init?.method === "POST") {
+        return new Response(JSON.stringify({ id: "cs_live_forged", url: "https://checkout.stripe.com/c/pay/cs_live_forged", livemode: true }));
+      }
+      return new Response("{}", { status: 404 });
+    }) as typeof fetch });
+    const user = newUser();
+    const forgedChain = await as(user.signed)("checkout", { ...checkoutBody(5), chainId: 314 });
+    expect(forgedChain.status).toBe(400);
+    expect(String(forgedChain.json.error)).toMatch(/chainId/);
+    const forgedNet = await as(user.signed)("checkout", { ...checkoutBody(5), network: "mainnet" });
+    expect(forgedNet.status).toBe(400);
+    expect(String(forgedNet.json.error)).toMatch(/network/);
+    const wrongMode = await as(user.signed)("checkout", checkoutBody(5));
+    expect(wrongMode.status).toBe(400);
+    expect(String(wrongMode.json.error)).toMatch(/live|livemode|checkout session/);
+    expect(Object.keys(sponsor.state.checkouts)).toHaveLength(0);
+    void post;
+  });
+
+  it("rejects a paid session whose metadata names the other network", async () => {
+    const { post, sponsor } = await start({ pool: 1 });
+    const user = newUser();
+    const raw = JSON.stringify({ id: "evt_meta", type: "checkout.session.completed", livemode: false, data: { object: { id: "cs_meta_net", payment_status: "paid", currency: "usd", amount_total: 500, metadata: { identity: user.id, factory: FACTORY, network: "mainnet" } } } });
+    const res = await post("/stripe/webhook", raw, { "stripe-signature": stripeSignatureHeader(raw, WHSEC) });
+    expect(res.status).toBe(400);
+    expect(sponsor.state.credits.cs_meta_net).toBeUndefined();
+  });
+
+  it("refuses to credit or assign an account that is not in this network's registry", async () => {
+    const { sponsor, as, pay, factoryAccounts } = await start({ pool: 1 });
+    await sponsor.refillPool();
+    const user = newUser();
+    const first = await as(user.signed)("checkout", checkoutBody(5));
+    expect(first.status).toBe(200);
+    const paid = await pay(String(first.json.id), user.id, 500);
+    expect(paid.status).toBe(200);
+    await sponsor.settled();
+    const account = sponsor.state.credits[String(first.json.id)]!.account!;
+    factoryAccounts.delete(account.toLowerCase());
+    const topPay = await pay("cs_top_no_registry", user.id, 500);
+    expect(topPay.status).toBe(200);
+    await sponsor.settled();
+    expect(sponsor.state.credits.cs_top_no_registry).toMatchObject({ status: "failed", identity: user.id });
+    expect(String(sponsor.state.credits.cs_top_no_registry!.error)).toMatch(/registry/);
+  });
+  });
+});
+
+describe("request body never chooses the sponsor network", () => {
+  it("Host/path decide calibration vs mainnet, including the /mainnet webhook alias", () => {
+    expect(assertBodyMatchesNetwork({ usd: 5 }, "calibration", 314159)).toBeUndefined();
+    expect(() => assertBodyMatchesNetwork({ chainId: 314 }, "calibration", 314159)).toThrow(/chainId/);
+    expect(() => assertBodyMatchesNetwork({ network: "mainnet" }, "calibration", 314159)).toThrow(/network/);
+    expect(() => assertBodyMatchesNetwork({ chainId: 314159 }, "mainnet", 314)).toThrow(/chainId/);
+
+    const env = {
+      STRIPE_SECRET_KEY: "sk_test_cal",
+      STRIPE_WEBHOOK_SECRET: "whsec_cal",
+      STRIPE_LIVE_SECRET_KEY: "sk_live_main",
+      STRIPE_LIVE_WEBHOOK_SECRET: "whsec_live",
+      SPONSOR_KEY: "0xcal",
+      SPONSOR_KEY_MAINNET: "0xmain",
+      SPONSOR_FACTORY: "0xfac",
+      SPONSOR_FACTORY_MAINNET: "0xfacmain",
+      SPONSOR_STRIPE_FAKE: "1",
+    };
+    const cal = networkEnv(env, "calibration");
+    expect(cal.SPONSOR_NETWORK).toBe("calibration");
+    expect(cal.STRIPE_SECRET_KEY).toBe("sk_test_cal");
+    expect(cal.STRIPE_WEBHOOK_SECRET).toBe("whsec_cal");
+    expect(cal.STRIPE_LIVE_SECRET_KEY).toBeUndefined();
+    expect(cal.STRIPE_LIVE_WEBHOOK_SECRET).toBeUndefined();
+    const main = networkEnv(env, "mainnet");
+    expect(main.SPONSOR_NETWORK).toBe("mainnet");
+    expect(main.STRIPE_SECRET_KEY).toBe("sk_live_main");
+    expect(main.STRIPE_WEBHOOK_SECRET).toBe("whsec_live");
+    expect(main.SPONSOR_KEY).toBe("0xmain");
+    expect(main.SPONSOR_STRIPE_FAKE).toBeUndefined();
+    expect(Object.values(main).some((value) => value === "sk_test_cal" || value === "whsec_cal")).toBe(false);
+
+    expect(sponsorNetworkForRequest(new URL("https://fast.scionbase.ai/mainnet/stripe/webhook"))).toBe("mainnet");
+    expect(sponsorPathForRequest(new URL("https://fast.scionbase.ai/mainnet/stripe/webhook"))).toBe("/stripe/webhook");
+    expect(sponsorNetworkForRequest(new URL("https://fast.scionbase.ai/stripe/webhook"))).toBe("calibration");
+    expect(sponsorNetworkForRequest(new URL("https://fast-cal.scionbase.ai/mainnet/stripe/webhook"))).toBe("calibration");
   });
 });

@@ -34,7 +34,7 @@ import { RateLimiter } from "./ratelimit.js";
 import { DatasetMetadataError, MAX_PRIVATE_DATASETS, parseDatasetRequestMetadata, poolPrivateMetadata, privateDatasetOnChainMetadata, type PrivateDatasetMetadata } from "./private-dataset.js";
 import { SponsorWalletRelayer, chainFor, publicClient, relayRpcUrls, type Relayer } from "./relayer.js";
 import { sweepAccount, type SweepResult } from "./sweeplib.js";
-import { assertStripeMode, checkoutSessionIdForPaymentIntent, createCheckoutSession, estimateStripeFeeCents, fakeCheckoutSession, refundPayment, retrieveCheckoutSession, stripeFeeCents, verifyStripeSignature, type CheckoutSession, type Network } from "./stripe.js";
+import { assertLivemode, assertStripeObjectMode, assertStripeSecrets, checkoutSessionIdForPaymentIntent, createCheckoutSession, estimateStripeFeeCents, fakeCheckoutSession, refundPayment, retrieveCheckoutSession, stripeFeeCents, verifyStripeSignature, type CheckoutSession, type Network } from "./stripe.js";
 import { FINALITY_EPOCHS, receiptFate, waitForReceipt, waitForTxInHead, type RecordedInclusion } from "../src/receipt.js";
 import { assertRelayAllowed, blockAccount, emptyGasState, gasStatus, lifetimeCapWei, limitsFromEnv, recordRelayFailure, releaseGas, reserveGas, reservedCostWei, settleGas, GasBudgetError, type GasBudgetLimits, type GasBudgetState } from "./gas-budget.js";
 import { EXECUTE_TYPES, executeDomain } from "../src/sponsored-abi.js";
@@ -199,6 +199,8 @@ export interface PoolEntry {
 
 export interface CreditRecord {
   identity: string;
+  /** Network this purchase was credited on. Must equal config.network at assign. */
+  network?: Network;
   account?: Address;
   chargeCents: number;
   feeCents: number;
@@ -286,6 +288,22 @@ export class HttpError extends Error {
   }
 }
 
+/** Body fields never choose the route. If the client names a network or chainId, it must match this handler. */
+export function assertBodyMatchesNetwork(body: Record<string, unknown>, network: Network, chainId: number): void {
+  if (body.network != null && String(body.network) !== network) {
+    throw new HttpError(400, `network ${String(body.network)} does not match ${network}`);
+  }
+  for (const key of ["chainId", "chain"] as const) {
+    const value = body[key];
+    if (value == null) continue;
+    const numeric = Number(value);
+    if (Number.isFinite(numeric) && numeric !== chainId) throw new HttpError(400, `${key} ${String(value)} does not match ${chainId}`);
+    if (!Number.isFinite(numeric) && String(value) !== network && String(value) !== String(chainId)) {
+      throw new HttpError(400, `${key} ${String(value)} does not match ${chainId}`);
+    }
+  }
+}
+
 export function configFromEnv(env: Record<string, string | undefined>, opts: { statePath?: string } = {}): SponsorConfig {
   const factory = env.SPONSOR_FACTORY;
   if (!factory) throw new Error("Set SPONSOR_FACTORY");
@@ -336,7 +354,7 @@ export function configFromEnv(env: Record<string, string | undefined>, opts: { s
 
 export function validateConfig(config: SponsorConfig): void {
   const { stripe, network } = config;
-  if (stripe.secretKey) assertStripeMode(stripe.secretKey, network);
+  assertStripeSecrets(stripe.secretKey, stripe.webhookSecret, network);
   if (stripe.fake && (network !== "calibration" || stripe.secretKey)) throw new Error("SPONSOR_STRIPE_FAKE is for Calibration without a Stripe key");
   if (network === "mainnet") {
     if (!stripe.secretKey || !stripe.webhookSecret) throw new Error("Mainnet needs STRIPE_SECRET_KEY (live) and STRIPE_WEBHOOK_SECRET");
@@ -691,6 +709,7 @@ export function createSponsorCore(config: SponsorConfig, deps: SponsorDeps = {})
   }
 
   async function checkout(identity: Identity, body: Record<string, unknown>): Promise<CheckoutSession & { first: boolean }> {
+    assertBodyMatchesNetwork(body, config.network, config.chainId);
     if (Object.keys(state.checkouts).length >= MAX_OPEN_CHECKOUTS) expireCheckouts();
     if (Object.keys(state.checkouts).length >= MAX_OPEN_CHECKOUTS) throw new HttpError(503, "Too many open checkouts; please try again later.");
     const record = recordFor(identity);
@@ -712,6 +731,7 @@ export function createSponsorCore(config: SponsorConfig, deps: SponsorDeps = {})
         identity: id,
         first: first ? "1" : "0",
         network: config.network,
+        chainId: String(config.chainId),
         factory: config.factory,
         ...(identity.kind === "passkey" && identity.credentialId ? { credential: identity.credentialId } : {}),
         ...(typeof body.sessionKey === "string" && isAddress(body.sessionKey)
@@ -724,6 +744,11 @@ export function createSponsorCore(config: SponsorConfig, deps: SponsorDeps = {})
     if (config.stripe.secretKey) session = await createCheckoutSession(config.stripe.secretKey, input, deps.fetch);
     else if (config.stripe.fake) session = fakeCheckoutSession(input);
     else throw new HttpError(503, "Stripe not configured: card payments need STRIPE_SECRET_KEY on the sponsor");
+    try {
+      assertStripeObjectMode(session, config.network, "checkout session");
+    } catch (error) {
+      throw new HttpError(400, (error as Error).message);
+    }
     const sessionFromBody = typeof body.sessionKey === "string" && isAddress(body.sessionKey)
       ? { sessionKey: getAddress(body.sessionKey), ...(body.sessionExpiry != null && /^\d+$/.test(String(body.sessionExpiry)) ? { sessionExpiry: String(body.sessionExpiry) } : {}) }
       : {};
@@ -985,10 +1010,17 @@ export function createSponsorCore(config: SponsorConfig, deps: SponsorDeps = {})
    * USDFC top-up (credit minus the 1 USDFC seed) run afterwards and are retried by the server.
    * The spare is never handed to anyone else once bound.
    */
-  function bindReadySpare(credit: CreditRecord, credential?: string): boolean {
+  function assertCreditNetwork(credit: CreditRecord): void {
+    const net = credit.network ?? config.network;
+    if (net !== config.network) throw new HttpError(400, `credit network ${net} does not match ${config.network}`);
+  }
+
+  async function bindReadySpare(credit: CreditRecord, credential?: string): Promise<boolean> {
+    assertCreditNetwork(credit);
     if (state.users[credit.identity]) return false;
     const pooled = Object.values(state.pool).find((entry) => isAssignableSpare(entry) && (!entry.factory || getAddress(entry.factory) === getAddress(config.factory)));
     if (!pooled) return false;
+    if (!(await isSponsoredAccount(pooled.account))) return false;
     const identity = parseIdentityId(credit.identity);
     if (!identity) return false;
     const expiry = credit.sessionExpiry ?? pooled.sessionExpiry;
@@ -1126,10 +1158,11 @@ export function createSponsorCore(config: SponsorConfig, deps: SponsorDeps = {})
     creditQueue = creditQueue.then(async () => {
       const credit = state.credits[sessionId];
       if (!credit) return;
+      assertCreditNetwork(credit);
       const credential = credentialArg ?? credit.credential;
       // Bind a ready spare (and grant the session) before any chain I/O if we have not already.
       if (credit.status === "pending" || (credit.status === "done" && credit.path === "pool" && !(credit.hashes ?? []).length)) {
-        bindReadySpare(credit, credential);
+        await bindReadySpare(credit, credential);
       }
       const alreadyBound = credit.status === "done" && credit.path === "pool" && Boolean(credit.account);
       const needsPoolChain = alreadyBound && !credit.hash; // assign not yet sent
@@ -1154,6 +1187,7 @@ export function createSponsorCore(config: SponsorConfig, deps: SponsorDeps = {})
         let record = state.users[credit.identity];
         const amount = BigInt(credit.usdfc);
         if (record && !alreadyBound) {
+          if (!(await isSponsoredAccount(record.account))) throw new HttpError(400, "account is not in this network's registry");
           credit.path = "topup";
           credit.account = record.account;
           if (amount > 0n) {
@@ -1164,7 +1198,7 @@ export function createSponsorCore(config: SponsorConfig, deps: SponsorDeps = {})
           credit.depositUsdfc = amount.toString();
         } else if (alreadyBound || (await poolOnCurrentFactory("ready")).some((entry) => isAssignableSpare(entry)) || record?.via === "pool") {
           if (!identity) throw new Error(`bad identity ${credit.identity}`);
-          if (!alreadyBound) bindReadySpare(credit, credential);
+          if (!alreadyBound) await bindReadySpare(credit, credential);
           record = state.users[credit.identity];
           const pooled = Object.values(state.pool).find((entry) => entry.account === credit.account) ?? Object.values(state.pool).find((entry) => entry.assignedTo === credit.identity);
           if (!record?.account || !pooled) throw new Error("bound spare missing");
@@ -1272,11 +1306,18 @@ export function createSponsorCore(config: SponsorConfig, deps: SponsorDeps = {})
   async function applyPaidCheckout(session: Record<string, unknown>, livemode: boolean, meta: { webhookAt?: string; eventType?: string } = {}): Promise<{ received: true; credited?: string; duplicate?: boolean; ignored?: string }> {
     const id = String(session.id ?? "");
     if (!id) throw new HttpError(400, "event without session id");
+    try {
+      assertLivemode(Boolean(livemode), config.network);
+      assertStripeObjectMode({ id, livemode: typeof session.livemode === "boolean" ? session.livemode : livemode }, config.network, "checkout session");
+    } catch (error) {
+      throw new HttpError(400, (error as Error).message);
+    }
+    const metadataEarly = (session.metadata ?? {}) as Record<string, string>;
+    assertBodyMatchesNetwork(metadataEarly, config.network, config.chainId);
     // Only a settled payment credits USDFC (a "complete" session can still be unpaid with delayed methods).
     const paid = session.payment_status === "paid";
     if (!paid && session.payment_status) return { received: true, ignored: `payment_status ${String(session.payment_status)}` };
     if (!paid) return { received: true, ignored: "not paid" };
-    if (Boolean(livemode) !== (config.network === "mainnet")) throw new HttpError(400, `livemode ${livemode} on ${config.network}`);
     if (String(session.currency).toLowerCase() !== "usd") throw new HttpError(400, "currency must be usd");
     if (state.credits[id]) return { received: true, duplicate: true, credited: state.credits[id]!.usdfc };
     const metadata = (session.metadata ?? {}) as Record<string, string>;
@@ -1310,11 +1351,11 @@ export function createSponsorCore(config: SponsorConfig, deps: SponsorDeps = {})
       : storedCheckout?.sessionKey
         ? { sessionKey: storedCheckout.sessionKey, ...(storedCheckout.sessionExpiry ? { sessionExpiry: storedCheckout.sessionExpiry } : {}) }
         : {};
-    state.credits[id] = { identity: identityId, ...quote, usdfc: creditUsdfc.toString(), depositUsdfc: "0", status: "pending", hashes: [], paidAt: new Date(now()).toISOString(), ...(paymentIntent ? { paymentIntent } : {}), ...(metadata.credential ? { credential: metadata.credential } : {}), ...granted, timing: { ...(meta.webhookAt ? { webhookAt: meta.webhookAt } : {}), ...(meta.eventType ? { eventType: meta.eventType } : {}), feeMs, feeSource } };
+    state.credits[id] = { identity: identityId, network: config.network, ...quote, usdfc: creditUsdfc.toString(), depositUsdfc: "0", status: "pending", hashes: [], paidAt: new Date(now()).toISOString(), ...(paymentIntent ? { paymentIntent } : {}), ...(metadata.credential ? { credential: metadata.credential } : {}), ...granted, timing: { ...(meta.webhookAt ? { webhookAt: meta.webhookAt } : {}), ...(meta.eventType ? { eventType: meta.eventType } : {}), feeMs, feeSource } };
     markTiming(state.credits[id]!, "queued", { session: id, feeMs, feeSource, eventType: meta.eventType, webhookAt: meta.webhookAt });
     save();
     // Instantly bind a ready private spare and grant the session so /credits is done before any chain send.
-    bindReadySpare(state.credits[id]!, metadata.credential);
+    await bindReadySpare(state.credits[id]!, metadata.credential);
     void queueCredit(id, metadata.credential);
     return { received: true, credited: creditUsdfc.toString() };
   }
@@ -1339,6 +1380,17 @@ export function createSponsorCore(config: SponsorConfig, deps: SponsorDeps = {})
       throw new HttpError(400, (error as Error).message);
     }
     const event = JSON.parse(raw) as { type?: string; livemode?: boolean; data?: { object?: Record<string, unknown> } };
+    if (typeof event.livemode !== "boolean") throw new HttpError(400, "event missing livemode");
+    try {
+      assertLivemode(event.livemode, config.network);
+      const obj = event.data?.object;
+      const objId = typeof obj?.id === "string" ? obj.id : "";
+      if (obj && (typeof obj.livemode === "boolean" || /^(cs_test_|cs_live_|pi_test_|pi_live_)/.test(objId))) {
+        assertStripeObjectMode(obj, config.network, "webhook object");
+      }
+    } catch (error) {
+      throw new HttpError(400, (error as Error).message);
+    }
     const webhookAt = new Date().toISOString();
     console.log(`[handover-timing] ${JSON.stringify({ stage: "webhook", at: webhookAt, type: event.type })}`);
     if (event.type === "payment_intent.succeeded") {
@@ -2678,17 +2730,21 @@ export function createSponsorCore(config: SponsorConfig, deps: SponsorDeps = {})
       if (req.method === "POST" && url.pathname === "/stripe/webhook") return ok(await onStripeEvent(req.body, req.header("stripe-signature")));
       if (req.method === "POST" && url.pathname === "/checkout") {
         const body = parseJson(req.body);
+        assertBodyMatchesNetwork(body, config.network, config.chainId);
         const ip = req.header("cf-connecting-ip") || req.header("x-forwarded-for")?.split(",")[0]?.trim();
         if (ip && !limits.checkoutIp.take(`checkout-ip:${ip}`)) throw new HttpError(429, "rate limited");
         return ok(await checkout(await authenticate("checkout", body, limits.checkout), body));
       }
       if (req.method === "POST" && url.pathname === "/dataset") {
         const body = parseJson(req.body);
+        assertBodyMatchesNetwork(body, config.network, config.chainId);
         return ok(await ensureDataset(await authenticate("dataset", body, limits.setup), body));
       }
       if (req.method === "POST" && url.pathname === "/execute") {
+        const body = parseJson(req.body);
+        assertBodyMatchesNetwork(body, config.network, config.chainId);
         const ip = req.header("cf-connecting-ip") || req.header("x-forwarded-for")?.split(",")[0]?.trim();
-        return ok(await relayExecute(parseJson(req.body), ip));
+        return ok(await relayExecute(body, ip));
       }
       return { status: 404, body: { error: "not found" } };
     } catch (error) {

@@ -16,7 +16,8 @@
 import { DurableObject } from "cloudflare:workers";
 import { getAddress, type Hex } from "viem";
 import { CORS_HEADERS, configFromEnv, createSponsorCore, type SponsorCore, type SponsorState } from "./core.js";
-import { sponsorNetworkForRequest, sponsorPathForRequest } from "./network-route.js";
+import { networkEnv, sponsorNetworkForRequest, sponsorPathForRequest } from "./network-route.js";
+export { networkEnv } from "./network-route.js";
 import { deliverAlertEmail, mailerConfigured } from "./mailer.js";
 
 export interface Env {
@@ -35,30 +36,6 @@ const POOL_BUILDS_PER_ALARM = 1;
 
 function stringEnv(env: Env): Record<string, string | undefined> {
   return Object.fromEntries(Object.entries(env).filter(([, value]) => typeof value === "string")) as Record<string, string>;
-}
-
-/** The core's env view for one network (mainnet reads the *_MAINNET / STRIPE_LIVE_* names). */
-export function networkEnv(env: Record<string, string | undefined>, network: "calibration" | "mainnet"): Record<string, string | undefined> {
-  if (network === "calibration") {
-    return { ...env, SPONSOR_NETWORK: "calibration" };
-  }
-  return {
-    SPONSOR_NETWORK: "mainnet",
-    SPONSOR_KEY: env.SPONSOR_KEY_MAINNET,
-    SPONSOR_FACTORY: env.SPONSOR_FACTORY_MAINNET,
-    SPONSOR_PROVIDER_ID: env.SPONSOR_PROVIDER_ID_MAINNET,
-    SPONSOR_POOL_SIZE: env.SPONSOR_POOL_SIZE_MAINNET,
-    SPONSOR_POOL_SEED_USDFC: env.SPONSOR_POOL_SEED_USDFC,
-    SPONSOR_ALLOWED_ORIGINS: env.SPONSOR_ALLOWED_ORIGINS_MAINNET,
-    SPONSOR_SWEEP_ACCOUNTS: env.SPONSOR_SWEEP_ACCOUNTS_MAINNET,
-    SPONSOR_FACTORY_LEGACY: env.SPONSOR_FACTORY_LEGACY_MAINNET,
-    SPONSOR_BEACON: env.SPONSOR_BEACON_MAINNET,
-    SPONSOR_REGISTRY: env.SPONSOR_REGISTRY_MAINNET,
-    SPONSOR_RPC: env.SPONSOR_RPC_MAINNET,
-    STRIPE_SECRET_KEY: env.STRIPE_LIVE_SECRET_KEY,
-    STRIPE_WEBHOOK_SECRET: env.STRIPE_LIVE_WEBHOOK_SECRET,
-    ...Object.fromEntries(Object.entries(env).filter(([key]) => /^(RESEND_|SPONSOR_(RESERVE|SETUP_FEE|MIN_|MAX_|STRIPE_FEE|USDFC_PER|LOW_|REFUND_|GAS_|POOL_MIN_|POOL_TOPUP_|POOL_MAX_AGE_|ALERT_))/.test(key))),
-  };
 }
 
 export class SponsorDO extends DurableObject<Env> {

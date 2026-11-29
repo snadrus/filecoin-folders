@@ -5,12 +5,66 @@ import { stripeFeeModelCents } from "./pricing.js";
 
 export type Network = "calibration" | "mainnet";
 
+/** True when this network must run Stripe in live mode (mainnet); Calibration is test-only. */
+export function stripeLiveExpected(network: Network): boolean {
+  return network === "mainnet";
+}
+
 /** Calibration takes test keys only; mainnet takes live keys only. */
 export function assertStripeMode(secretKey: string, network: Network): void {
   const live = secretKey.startsWith("sk_live_") || secretKey.startsWith("rk_live_");
   const test = secretKey.startsWith("sk_test_") || secretKey.startsWith("rk_test_");
   if (network === "calibration" && !test) throw new Error("Calibration needs a Stripe test key (sk_test_…)");
   if (network === "mainnet" && !live) throw new Error("Mainnet needs a Stripe live key (sk_live_…)");
+}
+
+/** Webhook secrets are `whsec_…` (never a sk_/rk_ key). Mode binding is the route: this secret is the only one used. */
+export function assertWebhookSecret(webhookSecret: string | undefined, network: Network): void {
+  if (!webhookSecret) {
+    if (network === "mainnet") throw new Error("Mainnet needs STRIPE_WEBHOOK_SECRET (live whsec_…)");
+    return;
+  }
+  if (!webhookSecret.startsWith("whsec_")) throw new Error(`${network} Stripe webhook secret must be a whsec_… (not a sk_/rk_ key)`);
+}
+
+/** Startup: secret key mode and webhook secret format must match the network. */
+export function assertStripeSecrets(secretKey: string | undefined, webhookSecret: string | undefined, network: Network): void {
+  if (secretKey) assertStripeMode(secretKey, network);
+  assertWebhookSecret(webhookSecret, network);
+}
+
+/** event.livemode (and a session/payment object's own livemode) must match the route's network. */
+export function assertLivemode(livemode: boolean, network: Network, label = "livemode"): void {
+  if (Boolean(livemode) !== stripeLiveExpected(network)) {
+    throw new Error(`${label} ${livemode} on ${network}`);
+  }
+}
+
+/**
+ * Checkout / PaymentIntent ids carry the mode (`cs_test_…` / `cs_live_…`). Prefer an explicit `livemode`
+ * flag; otherwise infer from the id prefix. Refuse if neither matches the network.
+ */
+export function assertStripeObjectMode(object: { id?: unknown; livemode?: unknown }, network: Network, label = "Stripe object"): void {
+  const id = typeof object.id === "string" ? object.id : "";
+  if (typeof object.livemode === "boolean") {
+    assertLivemode(object.livemode, network, label);
+    if (id.startsWith("cs_test_") || id.startsWith("pi_test_") || id.startsWith("cs_test_local_")) {
+      if (stripeLiveExpected(network)) throw new Error(`${label} test id ${id.slice(0, 8)}… on ${network}`);
+    }
+    if (id.startsWith("cs_live_") || id.startsWith("pi_live_")) {
+      if (!stripeLiveExpected(network)) throw new Error(`${label} live id ${id.slice(0, 8)}… on ${network}`);
+    }
+    return;
+  }
+  if (id.startsWith("cs_test_") || id.startsWith("pi_test_") || id.startsWith("cs_test_local_")) {
+    if (stripeLiveExpected(network)) throw new Error(`${label} test id on ${network}`);
+    return;
+  }
+  if (id.startsWith("cs_live_") || id.startsWith("pi_live_")) {
+    if (!stripeLiveExpected(network)) throw new Error(`${label} live id on ${network}`);
+    return;
+  }
+  throw new Error(`${label} missing livemode on ${network}`);
 }
 
 export function stripeSignatureHeader(payload: string, secret: string, timestamp = Math.floor(Date.now() / 1000)): string {
@@ -46,6 +100,7 @@ export interface CheckoutInput {
 export interface CheckoutSession {
   id: string;
   url: string;
+  livemode: boolean;
 }
 
 function form(input: Record<string, string | number>): string {
@@ -79,9 +134,15 @@ export async function createCheckoutSession(secretKey: string, input: CheckoutIn
     headers: { authorization: `Bearer ${secretKey}`, "content-type": "application/x-www-form-urlencoded" },
     body: form(body),
   });
-  const json = (await response.json()) as { id?: string; url?: string; error?: { message?: string } };
+  const json = (await response.json()) as { id?: string; url?: string; livemode?: boolean; error?: { message?: string } };
   if (!response.ok || !json.id || !json.url) throw new Error(`Stripe: ${json.error?.message ?? response.status}`);
-  return { id: json.id, url: json.url };
+  const session: CheckoutSession = { id: json.id, url: json.url, livemode: Boolean(json.livemode) };
+  // Infer test vs live from the id when Stripe omits livemode (tests / older mocks).
+  if (typeof json.livemode !== "boolean") {
+    if (json.id.startsWith("cs_live_")) session.livemode = true;
+    else if (json.id.startsWith("cs_test_")) session.livemode = false;
+  }
+  return session;
 }
 
 /** Local stand-in when no Stripe key is configured (Calibration only): no card page, the webhook is simulated. */
@@ -89,7 +150,7 @@ export function fakeCheckoutSession(input: CheckoutInput): CheckoutSession {
   const id = `cs_test_local_${randomBytes(12).toString("hex")}`;
   const url = new URL(input.successUrl);
   url.searchParams.set("session_id", id);
-  return { id, url: url.toString() };
+  return { id, url: url.toString(), livemode: false };
 }
 
 /** Stripe's standard US card pricing (2.9% + 30¢); only for the local fake, where there is no balance transaction. */

@@ -21,3 +21,36 @@ export function sponsorPathForRequest(url: URL): string {
   }
   return url.pathname;
 }
+
+/**
+ * Env view for one network. The route (Host/path) picks the network; this never reads the request body.
+ * Calibration never sees live Stripe keys. Mainnet remaps STRIPE_LIVE_* onto STRIPE_SECRET_KEY / STRIPE_WEBHOOK_SECRET
+ * and never retains the test-mode keys or SPONSOR_STRIPE_FAKE.
+ */
+export function networkEnv(env: Record<string, string | undefined>, network: SponsorRouteNetwork): Record<string, string | undefined> {
+  if (network === "calibration") {
+    const {
+      STRIPE_LIVE_SECRET_KEY: _liveKey,
+      STRIPE_LIVE_WEBHOOK_SECRET: _liveWhsec,
+      ...rest
+    } = env;
+    return { ...rest, SPONSOR_NETWORK: "calibration" };
+  }
+  return {
+    SPONSOR_NETWORK: "mainnet",
+    SPONSOR_KEY: env.SPONSOR_KEY_MAINNET,
+    SPONSOR_FACTORY: env.SPONSOR_FACTORY_MAINNET,
+    SPONSOR_PROVIDER_ID: env.SPONSOR_PROVIDER_ID_MAINNET,
+    SPONSOR_POOL_SIZE: env.SPONSOR_POOL_SIZE_MAINNET,
+    SPONSOR_POOL_SEED_USDFC: env.SPONSOR_POOL_SEED_USDFC,
+    SPONSOR_ALLOWED_ORIGINS: env.SPONSOR_ALLOWED_ORIGINS_MAINNET,
+    SPONSOR_SWEEP_ACCOUNTS: env.SPONSOR_SWEEP_ACCOUNTS_MAINNET,
+    SPONSOR_FACTORY_LEGACY: env.SPONSOR_FACTORY_LEGACY_MAINNET,
+    SPONSOR_BEACON: env.SPONSOR_BEACON_MAINNET,
+    SPONSOR_REGISTRY: env.SPONSOR_REGISTRY_MAINNET,
+    SPONSOR_RPC: env.SPONSOR_RPC_MAINNET,
+    STRIPE_SECRET_KEY: env.STRIPE_LIVE_SECRET_KEY,
+    STRIPE_WEBHOOK_SECRET: env.STRIPE_LIVE_WEBHOOK_SECRET,
+    ...Object.fromEntries(Object.entries(env).filter(([key]) => /^(RESEND_|SPONSOR_(RESERVE|SETUP_FEE|MIN_|MAX_|STRIPE_FEE|USDFC_PER|LOW_|REFUND_|GAS_|POOL_MIN_|POOL_TOPUP_|POOL_MAX_AGE_|ALERT_))/.test(key))),
+  };
+}
