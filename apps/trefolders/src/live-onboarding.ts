@@ -95,6 +95,9 @@ import {
   savePendingSession,
   bindPendingSession,
   clearSession,
+  markFreshLogin,
+  isFreshLogin,
+  clearFreshLogin,
   paymentsReady,
   saveLastDataset,
   loadDriveMark,
@@ -175,6 +178,14 @@ export interface LiveOnboardingOptions {
 
 export function createLiveOnboarding(options: LiveOnboardingOptions = {}): OnboardingIO {
   const confirmedLogins = new Map<string, number>();
+  function rememberLogin(stored: { chainId: number; root: string; sessionAddress: string }): void {
+    confirmedLogins.set(stored.sessionAddress.toLowerCase(), Date.now());
+    markFreshLogin(stored.chainId, stored.root);
+  }
+  function forgetLogin(stored: { chainId: number; root: string; sessionAddress: string }): void {
+    confirmedLogins.delete(stored.sessionAddress.toLowerCase());
+    clearFreshLogin(stored.chainId, stored.root);
+  }
   /** Session keys whose addSessionKey is still landing on chain (background), by address. */
   const sessionLanding = new Map<string, Promise<void>>();
   let wallets: AnnouncedWallet[] = [];
@@ -307,7 +318,7 @@ export function createLiveOnboarding(options: LiveOnboardingOptions = {}): Onboa
         for (const chainId of [calibration.id, mainnet.id]) {
           if (loadPendingSession(chainId)) {
             const stored = bindPendingSession(chainId, payer);
-            if (stored) confirmedLogins.set(stored.sessionAddress.toLowerCase(), Date.now());
+            if (stored) rememberLogin(stored);
           }
         }
         followHandover(sessionId, status.account, status.finality);
@@ -835,7 +846,7 @@ export function createLiveOnboarding(options: LiveOnboardingOptions = {}): Onboa
         expiry: expiresAt.toString(),
       };
       saveSession(stored);
-      confirmedLogins.set(sessionKey.address.toLowerCase(), Date.now());
+      rememberLogin(stored);
     },
     sessionGate(choice) {
       return gateFor(choice);
@@ -866,7 +877,7 @@ export function createLiveOnboarding(options: LiveOnboardingOptions = {}): Onboa
         }
       }
       clearSession(chain.id, address);
-      confirmedLogins.delete(stored.sessionAddress.toLowerCase());
+      forgetLogin(stored);
       return { refunded };
     },
     async fixPayments(choice, report?: ChainReporter, force = false) {
@@ -1300,8 +1311,10 @@ export function createLiveOnboarding(options: LiveOnboardingOptions = {}): Onboa
 
   /** Session keys whose loginAndFund receipt succeeded in this tab, by address. */
   function justAuthorized(stored: StoredSession, nowSec: bigint): boolean {
+    if (!sessionUsable(stored, nowSec)) return false;
     const at = confirmedLogins.get(stored.sessionAddress.toLowerCase());
-    return Boolean(at && Date.now() - at < FRESH_LOGIN_MS && sessionUsable(stored, nowSec));
+    if (at && Date.now() - at < FRESH_LOGIN_MS) return true;
+    return isFreshLogin(stored.chainId, stored.root);
   }
 
   async function sessionFor(choice: ChainChoice, address: Address) {
@@ -1365,7 +1378,7 @@ export function createLiveOnboarding(options: LiveOnboardingOptions = {}): Onboa
       signatures += SIGNATURES.sessionLogin;
       report?.({ flow: "session", phase: "done", ...(error.hash ? { hash: error.hash } : {}) });
       saveSession({ v: 1, chainId: chain.id, root: account, privateKey, sessionAddress, expiry: expiresAt.toString() });
-      confirmedLogins.set(sessionAddress.toLowerCase(), Date.now());
+      rememberLogin({ chainId: chain.id, root: account, sessionAddress });
       return;
     }
     signatures += SIGNATURES.sessionLogin;
@@ -1373,13 +1386,13 @@ export function createLiveOnboarding(options: LiveOnboardingOptions = {}): Onboa
     // keep the session now, open the drive at once, and show the chain step as background progress. Writes that the
     // provider verifies on chain wait for it (gateWrites); a revert drops the key again.
     saveSession({ v: 1, chainId: chain.id, root: account, privateKey, sessionAddress, expiry: expiresAt.toString() });
-    confirmedLogins.set(sessionAddress.toLowerCase(), Date.now());
+    rememberLogin({ chainId: chain.id, root: account, sessionAddress });
     const landing = (async () => {
       try {
         const receipt = await watchReceipt(choice, hash!, "session", report);
         if (receipt.status !== "success") {
           clearSession(chain.id, account);
-          confirmedLogins.delete(sessionAddress.toLowerCase());
+          forgetLogin({ chainId: chain.id, root: account, sessionAddress });
           report?.({ flow: "session", phase: "signing", label: "Session key was not registered; sign in again" });
           return;
         }

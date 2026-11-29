@@ -59,6 +59,34 @@ export function saveSession(session: StoredSession): void {
 
 export function clearSession(chainId: number, root: string): void {
   localStorage.removeItem(sessionStorageKey(chainId, root));
+  clearFreshLogin(chainId, root);
+}
+
+/** Trust a loginAndFund / sponsored grant receipt for this long even if the RPC still reads zero expiries. */
+export const FRESH_LOGIN_MS = 10 * 60 * 1000;
+
+export function sessionLoginStorageKey(chainId: number, root: string): string {
+  return `fifolders:session-login:${chainId}:${root.toLowerCase()}`;
+}
+
+/** Persist the fresh-login receipt so a reload still trusts it (in-memory confirmedLogins is lost). */
+export function markFreshLogin(chainId: number, root: string, atMs: number = Date.now()): void {
+  localStorage.setItem(sessionLoginStorageKey(chainId, root), String(atMs));
+}
+
+export function clearFreshLogin(chainId: number, root: string): void {
+  localStorage.removeItem(sessionLoginStorageKey(chainId, root));
+}
+
+export function isFreshLogin(chainId: number, root: string, nowMs: number = Date.now()): boolean {
+  const raw = localStorage.getItem(sessionLoginStorageKey(chainId, root));
+  if (!raw) return false;
+  const at = Number(raw);
+  if (!Number.isFinite(at) || at <= 0 || nowMs - at >= FRESH_LOGIN_MS) {
+    clearFreshLogin(chainId, root);
+    return false;
+  }
+  return true;
 }
 
 export function sessionUsable(session: StoredSession | null, nowSec: bigint): boolean {
