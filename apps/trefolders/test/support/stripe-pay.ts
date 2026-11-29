@@ -19,16 +19,25 @@ export async function payOnPage(page: import("@playwright/test").Page, opts: { e
   try {
     // Checkout renders its form inside the Payment Element iframe.
     // 429 / "Something went wrong" on first load is common; reload a few times.
+    // Do not reload an nginx 404 — that is the box fake-IP path failing, not a soft Stripe glitch.
     let frame: import("@playwright/test").Frame | undefined;
-    const broken = async () => /something went wrong/i.test(await page.locator("body").innerText().catch(() => ""));
+    const pageText = async () => page.locator("body").innerText().catch(() => "");
+    const nginx404 = async () => {
+      const t = await pageText();
+      return /404 Not Found/i.test(t) && /nginx/i.test(t);
+    };
+    const broken = async () => /something went wrong/i.test(await pageText());
+    if (await nginx404()) throw new Error("Stripe Checkout returned an nginx 404");
     for (let attempt = 0; !frame && attempt < 4; attempt += 1) {
       for (let i = 0; !frame && i < 40; i += 1) {
+        if (await nginx404()) throw new Error("Stripe Checkout returned an nginx 404");
         if (await broken()) break;
         for (const candidate of page.frames()) if ((await candidate.locator("#linkAuthentication-emailInput").count().catch(() => 0)) > 0) frame = candidate;
         if (!frame) await page.waitForTimeout(500);
       }
       if (frame) break;
       if (attempt < 3) {
+        if (await nginx404()) throw new Error("Stripe Checkout returned an nginx 404");
         await page.waitForTimeout(8_000 + attempt * 8_000);
         await page.reload({ waitUntil: "domcontentloaded" });
       }
