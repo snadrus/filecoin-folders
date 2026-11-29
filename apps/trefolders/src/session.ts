@@ -11,7 +11,6 @@ import {
   type Registry,
   type Volume,
 } from "fil-folders";
-import { mainnetRegistryAddress } from "./network.js";
 import type { RemovalAdapters } from "./removal.js";
 import { restoreMemoryVolume } from "./volume-persist.js";
 import { readNamespacedStorage, writeNamespacedStorage } from "@trefolders/sponsored-client";
@@ -151,9 +150,6 @@ export async function connectInjected(options: {
 }): Promise<Session> {
   if (options.chain !== "calibration") {
     throw new Error("Wallet is on the wrong network. This connection path is Calibration-only.");
-  }
-  if (options.chain === "mainnet" && !mainnetRegistryAddress()) {
-    throw new Error("Registry not deployed");
   }
   const accounts = (await options.ethereum.request({ method: "eth_requestAccounts" })) as string[];
   const owner = accounts[0];
