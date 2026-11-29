@@ -64,11 +64,12 @@ import { discoverWallets, safeOn, type AnnouncedWallet } from "./eip6963.js";
 import { createPasskey, findExistingPasskey, encodeContractAssertion, passkeyAssert, type PasskeyPublicKey } from "./passkey.js";
 import { activeProviderUrls } from "./filecoin-api.js";
 import { createDatasetMetadata, noteVisibility, privateEnter, savePendingPrivate } from "./private/enter.js";
+import { datasetIdFromCredit, POOL_PLACEHOLDER_GKID, POOL_PLACEHOLDER_KC } from "./private/pool-placeholder.js";
 import { privateCreateMetadata, type WalletSigner } from "./private/private-volume.js";
 import { PASSKEY_UNLOCK_INTENT, lockPasskeyOwners, passkeyPrivateSigner } from "./private/key-source.js";
 import { knownVisibility } from "./private/visibility.js";
 import { FILECOIN_DRIVE_SOURCE, isDriveSource, loadPieceDetails, setPieceDetailSource, type PieceDetail } from "./drive-pieces.js";
-import { REGISTRY_NOT_DEPLOYED, registryReady } from "./network.js";
+import { REGISTRY_NOT_DEPLOYED, registryReady, readNetworkPreference } from "./network.js";
 import { WALLETCONNECT_RDNS, connectWalletConnect, walletChoices, walletConnectConfig, type WalletConnectLike } from "./wallets.js";
 import { saveCheckpoint, type UploadCheckpoint } from "./copies.js";
 import type { ChainReporter, OnboardingIO } from "./onboarding-io.js";
@@ -218,6 +219,7 @@ export function createLiveOnboarding(options: LiveOnboardingOptions = {}): Onboa
     if (creditLooksReady(status) && status.account) {
       sponsoredCreditReady = true;
       payer = getAddress(status.account);
+      adoptPoolDataset(status, readNetworkPreference());
     } else if (creditReturnedToPending(status)) {
       sponsoredCreditReady = false;
     }
@@ -228,6 +230,31 @@ export function createLiveOnboarding(options: LiveOnboardingOptions = {}): Onboa
   let signatures = 0;
   let connectPrompts = 0;
   let selectedDataset = "";
+
+  /** Bind the pool's pre-made private data set as the user's first folder (R-UX-10). */
+  function adoptPoolDataset(status: { account?: string | null; dataSetId?: string | null }, choice: ChainChoice): void {
+    const id = datasetIdFromCredit(status);
+    if (!id || !status.account) return;
+    const account = getAddress(status.account);
+    const chainId = chainOf(choice).id;
+    saveLastDataset(chainId, account, id);
+    selectedDataset = id;
+    noteVisibility(chainId, id, {
+      read: "restricted",
+      "foc/enc": "1",
+      "foc/gkid": POOL_PLACEHOLDER_GKID,
+      "foc/kc": POOL_PLACEHOLDER_KC,
+    });
+    savePending(choice, account, {
+      id,
+      provider: "assigned",
+      providerId: "",
+      pieceCount: "0",
+      size: "—",
+      created: "—",
+      visibility: "private",
+    });
+  }
 
   function chainOf(choice: ChainChoice): Chain {
     return choice === "mainnet" ? mainnet : calibration;
@@ -272,6 +299,7 @@ export function createLiveOnboarding(options: LiveOnboardingOptions = {}): Onboa
       if (status && creditLooksReady(status) && status.account) {
         sponsoredCreditReady = true;
         payer = getAddress(status.account);
+        adoptPoolDataset(status, readNetworkPreference());
         for (const chainId of [calibration.id, mainnet.id]) {
           if (loadPendingSession(chainId)) {
             const stored = bindPendingSession(chainId, payer);

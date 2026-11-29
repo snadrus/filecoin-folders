@@ -24,6 +24,7 @@ import {
   volumeKeyFromGroupKey,
   type PrivateCredential,
 } from "fil-folders/private";
+import { isPoolPlaceholderGkid, isPoolPlaceholderKc } from "./pool-placeholder.js";
 import { setPrivateShareMaker } from "./share-hook.js";
 import { makeVolumeFileShare } from "./share-link.js";
 
@@ -91,6 +92,29 @@ export function forgetPrivateCredential(chainId: number, owner: string): void {
   localStorage.removeItem(credKey(chainId, owner));
 }
 
+/** Real group key id and commitment last stored for this owner (never a pool placeholder). */
+export function storedPrivateKey(chainId: number, owner: string): { gkid: string; commitment: string } | null {
+  const stored = parseCredential(localStorage.getItem(credKey(chainId, owner)));
+  if (!stored) return null;
+  if (isPoolPlaceholderGkid(stored.groupKeyId) || isPoolPlaceholderKc(stored.commitment)) return null;
+  return { gkid: stored.groupKeyId, commitment: stored.commitment };
+}
+
+
+/** Write the real foc/gkid and foc/kc on first-use pieces. Dataset metadata cannot be updated after create. */
+export function withAdoptedPieceMetadata(inner: Storage, key: { gkid: string; commitment: string }): Storage {
+  if (isPoolPlaceholderGkid(key.gkid) || isPoolPlaceholderKc(key.commitment)) {
+    throw new Error("Refusing to write the pool placeholder as a real group key.");
+  }
+  return {
+    ...inner,
+    async put(data, options) {
+      const metadata = { ...(options?.metadata ?? {}), "foc/gkid": key.gkid, "foc/kc": key.commitment };
+      return inner.put(data, { ...options, metadata });
+    },
+  };
+}
+
 /** Wrap a data set's Synapse storage for a private volume, and the matching volume encryption options. */
 export async function privateVolumeParts(input: {
   inner: Storage;
@@ -99,8 +123,11 @@ export async function privateVolumeParts(input: {
   volumeName: string;
 }) {
   const { credential } = input;
+  const gkid = credential.ref.groupKeyId;
+  const commitment = Keysmith.commitment(credential.groupKey);
+  const inner = withAdoptedPieceMetadata(input.inner, { gkid, commitment });
   const target = Keysmith.writeTarget(Keysmith.grantDescriptor(credential.ref, "groupKey"), credential.groupKey, volumeGroup(input.volumeName));
-  const storage = createPrivateStorage(input.inner, {
+  const storage = createPrivateStorage(inner, {
     target,
     readKey: credential.groupKey,
     fetchPiece: async (cid) => {

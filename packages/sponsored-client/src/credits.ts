@@ -24,10 +24,25 @@ export async function buySponsoredCredits(
   return signed("/checkout", signer, chainId, input, chain);
 }
 
+export type SponsoredCreditStatus = {
+  status: string;
+  account?: Address;
+  /** Pre-made private data set bound on Stripe confirm (pool placeholder). */
+  dataSetId?: string | null;
+  sessionKey?: Address;
+  usdfc?: string;
+  path?: string | null;
+  hash?: Hex | null;
+  hashes?: Hex[];
+  finality?: string | null;
+  timing?: Record<string, unknown>;
+  inclusion?: unknown[];
+};
+
 export async function sponsoredCreditStatus(
   sessionId: string,
   chain?: ChainChoice,
-): Promise<{ status: string; account?: Address; usdfc?: string; path?: string | null; hash?: Hex | null; hashes?: Hex[]; finality?: string | null; timing?: Record<string, unknown>; inclusion?: unknown[] }> {
+): Promise<SponsoredCreditStatus> {
   return sponsorCall(`/credits?session=${encodeURIComponent(sessionId)}`, undefined, chain ?? readNetworkPreference());
 }
 
