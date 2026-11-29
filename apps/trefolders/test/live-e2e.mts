@@ -1,8 +1,9 @@
 // Live e2e: Pages + Calibration Worker, virtual passkey, Stripe 4242, v2 handover, drive/identity/trepen/person.
 import { chmodSync, existsSync, readFileSync, writeFileSync } from "node:fs";
-import { chromium, type Page } from "@playwright/test";
+import type { Page } from "@playwright/test";
 import { payOnPage } from "./support/stripe-pay.js";
 import { runNoPrfRefusal, runPrivateStory } from "./support/private-story.js";
+import { launchLiveBrowser, liveEgressServer, newLiveContext } from "./support/live-browser.js";
 
 const OUT = process.env.LIVE_E2E_OUT || "/workspace/fil-gasless/live";
 const SITE = "https://cal.scionbase.ai";
@@ -27,21 +28,12 @@ const say = (msg: string) => {
   flush();
 };
 
-// Playwright's Chromium does not go through box-chrome, so it would otherwise
-// resolve Stripe (and everything else) to the box's 198.18.x.x fake-IP and may
-// speak QUIC. curl works on that path; headless Checkout has returned an nginx
-// 404 there. Use the same egress HTTP proxy and --disable-quic as box-chrome.
-const egressAddr = (process.env.SAND_EGRESS_TUNNEL_PROXY_ADDR || process.env.LIVE_E2E_PROXY || (existsSync("/tmp/sand-egress-proxy") ? readFileSync("/tmp/sand-egress-proxy", "utf8").trim().split("\n")[0] : "")).trim();
-const egressServer = egressAddr ? (egressAddr.includes("://") ? egressAddr : `http://${egressAddr}`) : "";
-const chromeArgs = ["--no-sandbox", "--disable-dev-shm-usage", "--disable-quic"];
-if (egressServer) {
-  chromeArgs.push("--host-resolver-rules=MAP * ~NOTFOUND, EXCLUDE localhost, EXCLUDE 127.0.0.1, EXCLUDE ::1");
-}
-const browser = await chromium.launch({ args: chromeArgs });
-const ctx = await browser.newContext({
-  viewport: { width: 1280, height: 900 },
-  proxy: egressServer ? { server: egressServer, bypass: "localhost,127.0.0.1,[::1]" } : undefined,
-  serviceWorkers: "block",
+// Playwright's Chromium does not go through box-chrome. launchLiveBrowser /
+// newLiveContext apply the #114 egress proxy, --disable-quic, host-resolver
+// rules, and serviceWorkers: "block" to this browser and every later context.
+const egressServer = liveEgressServer();
+const browser = await launchLiveBrowser();
+const ctx = await newLiveContext(browser, {
   recordHar: { path: `${OUT}/network.har`, mode: "full", content: "omit" },
 });
 const page = await ctx.newPage();
