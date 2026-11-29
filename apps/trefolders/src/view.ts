@@ -900,8 +900,11 @@ function renderDetails(details: ViewModel["details"] & object): string {
     ${details.indexing ? `<label>Indexing</label><p data-testid="indexing-status">${escapeHtml(details.indexing)}</p>${details.stat.ipfs ? `<button type="button" data-testid="check-indexing" data-action="check-indexing" data-cid="${escapeHtml(details.stat.ipfs)}">Check indexing</button>` : ""}` : ""}
     ${
       details.shareUrl
-        ? `<label>${details.previewable && !details.stat.importedCar ? "Share" : "Piece link"}</label>
-      <a data-testid="share-link" href="${escapeHtml(details.shareUrl)}">${escapeHtml(details.shareUrl)}</a>
+        ? `<label>${details.stat.type === "dir" || (details.previewable && !details.stat.importedCar) ? "Share" : "Piece link"}</label>
+      <div class="cid-row">
+        <a data-testid="share-link" href="${escapeHtml(details.shareUrl)}">${escapeHtml(details.shareUrl)}</a>
+        <button type="button" data-testid="copy-share" data-action="copy-share">Copy</button>
+      </div>
       ${details.previewable && !details.stat.importedCar ? `<a data-testid="gateway-preview" href="${escapeHtml(details.directUrl ?? details.shareUrl)}" target="_blank" rel="noreferrer">Gateway preview</a>` : ""}
       <div class="qr" data-testid="share-qr">${details.qr ?? ""}</div>`
         : ""

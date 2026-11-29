@@ -40,3 +40,10 @@ export function fileShareLink(file: ShareFile): string | undefined {
   }
   return undefined;
 }
+
+/** Public folder link: the folder's IPFS root when present, otherwise the volume-head piece at a provider. */
+export function folderShareLink(folder: ShareFile): string | undefined {
+  if (folder.encrypted || folder.removalScheduled) return undefined;
+  if (folder.cid) return gatewayPreviewLink(folder.cid, folder.name);
+  return fileShareLink({ ...folder, importedCar: true, uploadComplete: folder.uploadComplete ?? true });
+}

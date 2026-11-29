@@ -25,8 +25,8 @@ import {
   type PrivateCredential,
 } from "fil-folders/private";
 import { isPoolPlaceholderGkid, isPoolPlaceholderKc } from "./pool-placeholder.js";
-import { setPrivateShareMaker } from "./share-hook.js";
-import { makeVolumeFileShare } from "./share-link.js";
+import { setPrivateFolderShareMaker, setPrivateShareMaker } from "./share-hook.js";
+import { makeVolumeFileShare, makeVolumeGroupShare } from "./share-link.js";
 
 export interface WalletSigner {
   address: Address;
@@ -155,6 +155,18 @@ export function installPrivateShares(input: {
   providers: string[];
   chain: "calibration" | "mainnet";
   chainId: number;
+  volumeName: string;
 }): void {
   setPrivateShareMaker((path, base) => makeVolumeFileShare({ ...input, path, base }));
+  setPrivateFolderShareMaker((base, path) =>
+    makeVolumeGroupShare({
+      credential: input.credential,
+      providers: input.providers,
+      chain: input.chain,
+      chainId: input.chainId,
+      volumeName: input.volumeName,
+      base,
+      ...(path ? { path } : {}),
+    }),
+  );
 }

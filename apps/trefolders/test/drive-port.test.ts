@@ -10,7 +10,7 @@ import {
 import { DownloadQueue } from "../src/downloads.js";
 import { DriveApp } from "../src/drive-app.js";
 import { IPFS_CHECK_LIMIT, reserveIndexingCheck, runIndexingCheck } from "../src/indexing.js";
-import { canPreviewName, fileShareLink } from "../src/links.js";
+import { canPreviewName, fileShareLink, folderShareLink } from "../src/links.js";
 import { matchesQuery } from "../src/model.js";
 import { readNetworkPreference, REGISTRY_NOT_DEPLOYED, registryReady, saveNetworkPreference } from "../src/network.js";
 import { qrSvg } from "../src/qr.js";
@@ -517,3 +517,18 @@ async function mount() {
   await app.settled;
   return { app, root, session };
 }
+
+describe("folderShareLink", () => {
+  it("shares a public folder by IPFS root, or the volume-head piece when there is no CID", () => {
+    const cid = "bafybeigdyrzt5sfp7udm7hu76uh7y26nf3efuylqabf3oclgtqy55fbzdi";
+    expect(folderShareLink({ name: "Photos", cid, uploadComplete: true })).toContain(cid);
+    expect(folderShareLink({ name: "Photos", cid, encrypted: true })).toBeUndefined();
+    const piece = folderShareLink({
+      name: "Photos",
+      pieceCid: "baga6ea4seaqphoto",
+      serviceURLs: ["https://pdp.example/"],
+      uploadComplete: true,
+    });
+    expect(piece).toBe("https://pdp.example/piece/baga6ea4seaqphoto");
+  });
+});

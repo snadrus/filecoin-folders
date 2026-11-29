@@ -1,6 +1,6 @@
 /** Fragment-only share links for files in a private volume. */
 import type { Storage, Volume } from "fil-folders";
-import { Keysmith, encodeShareFragment, makeFileShare, readLabels, type OpenedCredential } from "fil-folders/private";
+import { Keysmith, encodeShareFragment, makeFileShare, makeGroupShare, volumeGroup, readLabels, type OpenedCredential } from "fil-folders/private";
 
 export function sharePageBase(base: string): URL {
   try {
@@ -56,3 +56,27 @@ export async function makeVolumeFileShare(input: {
 }
 
 export { readLabels };
+
+/** Share the whole private folder (volume group). Key material stays in the URL fragment. */
+export async function makeVolumeGroupShare(input: {
+  credential: OpenedCredential;
+  providers: string[];
+  chain: "calibration" | "mainnet";
+  chainId: number;
+  volumeName: string;
+  base: string;
+  path?: string;
+}): Promise<string> {
+  const share = await makeGroupShare({
+    issuer: { kind: "delegate", signer: input.credential.bearer, chain: input.credential.chain, parentKey: input.credential.groupKey },
+    ref: input.credential.ref,
+    chainId: input.chainId,
+    network: input.chain,
+    providers: input.providers,
+    group: volumeGroup(input.volumeName),
+  });
+  const url = sharePageBase(input.base);
+  if (input.path && input.path !== "/") url.searchParams.set("path", input.path);
+  url.hash = encodeShareFragment(share);
+  return url.href;
+}
