@@ -12,13 +12,30 @@ describe("batched saves on an adopted pool-placeholder folder", () => {
   it("R-PERF-08: a batch of edits is one piece whose metadata carries the real gkid/kc", async () => {
     const memory = new MemoryStorage();
     const puts: Record<string, string>[] = [];
-    const recorded = { ...memory, get: (c: string) => memory.get(c), list: () => memory.list(), put: async (d: Uint8Array, o?: { metadata?: Record<string, string> }) => (puts.push({ ...(o?.metadata ?? {}) }), memory.put(d, o)) };
-    const storage = withAdoptedPieceMetadata(recorded as never, real);
+    const recorded = {
+      ...memory,
+      get: (c: string) => memory.get(c),
+      list: () => memory.list(),
+      put: async (d: Uint8Array, o?: { metadata?: Record<string, string> }) => {
+        puts.push({ ...(o?.metadata ?? {}) });
+        return memory.put(d, o);
+      },
+    };
+    // Same wrap order as privateVolumeParts: envelope keys first, then adoption (which must drop ipfsRootCID).
+    const adopted = withAdoptedPieceMetadata(recorded as never, real);
+    const storage = {
+      ...adopted,
+      put: (d: Uint8Array, o?: { metadata?: Record<string, string> }) =>
+        adopted.put(d, { ...o, metadata: { label: "encrypted.fee", ipfsRootCID: "bafkroot" } }),
+    };
     const volume = await openVolume({ storage, registry: new MemoryRegistry(owner), owner, name: "Private" });
     await Promise.all([volume.put("/a.txt", new TextEncoder().encode("a")), volume.mkdir("/Docs"), volume.put("/b.txt", new TextEncoder().encode("b"))]);
     expect(puts).toHaveLength(1);
+    // FWSS v1.6.0 caps piece metadata at 3 keys: label + real gkid/kc; ipfsRootCID is dropped when adopting.
     expect(puts[0]!["foc/gkid"]).toBe(real.gkid);
     expect(puts[0]!["foc/kc"]).toBe(real.commitment);
+    expect(puts[0]).toEqual({ label: "encrypted.fee", "foc/gkid": real.gkid, "foc/kc": real.commitment });
+
     for (const value of Object.values(puts[0]!)) {
       expect(value).not.toBe(POOL_PLACEHOLDER_GKID);
       expect(value).not.toBe(POOL_PLACEHOLDER_KC);

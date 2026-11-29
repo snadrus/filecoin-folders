@@ -92,8 +92,9 @@ describe("pool placeholder", () => {
       },
     };
     const wrapped = withAdoptedPieceMetadata(inner, { gkid: real["foc/gkid"], commitment: real["foc/kc"] });
-    await wrapped.put(new Uint8Array([1]), { metadata: { label: "encrypted.fee" } });
-    expect(written[0]).toMatchObject({ label: "encrypted.fee", "foc/gkid": real["foc/gkid"], "foc/kc": real["foc/kc"] });
+    await wrapped.put(new Uint8Array([1]), { metadata: { label: "encrypted.fee", ipfsRootCID: "bafkroot" } });
+    expect(written[0]).toEqual({ label: "encrypted.fee", "foc/gkid": real["foc/gkid"], "foc/kc": real["foc/kc"] });
+    expect(Object.keys(written[0]!)).toHaveLength(3);
     expect(written[0]["foc/kc"]).not.toBe(POOL_PLACEHOLDER_KC);
     expect(() => withAdoptedPieceMetadata(inner, { gkid: POOL_PLACEHOLDER_GKID, commitment: POOL_PLACEHOLDER_KC })).toThrow(/placeholder/);
   });

@@ -109,7 +109,13 @@ export function withAdoptedPieceMetadata(inner: Storage, key: { gkid: string; co
   return {
     ...inner,
     async put(data, options) {
-      const metadata = { ...(options?.metadata ?? {}), "foc/gkid": key.gkid, "foc/kc": key.commitment };
+      const metadata: Record<string, string> = { ...(options?.metadata ?? {}), "foc/gkid": key.gkid, "foc/kc": key.commitment };
+      // Calibration FWSS v1.6.0 (proxy 0x0292…17CA0, VERSION() = "1.6.0", 2026-11-28) has MAX_KEYS_PER_PIECE = 3
+      // (FilOzone/filecoin-services v1.6.0 FWSSConstants.sol). The envelope already uses label + ipfsRootCID, so
+      // adding gkid/kc would be 4 keys and revert TooManyMetadataKeys — breaking every private first save on an
+      // adopted pool-placeholder dataset. Keep label (marks encrypted.fee) and the two key fields; drop
+      // ipfsRootCID (it is already inside the CAR).
+      if (Object.keys(metadata).length > 3 && "ipfsRootCID" in metadata) delete metadata.ipfsRootCID;
       return inner.put(data, { ...options, metadata });
     },
   };
