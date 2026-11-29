@@ -23,7 +23,7 @@
 //
 // Runtime-neutral core: `handle()` takes a plain request and returns a plain response. server.ts wraps it in node:http
 // with a JSON state file; worker.ts runs it inside a Durable Object (Cloudflare) with DO storage.
-import { encodeAbiParameters, encodeFunctionData, encodePacked, erc20Abi, formatUnits, getAddress, isAddress, isHex, parseAbi, parseUnits, recoverAddress, toFunctionSelector, type Address, type Hex, type PublicClient } from "viem";
+import { decodeFunctionData, encodeAbiParameters, encodeFunctionData, encodePacked, erc20Abi, formatUnits, getAddress, isAddress, isHex, parseAbi, parseUnits, recoverAddress, toFunctionSelector, type Address, type Hex, type PublicClient } from "viem";
 import { createDataSetApiRequest } from "@filoz/synapse-core/sp";
 import { getPDPProvider } from "@filoz/synapse-core/sp-registry";
 import { lockedAccountAbi, lockedFactoryAbi, type SponsorOwner } from "../src/sponsored-abi.js";
@@ -151,6 +151,23 @@ export interface UserRecord {
   privateDataSets?: { dataSetId: string; txHash: Hex; providerId: string; createdAt: string }[];
   /** Off-chain session grant issued at Stripe confirmation, valid until the on-chain key lands (or expiry). */
   grantedSession?: { key: Address; expiry: string };
+  /**
+   * Session keys the sponsor accepted off-chain for sponsor requests (/dataset) at once, while the owner-signed
+   * addSessionKey Execute lands on chain in the background. Never extends what the key may do on chain.
+   */
+  grantedSessions?: Record<string, GrantedSession>;
+}
+
+export interface GrantedSession {
+  expiry: string;
+  at: number;
+  status: "pending" | "landed";
+  hash?: Hex;
+  /** Owner-signed execute calldata (addSessionKey), kept so the server can rebroadcast it if the tx is dropped. */
+  call?: Hex;
+  account?: Address;
+  nonce?: string;
+  deadline?: string;
 }
 
 export interface PoolEntry {
@@ -426,9 +443,15 @@ export function createSponsorCore(config: SponsorConfig, deps: SponsorDeps = {})
         sessionExpiry: async (account, key) => {
           const id = identityOfAccount(account);
           if (!id) return 0n;
-          const grant = state.users[id]?.grantedSession;
+          const record = state.users[id];
+          const grant = record?.grantedSession;
           if (grant && getAddress(grant.key) === getAddress(key)) {
             const exp = BigInt(grant.expiry);
+            if (exp > BigInt(Math.floor(now() / 1000))) return exp;
+          }
+          const multi = record?.grantedSessions?.[key.toLowerCase()];
+          if (multi) {
+            const exp = BigInt(multi.expiry);
             if (exp > BigInt(Math.floor(now() / 1000))) return exp;
           }
           return (await pub.readContract({ address: account, abi: lockedAccountAbi, functionName: "sessionSigners", args: [key] })) as bigint;
@@ -1359,6 +1382,113 @@ export function createSponsorCore(config: SponsorConfig, deps: SponsorDeps = {})
   }
 
   /** Relay a signed Execute to a v1 or v2 factory account. Session-key calls that would move funds are refused. */
+  const ADD_SESSION_KEY = toFunctionSelector("function addSessionKey(address,uint256)").toLowerCase();
+  const SESSION_GRANT_MAX_TTL_SEC = 8 * 24 * 3600;
+  const SESSION_GRANTS_MAX = 8;
+  /** Background landing of an off-chain-granted session key, so a session-signed Execute can wait for it. */
+  const pendingGrants = new Map<string, Promise<void>>();
+  const grantKey = (account: Address, key: Address) => `${account.toLowerCase()}:${key.toLowerCase()}`;
+
+  function recordGrant(account: Address, key: Address, grant: GrantedSession): void {
+    const id = identityOfAccount(account);
+    const record = id ? state.users[id] : undefined;
+    if (!record) return;
+    const nowSec = Math.floor(now() / 1000);
+    const grants = (record.grantedSessions ??= {});
+    for (const [k, g] of Object.entries(grants)) if (BigInt(g.expiry) < BigInt(nowSec)) delete grants[k];
+    grants[key.toLowerCase()] = grant;
+    const keys = Object.keys(grants);
+    if (keys.length > SESSION_GRANTS_MAX) {
+      keys.sort((a, b) => grants[a]!.at - grants[b]!.at);
+      for (const k of keys.slice(0, keys.length - SESSION_GRANTS_MAX)) delete grants[k];
+    }
+    save();
+  }
+
+  function patchGrant(account: Address, key: Address, patch: Partial<GrantedSession>): void {
+    const id = identityOfAccount(account);
+    const grant = id ? state.users[id]?.grantedSessions?.[key.toLowerCase()] : undefined;
+    if (grant) Object.assign(grant, patch);
+  }
+
+  function dropGrant(account: Address, key: Address): void {
+    const id = identityOfAccount(account);
+    const grants = id ? state.users[id]?.grantedSessions : undefined;
+    if (grants && grants[key.toLowerCase()]) {
+      delete grants[key.toLowerCase()];
+      save();
+    }
+  }
+
+  /** The key is registered on chain (grant landed). */
+  async function grantLanded(account: Address, key: Address): Promise<boolean> {
+    try {
+      const expiry = (await pub.readContract({ address: account, abi: lockedAccountAbi, functionName: "sessionSigners", args: [key] })) as bigint;
+      return expiry > BigInt(Math.floor(now() / 1000));
+    } catch {
+      return false;
+    }
+  }
+
+  /** Watch an addSessionKey tx in the background; mark landed, or drop the off-chain grant if it reverted. */
+  function watchGrant(account: Address, key: Address, hash: Hex, reservationId: string, cost: bigint): void {
+    const gk = grantKey(account, key);
+    const work = (async () => {
+      try {
+        const receipt = (await receiptWait(hash)) as { status?: string; gasUsed?: bigint | number; effectiveGasPrice?: bigint | number; gasPrice?: bigint | number };
+        const actual = receipt?.gasUsed && (receipt.effectiveGasPrice || receipt.gasPrice) ? BigInt(receipt.gasUsed) * BigInt(receipt.effectiveGasPrice ?? receipt.gasPrice ?? 0n) : cost;
+        if (state.gas) settleGas(state.gas.budget, reservationId, actual);
+        if (receipt?.status === "success") patchGrant(account, key, { status: "landed" });
+        else if (!(await grantLanded(account, key))) dropGrant(account, key);
+      } catch (error) {
+        // Not confirmed in time: cron keeps retrying (retryPendingGrants); keep the full reservation charged.
+        if (state.gas) settleGas(state.gas.budget, reservationId, cost);
+        console.warn("[sponsor] session grant landing", describeError(error));
+      } finally {
+        pendingGrants.delete(gk);
+        save();
+      }
+    })();
+    pendingGrants.set(gk, work);
+  }
+
+  /** Cron: pending grants whose tx never landed are rebroadcast (same signed Execute) while its nonce is still unused. */
+  async function retryPendingGrants(): Promise<{ landed: number; resent: number; dropped: number }> {
+    const out = { landed: 0, resent: 0, dropped: 0 };
+    for (const record of Object.values(state.users)) {
+      for (const [k, grant] of Object.entries(record.grantedSessions ?? {})) {
+        if (grant.status !== "pending" || !grant.account) continue;
+        const key = getAddress(k);
+        if (pendingGrants.has(grantKey(grant.account, key))) continue;
+        if (await grantLanded(grant.account, key)) {
+          grant.status = "landed";
+          out.landed += 1;
+          continue;
+        }
+        const expired = BigInt(grant.expiry) < BigInt(Math.floor(now() / 1000)) || (grant.deadline != null && BigInt(grant.deadline) < BigInt(Math.floor(now() / 1000)));
+        const chainNonce = await pub.readContract({ address: grant.account, abi: lockedAccountAbi, functionName: "nonce" }).catch(() => undefined) as bigint | undefined;
+        if (expired || chainNonce == null || (grant.nonce != null && chainNonce > BigInt(grant.nonce)) || !grant.call) {
+          // The signed Execute cannot land any more (deadline passed or its nonce was used by something else).
+          if (chainNonce != null || expired) {
+            delete record.grantedSessions![k];
+            out.dropped += 1;
+          }
+          continue;
+        }
+        if (now() - grant.at < 90_000) continue;
+        try {
+          grant.hash = await relayer.send({ to: grant.account, data: grant.call, label: `session grant resend ${grant.account}` });
+          grant.at = now();
+          out.resent += 1;
+        } catch (error) {
+          console.warn("[sponsor] session grant resend", describeError(error));
+        }
+      }
+    }
+    save();
+    return out;
+  }
+
   async function relayExecute(body: Record<string, unknown>, ip?: string): Promise<{ hash: Hex }> {
     const account = asAddress(body.account, "account");
     if (ip && !limits.executeIp.take(`execute-ip:${ip}`)) throw new HttpError(429, "rate limited");
@@ -1387,6 +1517,16 @@ export function createSponsorCore(config: SponsorConfig, deps: SponsorDeps = {})
         throw new HttpError(403, `call not allowed: ${target} ${selector}`);
       }
     }
+    // A session key the sponsor accepted off-chain may still be landing: hold this call until it is on chain.
+    if (!asOwner && signed.signer) {
+      const inflight = pendingGrants.get(grantKey(account, signed.signer));
+      if (inflight) await Promise.race([inflight, new Promise((resolve) => setTimeout(resolve, 45_000))]);
+      const id = identityOfAccount(account);
+      const grant = id ? state.users[id]?.grantedSessions?.[signed.signer.toLowerCase()] : undefined;
+      if (grant && grant.status === "pending" && !(await grantLanded(account, signed.signer))) {
+        throw new HttpError(429, "Your session key is still being registered on chain. Retrying shortly.", { code: "session_registering", retryAfter: 15 });
+      }
+    }
     const call = encodeFunctionData({
       abi: lockedAccountAbi,
       functionName: "execute",
@@ -1396,6 +1536,18 @@ export function createSponsorCore(config: SponsorConfig, deps: SponsorDeps = {})
       await pub.call({ account: relayer.address, to: account, data: call });
     } catch (error) {
       throw new HttpError(422, `execute would revert: ${(error as { shortMessage?: string }).shortMessage ?? String(error)}`);
+    }
+    // Owner-signed addSessionKey (the simulation above proves the signature and nonce): accept the key off-chain now.
+    let grantFor: { key: Address; expiry: bigint } | undefined;
+    if (asOwner && target.toLowerCase() === account.toLowerCase() && data.slice(0, 10).toLowerCase() === ADD_SESSION_KEY) {
+      try {
+        const decoded = decodeFunctionData({ abi: lockedAccountAbi, data });
+        if (decoded.functionName === "addSessionKey") {
+          const [gkey, gexpiry] = decoded.args as readonly [Address, bigint];
+          const horizon = BigInt(Math.floor(now() / 1000) + SESSION_GRANT_MAX_TTL_SEC);
+          if (gexpiry > BigInt(Math.floor(now() / 1000)) && gexpiry <= horizon) grantFor = { key: getAddress(gkey), expiry: gexpiry };
+        }
+      } catch { /* not a decodable addSessionKey: no off-chain grant */ }
     }
     if (!asOwner && (await traceShowsBalanceChange(relayer.address, account, call))) {
       throw new HttpError(403, "execute would change a balance");
@@ -1426,13 +1578,32 @@ export function createSponsorCore(config: SponsorConfig, deps: SponsorDeps = {})
     });
     save();
     let hash: Hex;
-    try {
-      hash = await relayer.send({ to: account, data: call, gas: gasLimit, label: `execute ${target} ${data.slice(0, 10)}` });
-    } catch (error) {
+    // The sponsor wallet's own nonce can collide with a concurrent pool/handover send ("nonce too low", "already in
+    // mpool"): the relayer re-reads its nonce after a failure, so resend the same call a couple of times.
+    let sendError: unknown;
+    let sent: Hex | undefined;
+    for (let attempt = 0; attempt < 3 && !sent; attempt++) {
+      try {
+        sent = await relayer.send({ to: account, data: call, gas: gasLimit, label: `execute ${target} ${data.slice(0, 10)}` });
+      } catch (error) {
+        sendError = error;
+        if (!/nonce|mpool|replace by fee|already known|underpriced/i.test(describeError(error))) break;
+        console.warn(`[sponsor] execute send attempt ${attempt + 1}: ${describeError(error)}`);
+        await new Promise((resolve) => setTimeout(resolve, 1_500));
+      }
+    }
+    if (!sent) {
       // Nothing was broadcast: give the reservation back.
       releaseGas(state.gas.budget, reservationId);
       save();
-      throw error;
+      throw sendError;
+    }
+    hash = sent;
+    if (grantFor) {
+      // Accepted now, registered on chain in the background (rebroadcast by cron if dropped).
+      recordGrant(account, grantFor.key, { expiry: grantFor.expiry.toString(), at: now(), status: "pending", hash, call, account, nonce: nonce.toString(), deadline: deadline.toString() });
+      watchGrant(account, grantFor.key, hash, reservationId, cost);
+      return { hash };
     }
     let receipt: { status?: string; gasUsed?: bigint | number; effectiveGasPrice?: bigint | number; gasPrice?: bigint | number } | undefined;
     try {
@@ -2194,12 +2365,13 @@ export function createSponsorCore(config: SponsorConfig, deps: SponsorDeps = {})
     const reconciled = await reconcileAssigning();
     const finality = await checkHandoverFinality();
     const credits = await retryAwaiting();
+    const grants = await retryPendingGrants();
     const trimmed = await trimPool();
     const care = await maintainPoolSpares();
     const alerts = await checkBalanceAlerts();
     void refillPool();
     const swept = await sweepDeferred();
-    return { reconciled, finality, credits, trimmed, care, alerts, swept, pool: poolStatus().counts };
+    return { reconciled, finality, credits, grants, trimmed, care, alerts, swept, pool: poolStatus().counts };
   }
 
   /** Off-chain reserve + creation fees from delivered purchases: dollars owed back to the sponsor. */
@@ -2360,7 +2532,8 @@ export function createSponsorCore(config: SponsorConfig, deps: SponsorDeps = {})
         return { status: 429, body: { error: error.message, limit: error.limit, retryAfter: error.retryAfter }, headers: { "Retry-After": String(error.retryAfter) } };
       }
       const status = error instanceof HttpError ? error.status : 500;
-      const headers = error instanceof HttpError && error.status === 429 ? { "Retry-After": "60" } : undefined;
+      const retryAfter = error instanceof HttpError && typeof error.extra?.retryAfter === "number" ? Math.max(1, Math.floor(error.extra.retryAfter)) : 60;
+      const headers = error instanceof HttpError && error.status === 429 ? { "Retry-After": String(retryAfter) } : undefined;
       console.error(`[sponsor] ${req.method} ${req.url}: ${describeError(error)}`);
       // Internal (non-HTTP) errors can carry RPC URLs or provider detail: log them, answer generically.
       const message = error instanceof HttpError ? error.message : "internal error";
