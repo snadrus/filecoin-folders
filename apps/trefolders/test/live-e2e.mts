@@ -27,10 +27,27 @@ const say = (msg: string) => {
   flush();
 };
 
-const browser = await chromium.launch({ args: ["--no-sandbox", "--disable-dev-shm-usage"] });
-const ctx = await browser.newContext({ viewport: { width: 1280, height: 900 } });
+// Playwright's Chromium does not go through box-chrome, so it would otherwise
+// resolve Stripe (and everything else) to the box's 198.18.x.x fake-IP and may
+// speak QUIC. curl works on that path; headless Checkout has returned an nginx
+// 404 there. Use the same egress HTTP proxy and --disable-quic as box-chrome.
+const egressAddr = (process.env.SAND_EGRESS_TUNNEL_PROXY_ADDR || process.env.LIVE_E2E_PROXY || (existsSync("/tmp/sand-egress-proxy") ? readFileSync("/tmp/sand-egress-proxy", "utf8").trim().split("\n")[0] : "")).trim();
+const egressServer = egressAddr ? (egressAddr.includes("://") ? egressAddr : `http://${egressAddr}`) : "";
+const chromeArgs = ["--no-sandbox", "--disable-dev-shm-usage", "--disable-quic"];
+if (egressServer) {
+  chromeArgs.push("--host-resolver-rules=MAP * ~NOTFOUND, EXCLUDE localhost, EXCLUDE 127.0.0.1, EXCLUDE ::1");
+}
+const browser = await chromium.launch({ args: chromeArgs });
+const ctx = await browser.newContext({
+  viewport: { width: 1280, height: 900 },
+  proxy: egressServer ? { server: egressServer, bypass: "localhost,127.0.0.1,[::1]" } : undefined,
+  serviceWorkers: "block",
+  recordHar: { path: `${OUT}/network.har`, mode: "full", content: "omit" },
+});
 const page = await ctx.newPage();
 const cdp = await ctx.newCDPSession(page);
+if (egressServer) say(`chromium egress proxy ${egressServer}; QUIC off; service workers blocked`);
+else say("chromium has no egress proxy file; Stripe traffic may use 198.18.x.x fake-IP");
 await cdp.send("WebAuthn.enable");
 const { authenticatorId } = await cdp.send("WebAuthn.addVirtualAuthenticator", {
   options: {
@@ -50,10 +67,31 @@ const { authenticatorId } = await cdp.send("WebAuthn.addVirtualAuthenticator", {
 
 const executeBodies: unknown[] = [];
 const sponsorPaths: string[] = [];
+const redactNet = (s: string) => s.replace(/cs_(test|live)_[A-Za-z0-9]+/g, "cs_$1_…").replace(/session_id=[^&]+/g, "session_id=…");
+const stripeHits: Array<Record<string, unknown>> = [];
+const stripeIps = new Map<string, string>();
+const isStripeHost = (u: string) => {
+  try {
+    return /^(checkout|js)\.stripe\.com$/i.test(new URL(u).hostname);
+  } catch {
+    return false;
+  }
+};
+await cdp.send("Network.enable");
+cdp.on("Network.responseReceived", (ev: { response?: { url?: string; remoteIPAddress?: string } }) => {
+  if (ev.response?.url && ev.response.remoteIPAddress) stripeIps.set(ev.response.url, ev.response.remoteIPAddress);
+});
 page.on("request", (r) => {
   if (r.url().startsWith(WORKER)) sponsorPaths.push(`${r.method()} ${new URL(r.url()).pathname}`);
+  if (!isStripeHost(r.url())) return;
+  stripeHits.push({ t: new Date().toISOString(), type: "request", method: r.method(), url: redactNet(r.url()), host: new URL(r.url()).hostname });
 });
 page.on("response", async (r) => {
+  if (isStripeHost(r.url())) {
+    const rec = { t: new Date().toISOString(), type: "response", method: r.request().method(), url: redactNet(r.url()), host: new URL(r.url()).hostname, path: redactNet(new URL(r.url()).pathname), status: r.status(), ip: stripeIps.get(r.url()) || "" };
+    stripeHits.push(rec);
+    if (r.status() >= 400) say(`stripe ${rec.status} ${rec.host}${rec.path} ip=${rec.ip || "?"}`);
+  }
   if (!r.url().startsWith(WORKER)) return;
   if (r.url().includes("/execute")) {
     const body = await r.json().catch(() => null);
@@ -805,7 +843,15 @@ try {
     log.statusAfterError = e instanceof Error ? e.message : String(e);
   }
   log.finished = new Date().toISOString();
+  const firstStripeFail = stripeHits.find((h) => h.type === "response" && typeof h.status === "number" && (h.status as number) >= 400);
+  if (firstStripeFail) log.firstStripeFail = firstStripeFail;
+  log.stripeHits = stripeHits.length;
+  try {
+    writeFileSync(`${OUT}/stripe-network.json`, JSON.stringify(stripeHits, null, 2));
+  } catch { /* keep going so the HAR still flushes */ }
   flush();
-  console.log(JSON.stringify({ ok: log.ok, error: log.error, steps: log.steps, executeTxs: log.executeTxs, statusAfter: log.statusAfter }, null, 2));
+  console.log(JSON.stringify({ ok: log.ok, error: log.error, steps: log.steps, executeTxs: log.executeTxs, statusAfter: log.statusAfter, firstStripeFail: log.firstStripeFail }, null, 2));
+  await ctx.close().catch(() => undefined);
   await browser.close();
+  if (log.ok === false) process.exitCode = 1;
 }
