@@ -8,6 +8,7 @@ import { storeEncrypt, storeVolumeName, type ChainChoice, type Session } from ".
 import { isNoPrfError, PRIVATE_FALLBACK_NOTICE } from "./private/key-source.js";
 import { newDatasetId } from "./create-recovery.js";
 import { friendlyError } from "./friendly-error.js";
+import { shouldPeekOnResume } from "./boot-owner.js";
 
 export async function prepareOnboarding(app: DriveApp, io: OnboardingIO): Promise<void> {
   try {
@@ -252,11 +253,15 @@ export async function peekDrive(app: DriveApp, io: OnboardingIO, encrypt = app.e
 /** Reload path. No `eth_requestAccounts` and no signature when the session key is still valid. */
 export async function resumeOnboarding(app: DriveApp, io: OnboardingIO): Promise<boolean> {
   const chain = app.chain;
-  const peeked = peekDrive(app, io);
+  // Restore the passkey/wallet first. Starting peek beforehand used the dummy 0x000… passkey
+  // address, hung on "Finding your folders…", and blocked the writable open (r5n reload).
   const found = await io.silent(chain);
   if (!found) return false;
   const panel = await io.snapshot({ chain, volumeName: app.volumeName });
-  await peeked;
+  const selected = panel.datasets.find((dataset) => dataset.id === panel.selectedDatasetId);
+  if (shouldPeekOnResume({ encrypt: app.encryptPref, canEnter: canEnter(panel), selectedVisibility: selected?.visibility })) {
+    await peekDrive(app, io);
+  }
   if (!panel.sessionReady) {
     // Always paint the latest setup state (credits, authorize). After a Stripe return, a racing
     // connect snapshot can have already shown "Buy storage credits" before the payment landed.
