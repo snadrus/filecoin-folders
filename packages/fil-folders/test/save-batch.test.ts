@@ -124,6 +124,36 @@ describe("R-PERF-02: failed saves retry with backoff", () => {
     expect(decode(await v.get("/a.txt"))).toBe("A");
   });
 
+  it("a deterministic addPieces InvalidSignature 500 is not retried", async () => {
+    const events: SaveEvent[] = [];
+    let puts = 0;
+    const inner = new MemoryStorage();
+    const storage: Storage = {
+      async put() {
+        puts += 1;
+        const error = new Error("Failed to commit on primary provider - data is stored but not on-chain");
+        error.cause = new Error(
+          "chain: message execution failed (exit=[33], revert reason=[0x42d750dc000000000000000000000000fbd182dd84223d3370708e0b770d5863d2e1faaa0000000000000000000000003f148fdae68e5695c6dae91def3e571566384a28], vm error=[InvalidSignature])",
+        );
+        throw error;
+      },
+      get: (cid) => inner.get(cid),
+      list: () => inner.list(),
+    };
+    const v = await open(storage, new MemoryRegistry(OWNER), { onSave: (e) => events.push(e), saveAttempts: 8, retryDelayMs: 50 });
+    await expect(v.put("/a.txt", text("A"))).rejects.toThrow(/stored but not on-chain|0x42d750dc|InvalidSignature|execution failed/);
+    expect(puts).toBe(1);
+    expect(events.filter((e) => e.type === "retry")).toHaveLength(0);
+  });
+
+  it("retries transient upload errors with exponential backoff, not a flat delay", async () => {
+    const events: SaveEvent[] = [];
+    const storage = counting(undefined, { failPuts: 99 });
+    const v = await open(storage, new MemoryRegistry(OWNER), { onSave: (e) => events.push(e), saveAttempts: 4, retryDelayMs: 100 });
+    await expect(v.put("/a.txt", text("A"))).rejects.toThrow(/503/);
+    expect(events.filter((e) => e.type === "retry").map((e) => (e.type === "retry" ? e.delayMs : 0))).toEqual([100, 200, 400]);
+  });
+
   it("gives up after the attempts, reports failure, and leaves nothing pending", async () => {
     const events: SaveEvent[] = [];
     const pending = new MemoryPending();

@@ -64,16 +64,15 @@ import {
   type AlertThresholds,
   type BalanceAlertRecord,
 } from "./balance-alerts.js";
+import { ASSIGN_GAS, assignGasLimit, isOutOfGasRevert } from "./assign-gas.js";
 
 const ZERO32 = `0x${"0".repeat(64)}` as Hex;
 const ZERO_ADDRESS = getAddress(`0x${"0".repeat(40)}`);
 const ACCOUNT_TTL_SEC = 365n * 86400n;
-// Padded FEVM gas for the warm-path handover; skip slow eth_estimateGas (Glif ~50s).
-// Calibration assign was ~53M, but a devnet assign with a 5.91 USDFC top-up used 119.35M of a
-// 120M cap and reverted (status 0). The same call succeeds with a 300M eth_call, so the cap was
-// too tight — not a nonce/timing miss. Cron did retry, with the same too-low cap.
+// Padded FEVM gas for prepareSession; assign uses assignGasLimit() (estimate or 500M floor).
+// A 250M cap still OOGed on Calibration 2026-11-29 (248.2M used; estimate 338.7M). Cron retried
+// the same cap, so the spare stayed unassigned and addPieces returned InvalidSignature.
 const PREPARE_SESSION_GAS = 40_000_000n;
-const ASSIGN_GAS = 250_000_000n;
 
 function markTiming(credit: CreditRecord, stage: string, extra: Record<string, string | number | undefined> = {}): void {
   const at = new Date().toISOString();
@@ -1026,7 +1025,103 @@ export function createSponsorCore(config: SponsorConfig, deps: SponsorDeps = {})
     return true;
   }
 
-  /** Apply one paid session, at most once. A ready spare is bound and the session granted immediately; prepareSession + factory.assign (owner + top-up) are sent in the background and retried. */
+  async function gasForAssign(data: Hex, previous?: bigint): Promise<bigint> {
+    try {
+      const estimate = await pub.estimateGas({ account: relayer.address, to: config.factory, data } as never);
+      return assignGasLimit(estimate, previous);
+    } catch (error) {
+      console.warn("[sponsor] assign estimate", error);
+      return assignGasLimit(undefined, previous);
+    }
+  }
+
+  /** Keep the buyer bound and send assign again with a fresh nonce and a higher/estimated gas cap. */
+  async function resubmitPoolAssign(credit: CreditRecord, reason: string): Promise<boolean> {
+    const account = credit.account;
+    if (!account || credit.path !== "pool") return false;
+    const identity = parseIdentityId(credit.identity);
+    if (!identity) return false;
+    try {
+      const stillOpen = await pub.readContract({ address: account, abi: poolAccountAbi, functionName: "unassigned" }).catch(() => true);
+      if (!stillOpen) {
+        credit.finality = credit.finality === "finalized" ? "finalized" : "included";
+        delete credit.error;
+        save();
+        return true;
+      }
+      const amount = BigInt(credit.usdfc);
+      const topUp = poolTopUp(amount, seed);
+      await ensureAllowance(config.factory, topUp);
+      const sessionExpiry = BigInt(credit.sessionExpiry ?? String(Math.floor(Date.now() / 1000) + Number(ACCOUNT_TTL_SEC)));
+      if (credit.sessionKey) {
+        try {
+          const prep = await relayer.send({
+            to: account,
+            label: `prepareSession ${account}`,
+            data: encodeFunctionData({ abi: lockedAccountAbi, functionName: "prepareSession", args: [credit.sessionKey, sessionExpiry] }),
+            gas: PREPARE_SESSION_GAS,
+          });
+          credit.hashes.push(prep);
+          rememberTx(credit, prep);
+        } catch (error) {
+          console.warn("[sponsor] prepareSession retry", error);
+        }
+      }
+      const assignData = encodeFunctionData({ abi: lockedFactoryAbi, functionName: "assign", args: [account, ...ownerArgs(identity), topUp] });
+      const previous = credit.hash ? BigInt(credit.sentTxs?.[credit.hash.toLowerCase()]?.gas ?? "0") : 0n;
+      const assignHash = await relayer.send({
+        to: config.factory,
+        label: `assign ${account}`,
+        data: assignData,
+        gas: await gasForAssign(assignData, previous > 0n ? previous : undefined),
+      });
+      credit.hashes.push((credit.hash = assignHash));
+      rememberTx(credit, assignHash);
+      credit.finality = "sent";
+      credit.sentAtBlock = (await headNumber()).toString();
+      credit.status = "done";
+      credit.error = reason;
+      markTiming(credit, "assignSent", { session: "retry", assignHash, reason });
+      save();
+      void ensureHandoverLanding(credit).then(() => {
+        if (credit.account) void maybeInstallSession(credit, credit.account);
+      });
+      return true;
+    } catch (error) {
+      credit.error = `${reason}: ${error instanceof Error ? error.message : String(error)}`;
+      save();
+      console.warn("[sponsor] resubmit assign", account, error);
+      return false;
+    }
+  }
+
+  async function assignReceiptOutOfGas(credit: CreditRecord, hash: Hex): Promise<boolean> {
+    const receipt = await pub.getTransactionReceipt({ hash }).catch(() => undefined);
+    const gasLimit = BigInt(credit.sentTxs?.[hash.toLowerCase()]?.gas ?? "0");
+    const gasUsed = receipt && "gasUsed" in receipt && receipt.gasUsed != null ? BigInt(receipt.gasUsed) : undefined;
+    if (isOutOfGasRevert({ gasUsed, gasLimit })) return true;
+    // Filecoin eth_getTransactionReceipt often omits the backtrace; an assign revert while the
+    // spare is still unassigned is retried with more gas instead of unwinding the buyer.
+    if (credit.account) {
+      const unassigned = await pub.readContract({ address: credit.account, abi: poolAccountAbi, functionName: "unassigned" }).catch(() => true);
+      if (unassigned) return true;
+    }
+    return false;
+  }
+
+  /** After a restart or OOG, retry factory.assign for pool credits that are bound but still unassigned. */
+  async function retryUnassignedHandovers(): Promise<{ retried: string[] }> {
+    const retried: string[] = [];
+    for (const [id, credit] of Object.entries(state.credits)) {
+      if (credit.status !== "done" || credit.path !== "pool" || !credit.account || credit.hash) continue;
+      if (credit.finality === "included" || credit.finality === "finalized") continue;
+      await queueCredit(id, credit.credential);
+      retried.push(id);
+    }
+    return { retried };
+  }
+
+    /** Apply one paid session, at most once. A ready spare is bound and the session granted immediately; prepareSession + factory.assign (owner + top-up) are sent in the background and retried. */
   function queueCredit(sessionId: string, credentialArg?: string): Promise<unknown> {
     creditQueue = creditQueue.then(async () => {
       const credit = state.credits[sessionId];
@@ -1092,11 +1187,12 @@ export function createSponsorCore(config: SponsorConfig, deps: SponsorDeps = {})
             markTiming(credit, "prepareSent", { session: sessionId, prepareHash: prep });
             save();
           }
+          const assignData = encodeFunctionData({ abi: lockedFactoryAbi, functionName: "assign", args: [pooled.account, ...ownerArgs(identity), topUp] });
           const assignHash = await relayer.send({
             to: config.factory,
             label: `assign ${pooled.account} (${sessionId})`,
-            data: encodeFunctionData({ abi: lockedFactoryAbi, functionName: "assign", args: [pooled.account, ...ownerArgs(identity), topUp] }),
-            gas: ASSIGN_GAS,
+            data: assignData,
+            gas: await gasForAssign(assignData),
           });
           credit.hashes.push((credit.hash = assignHash));
           rememberTx(credit, assignHash);
@@ -1912,6 +2008,12 @@ export function createSponsorCore(config: SponsorConfig, deps: SponsorDeps = {})
           continue;
         }
         if (found?.reverted) {
+          if (credit.path === "pool" && credit.account && await assignReceiptOutOfGas(credit, landedHash)) {
+            if (await resubmitPoolAssign(credit, "assign ran out of gas; retrying with more gas")) {
+              out.resubmitted.push(id);
+              continue;
+            }
+          }
           out.reverted.push(id);
           await recoverHandover(id, credit, "reverted", out);
           continue;
@@ -2424,6 +2526,7 @@ export function createSponsorCore(config: SponsorConfig, deps: SponsorDeps = {})
   async function cronTick() {
     expireCheckouts();
     const reconciled = await reconcileAssigning();
+    const assigns = await retryUnassignedHandovers();
     const finality = await checkHandoverFinality();
     const credits = await retryAwaiting();
     const grants = await retryPendingGrants();
@@ -2432,7 +2535,7 @@ export function createSponsorCore(config: SponsorConfig, deps: SponsorDeps = {})
     const alerts = await checkBalanceAlerts();
     void refillPool();
     const swept = await sweepDeferred();
-    return { reconciled, finality, credits, grants, trimmed, care, alerts, swept, pool: poolStatus().counts };
+    return { reconciled, finality, assigns, credits, grants, trimmed, care, alerts, swept, pool: poolStatus().counts };
   }
 
   /** Off-chain reserve + creation fees from delivered purchases: dollars owed back to the sponsor. */

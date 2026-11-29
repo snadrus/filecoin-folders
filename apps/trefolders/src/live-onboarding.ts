@@ -6,7 +6,6 @@ import { walletWithPublicReads } from "./split-transport.js";
 import { retryTransient, withTransientRetry } from "fil-folders";
 import { INTENTS, intentText, sessionIntent, watchWalletPrompts, withWalletIntent, labelMigration } from "./wallet-prompts.js";
 import { calibration, mainnet, type Chain } from "@filoz/synapse-core/chains";
-import { isLegacyRegistry } from "./onboarding-logic.js";
 import {
   AddPiecesPermission,
   CreateDataSetPermission,
@@ -109,6 +108,8 @@ import {
   sessionGateFromExpiries,
   sessionUsable,
   SESSION_PERMISSION_ERROR,
+  waitForSessionLogin,
+  isLegacyRegistry,
   walletStorageKey,
   type DatasetRecord,
   type SessionGate,
@@ -1411,6 +1412,13 @@ export function createLiveOnboarding(options: LiveOnboardingOptions = {}): Onboa
     const stored = loadSession(chainOf(choice).id, address);
     const pending = stored && sessionLanding.get(stored.sessionAddress.toLowerCase());
     if (pending) await Promise.race([pending, new Promise((resolve) => setTimeout(resolve, 150_000))]);
+    // Pool checkout has no sessionLanding promise: the sponsor parks the key and factory.assign
+    // installs it later. addPieces is verified on chain, so wait for the SKR login, then fail
+    // visibly instead of posting InvalidSignature in a tight loop.
+    if (!payer || !stored) return;
+    await waitForSessionLogin({
+      expiries: () => onchainExpiries(choice, stored.sessionAddress),
+    });
   }
 
   function gateWrites<T extends { put?: unknown }>(choice: ChainChoice, storage: T): T {

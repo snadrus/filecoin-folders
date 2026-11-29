@@ -7,6 +7,7 @@ import { volumeLabel, volumeStorageName } from "../src/session.js";
 import { OPS_KEY } from "../src/ops.js";
 import {
   SESSION_PERMISSION_ERROR,
+  SESSION_NOT_LANDED_ERROR,
   SESSION_RENEW_MARGIN_SEC,
   SESSION_WARN_SEC,
   SIGNATURES,
@@ -17,6 +18,7 @@ import {
   saveSession,
   sessionGateFromExpiries,
   sessionUsable,
+  waitForSessionLogin,
 } from "../src/onboarding-logic.js";
 
 afterEach(() => {
@@ -540,3 +542,36 @@ describe("default volume display name", () => {
   });
 });
 
+describe("waitForSessionLogin", () => {
+  it("returns once SKR expiries are live", async () => {
+    let reads = 0;
+    await waitForSessionLogin({
+      nowSec: () => 1_700_000_000n,
+      timeoutMs: 1_000,
+      intervalMs: 1,
+      sleep: async () => undefined,
+      expiries: async () => {
+        reads += 1;
+        return reads < 3 ? [0n] : [1_800_000_000n, 1_800_000_000n];
+      },
+    });
+    expect(reads).toBe(3);
+  });
+
+  it("throws a terminal error instead of looping when the session never lands", async () => {
+    let reads = 0;
+    await expect(
+      waitForSessionLogin({
+        nowSec: () => 1_700_000_000n,
+        timeoutMs: 5,
+        intervalMs: 1,
+        sleep: async () => undefined,
+        expiries: async () => {
+          reads += 1;
+          return [0n];
+        },
+      }),
+    ).rejects.toThrow(SESSION_NOT_LANDED_ERROR);
+    expect(reads).toBeGreaterThan(0);
+  });
+});

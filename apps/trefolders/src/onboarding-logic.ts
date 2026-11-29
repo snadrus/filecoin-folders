@@ -211,6 +211,36 @@ export function sessionUsable(session: StoredSession | null, nowSec: bigint): bo
   return expiry > nowSec + SESSION_SKEW_SEC;
 }
 
+/** Shown when a write waits for the sponsor's factory.assign / SKR login and it does not land in time. */
+export const SESSION_NOT_LANDED_ERROR =
+  "Session key is not yet registered on Filecoin (account handover is still confirming). Wait a moment and save again.";
+
+/**
+ * Wait until SessionKeyRegistry reports a live expiry for the stored key.
+ * Pool checkout grants the key off-chain immediately; addPieces is rejected with InvalidSignature
+ * until factory.assign installs it. A timed-out wait is terminal — do not loop addPieces.
+ */
+export async function waitForSessionLogin(input: {
+  expiries: () => Promise<readonly bigint[]>;
+  nowSec?: () => bigint;
+  sleep?: (ms: number) => Promise<void>;
+  timeoutMs?: number;
+  intervalMs?: number;
+}): Promise<void> {
+  const nowSec = input.nowSec ?? (() => BigInt(Math.floor(Date.now() / 1000)));
+  const sleep = input.sleep ?? ((ms: number) => new Promise<void>((resolve) => setTimeout(resolve, ms)));
+  const timeoutMs = input.timeoutMs ?? 180_000;
+  const intervalMs = input.intervalMs ?? 2_000;
+  const deadline = Date.now() + timeoutMs;
+  for (;;) {
+    const expiries = await input.expiries().catch(() => [0n] as const);
+    if (sessionGateFromExpiries(expiries, nowSec()) !== "expired") return;
+    const left = deadline - Date.now();
+    if (left <= 0) throw new Error(SESSION_NOT_LANDED_ERROR);
+    await sleep(Math.min(intervalMs, left));
+  }
+}
+
 export function loadLastDataset(chainId: number, root: string): string | null {
   return localStorage.getItem(datasetStorageKey(chainId, root));
 }

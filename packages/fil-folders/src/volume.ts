@@ -122,8 +122,15 @@ interface CommitHandle {
 }
 
 const sleep = (ms: number) => new Promise<void>((resolve) => setTimeout(resolve, ms));
-const message = (error: unknown) => (error instanceof Error ? error.message : String(error));
-const PERMANENT = /Deposit at least|insufficient|revert|not authori[sz]ed|approved writer|registry call failed|permission|refusing|NotFound|not found/i;
+const message = (error: unknown) => {
+  const parts: string[] = [];
+  for (let e: unknown = error, depth = 0; e && depth < 8; depth++) {
+    parts.push(e instanceof Error ? e.message : typeof e === "string" ? e : String(e));
+    e = typeof e === "object" && e && "cause" in e ? (e as { cause: unknown }).cause : undefined;
+  }
+  return parts.join("\n");
+};
+const PERMANENT = /Deposit at least|insufficient|revert|not authori[sz]ed|approved writer|registry call failed|permission|refusing|NotFound|not found|InvalidSignature|0x42d750dc|execution failed|add.?pieces failed|not yet registered on Filecoin/i;
 
 /**
  * Open a folder volume. The registry head at
