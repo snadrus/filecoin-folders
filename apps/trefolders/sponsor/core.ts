@@ -1383,6 +1383,8 @@ export function createSponsorCore(config: SponsorConfig, deps: SponsorDeps = {})
 
   /** Relay a signed Execute to a v1 or v2 factory account. Session-key calls that would move funds are refused. */
   const ADD_SESSION_KEY = toFunctionSelector("function addSessionKey(address,uint256)").toLowerCase();
+  /** gas×1.3 = 299M; a passkey-signed addSessionKey used 178M on Calibration. */
+  const ADD_SESSION_KEY_GAS = 230_000_000n;
   const SESSION_GRANT_MAX_TTL_SEC = 8 * 24 * 3600;
   const SESSION_GRANTS_MAX = 8;
   /** Background landing of an off-chain-granted session key, so a session-signed Execute can wait for it. */
@@ -1552,7 +1554,10 @@ export function createSponsorCore(config: SponsorConfig, deps: SponsorDeps = {})
     if (!asOwner && (await traceShowsBalanceChange(relayer.address, account, call))) {
       throw new HttpError(403, "execute would change a balance");
     }
-    const gas = await pub.estimateGas({ account: relayer.address, to: account, data: call, value: 0n } as never);
+    // An owner-signed addSessionKey (passkey P-256 check ~180M gas on FEVM) made eth_estimateGas run ~50s on Glif, which
+    // was most of the "72s / 500" sign-in. The simulation above already proved it succeeds: sign a fixed padded limit
+    // (2026-11-28 live: used 178M of a 290M limit).
+    const gas = grantFor ? ADD_SESSION_KEY_GAS : await pub.estimateGas({ account: relayer.address, to: account, data: call, value: 0n } as never);
     // H2: the relayer signs exactly this limit (estimate × 1.3), never a second, uncapped estimate.
     const gasLimit = (gas * 13n) / 10n;
     const fees = await pub.estimateFeesPerGas();

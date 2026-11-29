@@ -749,6 +749,7 @@ describe("sponsor server (fake chain)", () => {
       const key = privateKeyToAccount(generatePrivateKey());
       const expiry = now() + 3600;
       h.receiptsHidden.value = true; // the chain is slow: the call must not wait for it
+      (h.pub as { estimateGas: () => Promise<bigint> }).estimateGas = async () => { throw new Error("eth_estimateGas takes ~50s on Glif for a passkey addSessionKey: must not run"); };
       const started = Date.now();
       const res = await h.post("/execute", { account, target: account, value: "0", data: addKeyData(key.address, expiry), nonce: "1", deadline: String(now() + 600), signature: "0x1234" });
       expect(res.status).toBe(200);
