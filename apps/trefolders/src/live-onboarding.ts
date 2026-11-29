@@ -72,6 +72,7 @@ import { PASSKEY_UNLOCK_INTENT, lockPasskeyOwners, passkeyPrivateSigner } from "
 import { knownVisibility } from "./private/visibility.js";
 import { FILECOIN_DRIVE_SOURCE, isDriveSource, loadPieceDetails, setPieceDetailSource, type PieceDetail } from "./drive-pieces.js";
 import { REGISTRY_NOT_DEPLOYED, registryReady, readNetworkPreference } from "./network.js";
+import { addressAfterResolve, isUsableAccountAddress } from "./boot-owner.js";
 import { WALLETCONNECT_RDNS, connectWalletConnect, walletChoices, walletConnectConfig, type WalletConnectLike } from "./wallets.js";
 import { saveCheckpoint, type UploadCheckpoint } from "./copies.js";
 import type { ChainReporter, OnboardingIO } from "./onboarding-io.js";
@@ -512,19 +513,20 @@ export function createLiveOnboarding(options: LiveOnboardingOptions = {}): Onboa
     return custom({ request: (args: { method: string; params?: unknown }) => client.request(args as never) });
   }
 
-  async function listDatasets(choice: ChainChoice): Promise<DatasetRecord[]> {
+  async function listDatasets(choice: ChainChoice, account?: string): Promise<DatasetRecord[]> {
+    const address = getAddress(addressAfterResolve(account, payer, root) ?? owner());
     const { Synapse } = await import("@filoz/synapse-sdk");
     const synapse = Synapse.create({
-      account: owner(),
+      account: address,
       chain: chainOf(choice),
       // Reads go to public RPC, never through the wallet.
       transport: publicTransport(choice),
       source: "fifolders",
     });
-    const found = await retryTransient(() => synapse.storage.findDataSets({ address: owner() }));
+    const found = await retryTransient(() => synapse.storage.findDataSets({ address }));
     // Terminated (pdpEndEpoch set) data sets are on their way out: not offered any more.
     const remote = found.filter((dataset) => dataset.isLive !== false && !((dataset as { pdpEndEpoch?: bigint }).pdpEndEpoch ?? 0n)).map((dataset) => toDataset(choice, dataset));
-    const pending = loadPending(choice, owner());
+    const pending = loadPending(choice, address);
     const ids = new Set(remote.map((dataset) => dataset.id));
     return [...remote, ...pending.filter((dataset) => !ids.has(dataset.id))];
   }
@@ -565,7 +567,9 @@ export function createLiveOnboarding(options: LiveOnboardingOptions = {}): Onboa
   }
 
   async function detectDrives(choice: ChainChoice, volumeName: string, datasets: DatasetRecord[], owner?: Address): Promise<DatasetRecord[]> {
-    const address = owner ?? payer ?? requireRoot();
+    const found = addressAfterResolve(owner, payer, root);
+    if (!found) return datasets;
+    const address = getAddress(found);
     const chainId = chainOf(choice).id;
     const cached = datasets.map((dataset) => loadDriveMark(chainId, address, dataset.id, dataset.pieceCount));
     const missing = datasets.filter((dataset, index) => !cached[index] && /^\d+$/.test(dataset.id) && dataset.pieceCount !== "0");
@@ -713,8 +717,13 @@ export function createLiveOnboarding(options: LiveOnboardingOptions = {}): Onboa
       return true;
     },
     async snapshot(input) {
-      if (isSponsored() && !(await resolvePayer())) return sponsorPending(input.chain);
-      const address = owner();
+      const resolved = isSponsored() ? await resolvePayer() : null;
+      const found = addressAfterResolve(resolved, payer, root);
+      if (!found) {
+        if (isSponsored()) return sponsorPending(input.chain);
+        throw new Error("Connect a wallet first.");
+      }
+      const address = getAddress(found);
       const client = publicClient(input.chain);
       const chain = chainOf(input.chain);
       const [fil, usdfc, legacy, datasets] = await Promise.all([
@@ -726,7 +735,7 @@ export function createLiveOnboarding(options: LiveOnboardingOptions = {}): Onboa
           args: [address],
         }) as Promise<bigint>,
         legacyRegistry(input.chain, client),
-        listDatasets(input.chain).then((list) => detectDrives(input.chain, input.volumeName, list)),
+        listDatasets(input.chain, address).then((list) => detectDrives(input.chain, input.volumeName, list, address)),
       ]);
       const stored = loadSession(chain.id, address);
       const now = BigInt(Math.floor(Date.now() / 1000));
@@ -1211,7 +1220,8 @@ export function createLiveOnboarding(options: LiveOnboardingOptions = {}): Onboa
     async peek(input) {
       reportLoadStep("Finding your folders…");
       const owner = input.owner ?? payer ?? root ?? readStoredWallet()?.address;
-      if (!owner) return null;
+      // Passkey sign-in stores 0x000… here; findDataSets on that address can hang the load step.
+      if (!isUsableAccountAddress(owner)) return null;
       const address = getAddress(owner);
       const chain = chainOf(input.chain);
       const config = registryConfig(input.chain);

@@ -85,12 +85,17 @@ export async function runPrivateStory(io: StoryIO): Promise<void> {
   steps.privateCreate = { ok: true, adopted: Boolean(pickAdoptedPrivateDataset(listed)), datasetId: id, seconds: secCreate, metadataKeys: Object.keys(meta).sort(), read: meta.read };
   say(`private dataset #${id} ${pickAdoptedPrivateDataset(listed) ? "adopted" : "created"} in ${secCreate}s; keys ${Object.keys(meta).sort().join(",")}`);
 
-  // 2. Open it (selecting it opens the drive through the gate).
+  // 2. Open it. Reload in this same browser context so the virtual authenticator keeps PRF
+  // (a new process / addCredential does not). Real users also reload this way.
   await page.reload({ waitUntil: "networkidle" });
   await waitFor(page, 120_000, "signed in after reload", async () => {
     for (const t of ["passkey-continue", "passkey-existing"]) if (await visible(page, t)) await page.getByTestId(t).first().click().catch(() => undefined);
     return visible(page, "account");
   });
+  if (await visible(page, "retry-load")) {
+    say("load still pending after reload; clicking Retry");
+    await page.getByTestId("retry-load").first().click().catch(() => undefined);
+  }
   await openMenu(page);
   const item = page.getByTestId("dataset-item").filter({ hasText: `#${id}` });
   await item.waitFor({ timeout: 120_000 });
