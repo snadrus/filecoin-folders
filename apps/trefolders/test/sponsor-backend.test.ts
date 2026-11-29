@@ -2,7 +2,7 @@
 import { webcrypto } from "node:crypto";
 import type { AddressInfo } from "node:net";
 import { afterEach, describe, expect, it } from "vitest";
-import { bytesToHex, decodeFunctionData, getAddress, hashTypedData, keccak256, toHex, type Address, type Hex } from "viem";
+import { bytesToHex, decodeFunctionData, encodeFunctionData, getAddress, hashTypedData, keccak256, toHex, type Address, type Hex } from "viem";
 import { generatePrivateKey, privateKeyToAccount } from "viem/accounts";
 import { verifyAuth, requestDigest } from "../sponsor/auth.js";
 import { RateLimiter } from "../sponsor/ratelimit.js";
@@ -10,7 +10,7 @@ import { createSponsor, type SponsorConfig } from "../sponsor/server.js";
 import { type AlertThresholds } from "../sponsor/balance-alerts.js";
 import { DEFAULT_PRICING, creditFor, minChargeCents, poolTopUp, pricingFromEnv, stripeFeeModelCents, usdfcForCents } from "../sponsor/pricing.js";
 import { isPoolPlaceholderMetadata, parseDatasetRequestMetadata, poolPrivateMetadata } from "../sponsor/private-dataset.js";
-import { lockedFactoryAbi } from "../src/sponsored-abi.js";
+import { lockedAccountAbi, lockedFactoryAbi } from "../src/sponsored-abi.js";
 import { assertStripeMode, stripeSignatureHeader, verifyStripeSignature } from "../sponsor/stripe.js";
 import { derToRS, encodeContractAssertion } from "../src/passkey.js";
 import { passkeySponsorSigner, sessionSponsorSigner, sponsorRequestTyped, walletSponsorSigner } from "../src/sponsored.js";
@@ -182,6 +182,7 @@ describe("sponsor server (fake chain)", () => {
     const blockTxs: string[] = [];
     const receiptsHidden = { value: false };
     const factoryAccounts = new Set<string>();
+    const chainSessions = new Map<string, bigint>();
     const block = { number: 1000n, hash: (`0x${"ab".repeat(32)}`) as Hex };
     const holdInclusion = { value: false };
     const predicted = (args: readonly unknown[]) => getAddress(keccak256(toHex(JSON.stringify(args, (_, v) => (typeof v === "bigint" ? v.toString() : v)))).slice(0, 42));
@@ -194,7 +195,10 @@ describe("sponsor server (fake chain)", () => {
           const owner = String(args?.[1] ?? args?.[0] ?? "").toLowerCase();
           return payAccounts.get(owner) ?? [10n ** 18n, 0n, 0n, 0n];
         }
-        if (functionName === "sessionSigners") return 0n;
+        if (functionName === "sessionSigners") return chainSessions.get(`${String(address).toLowerCase()}:${String(args?.[0]).toLowerCase()}`) ?? 0n;
+        if (functionName === "passkeyX") return `0x${"00".repeat(31)}01` as Hex;
+        if (functionName === "nonce") return 0n;
+        if (functionName === "executeDigest") return keccak256(toHex(JSON.stringify(args, (_, v) => (typeof v === "bigint" ? v.toString() : v))));
         if (functionName === "isAllowed") return true;
         if (functionName === "balanceOf") return sponsorUsdfc.value;
         if (functionName === "FACTORY") return FACTORY;
@@ -312,7 +316,7 @@ describe("sponsor server (fake chain)", () => {
       const response = await fetch(`${base}${path}`);
       return { status: response.status, json: (await response.json()) as Record<string, unknown> };
     };
-    return { pub, sponsor, sends, post, get, as, pay, opened, openedMetadata, factoryAccounts, sponsorUsdfc, sponsorFil, payAccounts, terminated, clock, onChainUnassigned, droppedReceipts, revertedReceipts, receiptsHidden, blockTxs, block, holdInclusion, relayer, emails };
+    return { chainSessions, pub, sponsor, sends, post, get, as, pay, opened, openedMetadata, factoryAccounts, sponsorUsdfc, sponsorFil, payAccounts, terminated, clock, onChainUnassigned, droppedReceipts, revertedReceipts, receiptsHidden, blockTxs, block, holdInclusion, relayer, emails };
   }
 
   const newUser = () => {
@@ -718,6 +722,109 @@ describe("sponsor server (fake chain)", () => {
     expect((await post("/execute", exec(account))).status).toBe(200);
     expect((await post("/execute", exec(account))).status).toBe(200);
     expect((await post("/execute", exec(account))).status).toBe(429);
+  });
+
+
+  describe("GEL-11: session key grants (R-SESSION-01)", () => {
+    const sessionExec = async (account: Address, signer: ReturnType<typeof privateKeyToAccount>, nonce = 1) => {
+      const target = getAddress("0x00000000000000000000000000000000000000ee");
+      const args = [target, 0n, "0x12345678", BigInt(nonce), BigInt(now() + 600)] as const;
+      const digest = keccak256(toHex(JSON.stringify(args, (_, v) => (typeof v === "bigint" ? v.toString() : v))));
+      const signature = await signer.sign({ hash: digest });
+      return { account, target, value: "0", data: "0x12345678", nonce: String(nonce), deadline: String(args[4]), signature };
+    };
+    const addKeyData = (key: Address, expiry: number) => encodeFunctionData({ abi: lockedAccountAbi, functionName: "addSessionKey", args: [key, BigInt(expiry)] });
+    async function paidAccount(h: Awaited<ReturnType<typeof start>>) {
+      await h.sponsor.refillPool();
+      const user = newUser();
+      const checkout = await h.as(user.signed)("checkout", checkoutBody(10));
+      await h.pay(String(checkout.json.id), user.id, 1000);
+      await h.sponsor.settled();
+      return { user, account: h.sponsor.state.credits[String(checkout.json.id)]!.account! };
+    }
+
+    it("passkey-signed addSessionKey returns the hash at once, grants the key off-chain and lands it in the background", async () => {
+      const h = await start({ pool: 1 });
+      const { user, account } = await paidAccount(h);
+      const key = privateKeyToAccount(generatePrivateKey());
+      const expiry = now() + 3600;
+      h.receiptsHidden.value = true; // the chain is slow: the call must not wait for it
+      const started = Date.now();
+      const res = await h.post("/execute", { account, target: account, value: "0", data: addKeyData(key.address, expiry), nonce: "1", deadline: String(now() + 600), signature: "0x1234" });
+      expect(res.status).toBe(200);
+      expect(Date.now() - started).toBeLessThan(2_000);
+      expect(res.json.hash).toMatch(/^0x[0-9a-f]{64}$/);
+      expect(h.sponsor.state.users[user.id]!.grantedSessions![key.address.toLowerCase()]).toMatchObject({ status: "pending", expiry: String(expiry), hash: res.json.hash, account });
+    });
+
+    it("an off-chain granted key is refused session /execute until it lands (429 session_registering), then relays", async () => {
+      const h = await start({ pool: 1 });
+      const { user, account } = await paidAccount(h);
+      const key = privateKeyToAccount(generatePrivateKey());
+      const grants = (h.sponsor.state.users[user.id]!.grantedSessions = {});
+      (grants as Record<string, unknown>)[key.address.toLowerCase()] = { expiry: String(now() + 3600), at: h.clock.value, status: "pending", account };
+      const blocked = await h.post("/execute", await sessionExec(account, key));
+      expect(blocked.status).toBe(429);
+      expect(blocked.json).toMatchObject({ code: "session_registering" });
+      h.clock.value += 61_000;
+      h.chainSessions.set(`${account.toLowerCase()}:${key.address.toLowerCase()}`, BigInt(now() + 3600));
+      const second = await h.post("/execute", await sessionExec(account, key, 2));
+      expect(second).toMatchObject({ status: 200 });
+    });
+
+    it("the grant never lets a session key (or a stranger) add keys, and caps the horizon", async () => {
+      const h = await start({ pool: 1 });
+      const { user, account } = await paidAccount(h);
+      const key = privateKeyToAccount(generatePrivateKey());
+      const far = now() + 365 * 24 * 3600;
+      // Session-signed addSessionKey: relayed like any session call but never an owner grant.
+      const session = privateKeyToAccount(generatePrivateKey());
+      const req = { ...(await sessionExec(account, session)), data: addKeyData(key.address, far) };
+      await h.post("/execute", req);
+      expect(h.sponsor.state.users[user.id]!.grantedSessions?.[key.address.toLowerCase()]).toBeUndefined();
+      // Owner-signed but beyond the 8-day horizon: relayed, not granted off-chain.
+      h.clock.value += 61_000;
+      const res = await h.post("/execute", { account, target: account, value: "0", data: addKeyData(key.address, far), nonce: "1", deadline: String(now() + 600), signature: "0x1234" });
+      expect(res.status).toBe(200);
+      expect(h.sponsor.state.users[user.id]!.grantedSessions?.[key.address.toLowerCase()]).toBeUndefined();
+    });
+
+    it("retries the sponsor wallet's own nonce collisions instead of answering 500", async () => {
+      const h = await start({ pool: 1 });
+      const { account } = await paidAccount(h);
+      const send = h.relayer.send.bind(h.relayer);
+      let failures = 2;
+      h.relayer.send = (async (call: never) => {
+        if ((call as { label: string }).label.startsWith("execute") && failures-- > 0) throw new Error("nonce too low: next nonce 7, tx nonce 6");
+        return send(call);
+      }) as never;
+      const res = await h.post("/execute", { account, target: getAddress("0x00000000000000000000000000000000000000ee"), value: "0", data: "0x12345678", nonce: "1", deadline: String(now() + 600), signature: "0x1234" });
+      expect(res.status).toBe(200);
+      expect(failures).toBe(-1);
+    });
+
+    it("cron: a pending grant that landed is marked landed; a dropped one is rebroadcast; a dead one is removed", async () => {
+      const h = await start({ pool: 1 });
+      const { user, account } = await paidAccount(h);
+      const landedKey = privateKeyToAccount(generatePrivateKey()).address;
+      const droppedKey = privateKeyToAccount(generatePrivateKey()).address;
+      const deadKey = privateKeyToAccount(generatePrivateKey()).address;
+      const exp = String(now() + 3600);
+      const call = "0xdeadbeef" as Hex;
+      h.sponsor.state.users[user.id]!.grantedSessions = {
+        [landedKey.toLowerCase()]: { expiry: exp, at: h.clock.value, status: "pending", account, call, nonce: "0", deadline: String(now() + 600) },
+        [droppedKey.toLowerCase()]: { expiry: exp, at: h.clock.value - 120_000, status: "pending", account, call, nonce: "0", deadline: String(now() + 600) },
+        [deadKey.toLowerCase()]: { expiry: exp, at: h.clock.value - 120_000, status: "pending", account, call, nonce: "0", deadline: String(now() - 5) },
+      };
+      h.chainSessions.set(`${account.toLowerCase()}:${landedKey.toLowerCase()}`, BigInt(exp));
+      const before = h.sends.length;
+      await h.sponsor.cronTick();
+      const grants = h.sponsor.state.users[user.id]!.grantedSessions!;
+      expect(grants[landedKey.toLowerCase()]!.status).toBe("landed");
+      expect(grants[droppedKey.toLowerCase()]!.status).toBe("pending");
+      expect(grants[deadKey.toLowerCase()]).toBeUndefined();
+      expect(h.sends.slice(before).filter((send) => send.label.startsWith("session grant resend") && send.data === call)).toHaveLength(1);
+    });
   });
 
   it("refuses SessionKeyRegistry targets and blocks accounts after repeated mined reverts", async () => {
