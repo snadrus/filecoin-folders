@@ -1,5 +1,6 @@
 // Live private-folder story for a sponsored (passkey) account: create, upload, share, guest opens, delete, terminate.
-import type { Browser, BrowserContext, Page } from "@playwright/test";
+import type { Browser, Page } from "@playwright/test";
+import { assertCalibrationShareUrl, newLiveContext } from "./live-browser.js";
 import { confirmedDatasetIdsFromStorage } from "../../src/copies.js";
 
 const RPC = "https://api.calibration.node.glif.io/rpc/v1";
@@ -143,12 +144,15 @@ export async function runPrivateStory(io: StoryIO): Promise<void> {
   const link = page.getByTestId("share-link");
   await link.waitFor({ timeout: 180_000 });
   const href = (await link.getAttribute("href"))!;
+  const shareUrl = assertCalibrationShareUrl(href, io.site);
   await snap(page, "private-share");
   await page.keyboard.press("Escape").catch(() => undefined);
   await page.locator("[data-action=close-details], [aria-label=Close]").first().click({ timeout: 3_000 }).catch(() => undefined);
-  const guest: BrowserContext = await io.browser.newContext();
+  // Same #114 network settings as the main context — a bare newContext()
+  // inherits host-resolver-rules but not the egress proxy (r5s guest share).
+  const guest = await newLiveContext(io.browser);
   const g = await guest.newPage();
-  await g.goto(href);
+  await g.goto(shareUrl.href);
   await g.getByTestId("share-preview").filter({ hasText: body }).waitFor({ timeout: 180_000 });
   await snap(g, "private-guest");
   const hash = new URLSearchParams(new URL(href).hash.slice(1));
@@ -232,7 +236,7 @@ export async function runPrivateStory(io: StoryIO): Promise<void> {
 
 /** Same passkey on an authenticator without PRF: create falls back to a public dataset with a notice, no hard fail. */
 export async function runNoPrfRefusal(io: StoryIO): Promise<void> {
-  const ctx = await io.browser.newContext({ viewport: { width: 1280, height: 900 } });
+  const ctx = await newLiveContext(io.browser);
   const p = await ctx.newPage();
   const cdp = await ctx.newCDPSession(p);
   await cdp.send("WebAuthn.enable");

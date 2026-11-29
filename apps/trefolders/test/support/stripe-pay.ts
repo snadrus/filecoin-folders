@@ -1,10 +1,11 @@
 // Pay a Stripe Checkout page in test mode with the 4242 test card (headless Chromium). Test mode only.
-import { chromium } from "@playwright/test";
+import { launchLiveBrowser, newLiveContext } from "./live-browser.js";
 
 export async function payTestCheckout(url: string, opts: { email?: string; screenshot?: string } = {}): Promise<void> {
   if (!/^https:\/\/checkout\.stripe\.com\/.*cs_test_/.test(url)) throw new Error(`not a test-mode Stripe Checkout URL: ${url}`);
-  const browser = await chromium.launch();
-  const page = await browser.newPage();
+  const browser = await launchLiveBrowser();
+  const ctx = await newLiveContext(browser);
+  const page = await ctx.newPage();
   try {
     await page.goto(url, { waitUntil: "domcontentloaded" });
     await payOnPage(page, opts);
