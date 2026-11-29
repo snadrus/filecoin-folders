@@ -31,6 +31,8 @@ describe.skipIf(!run)("private dataset (devnet)", () => {
   let v: DevnetVolume;
   let parts: Awaited<ReturnType<typeof privateVolumeParts>>;
   let credential: Awaited<ReturnType<typeof privateCredential>>;
+  /** Every piece put at the provider layer (below the envelope), with the metadata it was added with. */
+  const providerPuts: { metadata?: Record<string, string> }[] = [];
   const secret = `private note ${new Date().toISOString()} ${randomBytes(8).toString("hex")}`;
   const owner = privateKeyToAccount(ownerKeyFromPrf(new Uint8Array(randomBytes(32))));
 
@@ -44,7 +46,8 @@ describe.skipIf(!run)("private dataset (devnet)", () => {
     v = await openDevnetVolume(sp, user, dataSetId, {
       name: privateVolumeName("My Drive"),
       wrapStorage: async (inner) => {
-        parts = await privateVolumeParts({ inner, providers: dn.providers.map((p) => p.serviceURL), credential, volumeName: "My Drive" });
+        const recording = { ...inner, put: async (data: Parameters<typeof inner.put>[0], o?: Parameters<typeof inner.put>[1]) => { providerPuts.push({ metadata: o?.metadata }); return inner.put(data, o); } };
+        parts = await privateVolumeParts({ inner: recording, providers: dn.providers.map((p) => p.serviceURL), credential, volumeName: "My Drive" });
         return parts.storage;
       },
       encryption: undefined,
@@ -94,5 +97,29 @@ describe.skipIf(!run)("private dataset (devnet)", () => {
     const fresh = await openDevnetVolume(sp, user, dataSetId, { name: privateVolumeName("My Drive"), wrapStorage: () => parts.storage, encryption: parts.encryption });
     expect(read(await fresh.volume.get("/Notes/renamed.txt"))).toBe(secret);
     expect(read(await fresh.volume.get("/Notes/Plan.trepen"))).toContain("private pen");
+  });
+
+  it("R-PERF-08 R-PERF-01: a batched private save is ONE envelope piece (folder JSON inside it) carrying the real key metadata, never the placeholder", async () => {
+    const dn = loadDevnet();
+    const pv = await openDevnetVolume(sp, user, dataSetId, { name: privateVolumeName("My Drive"), wrapStorage: () => parts.storage, encryption: parts.encryption });
+    const marker = `batch-marker-${randomBytes(6).toString("hex")}`;
+    const before = providerPuts.length;
+    await Promise.all([pv.volume.put(`/${marker}.txt`, text(`${marker} body`)), pv.volume.mkdir(`/${marker}-dir`), pv.volume.mv("/Notes/Plan.trepen", `/${marker}-plan.trepen`)]);
+    const added = providerPuts.slice(before);
+    expect(added).toHaveLength(1);
+    const meta = added[0]!.metadata!;
+    expect(meta.label).toBe("encrypted.fee");
+    expect(meta["foc/gkid"]).toBe(credential.ref.groupKeyId);
+    for (const value of [meta["foc/gkid"], meta["foc/kc"]]) expect(String(value)).not.toContain("706f6f6c2d706c616365686f6c646572");
+    // The piece the registry head points at is that one piece: names and content are not readable in it.
+    const head = (await pv.volume.history()).at(-1)!.pieceCid;
+    const raw = await fetch(`${pv.providers[0]!.replace(/\/+$/, "")}/piece/${head}`).catch(() => undefined);
+    if (raw?.ok) {
+      const bytes = Buffer.from(await raw.arrayBuffer());
+      expect(bytes.includes(Buffer.from(marker))).toBe(false);
+    }
+    const fresh = await openDevnetVolume(sp, user, dataSetId, { name: privateVolumeName("My Drive"), wrapStorage: () => parts.storage, encryption: parts.encryption });
+    expect((await fresh.volume.ls("/")).map((e) => e.name)).toEqual(expect.arrayContaining([`${marker}.txt`, `${marker}-dir`, `${marker}-plan.trepen`]));
+    void dn;
   });
 });

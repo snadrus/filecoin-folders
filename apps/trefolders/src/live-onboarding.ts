@@ -1,3 +1,4 @@
+import { attachSaveBehaviour } from "./save-ui.js";
 import { ipfsSha256, withPieceFallback } from "./piece-fallback.js";
 import { createWithAdoption } from "./create-recovery.js";
 import { reportLoadStep } from "./load-steps.js";
@@ -1079,6 +1080,7 @@ export function createLiveOnboarding(options: LiveOnboardingOptions = {}): Onboa
             : undefined,
         });
         installPieceDetails(input.chain, opened.datasetId, opened.synapse);
+        attachSaveBehaviour(opened.volume);
         return {
           volume: opened.volume,
           owner: address,
@@ -1403,9 +1405,10 @@ export function createLiveOnboarding(options: LiveOnboardingOptions = {}): Onboa
   function gateWrites<T extends { put?: unknown }>(choice: ChainChoice, storage: T): T {
     const put = (storage as { put?: (...args: unknown[]) => Promise<unknown> }).put;
     if (typeof put !== "function") return storage;
-    (storage as { put: (...args: unknown[]) => Promise<unknown> }).put = async (...args: unknown[]) => {
-      await sessionLanded(choice, owner());
-      return put.apply(storage, args);
+    // The bytes go to the provider at once; only the add-pieces request (verified on chain) waits for the key.
+    (storage as { put: (...args: unknown[]) => Promise<unknown> }).put = async (data: unknown, opts?: unknown) => {
+      const beforeAdd = () => sessionLanded(choice, owner());
+      return put.call(storage, data, { ...((opts as object | undefined) ?? {}), beforeAdd });
     };
     return storage;
   }

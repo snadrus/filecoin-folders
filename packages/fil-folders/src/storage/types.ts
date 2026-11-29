@@ -6,6 +6,11 @@ export interface PutPieceOptions {
    * on-chain confirmation. The result then carries `confirmed`, which settles when the chain confirms (or rejects).
    */
   early?: boolean;
+  /**
+   * Runs after the provider has the bytes and before the add-pieces transaction is requested. The upload to the
+   * provider proceeds in parallel with whatever this waits for (e.g. a fresh session key landing on chain).
+   */
+  beforeAdd?: () => Promise<void>;
 }
 
 export interface PutResult {

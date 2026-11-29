@@ -166,8 +166,12 @@ export function createSynapseStorage(synapse: SynapseLike, options: SynapseStora
         : legacyOptions || pieceMetadata
           ? { ...(legacyOptions ?? {}), ...(pieceMetadata ? { pieceMetadata } : {}) }
           : undefined;
+      // Gate only the add-pieces step: the bytes go to the provider while `beforeAdd` waits. Falls back to waiting up front.
+      const gate = patchCommit(contexts, putOptions?.beforeAdd);
       try {
+        if (gate.upfront) await gate.upfront();
         const uploading = synapse.storage.upload(contexts.length ? bytes : data, uploadOptions) as Promise<UploadReturn>;
+        uploading.then(gate.unpatch, gate.unpatch);
         if (resolveEarly && contexts.length) {
           const first = await Promise.race([uploading.then((result) => ({ result })), earlyResult.then((done) => ({ done }))]);
           if ("done" in first) {
@@ -194,6 +198,7 @@ export function createSynapseStorage(synapse: SynapseLike, options: SynapseStora
         options.onReplication?.(cloneNotice(notice));
         return { pieceCid, size };
       } catch (error) {
+        gate.unpatch();
         notice.phase = notice.providers.some((provider) => provider.confirmed || provider.transactionHash) ? "pending" : "failed";
         notice.error = error instanceof Error ? error.message : "Upload failed";
         options.onReplication?.(cloneNotice(notice));
@@ -293,6 +298,32 @@ function distinct(contexts: ContextLike[]): ContextLike[] {
     out.push(ctx);
   }
   return out;
+}
+
+/** Hold each context's `commit` (the add-pieces request) until `beforeAdd` resolves; the byte upload is not delayed. */
+function patchCommit(contexts: ContextLike[], beforeAdd?: () => Promise<void>): { unpatch: () => void; upfront?: () => Promise<void> } {
+  if (!beforeAdd) return { unpatch: () => undefined };
+  const targets = contexts as unknown as { commit?: (...args: unknown[]) => Promise<unknown> }[];
+  if (!targets.length || targets.some((ctx) => typeof ctx.commit !== "function")) return { unpatch: () => undefined, upfront: beforeAdd };
+  const gate = beforeAdd();
+  gate.catch(() => undefined);
+  const originals = targets.map((ctx) => ctx.commit!);
+  targets.forEach((ctx, i) => {
+    ctx.commit = async function (this: unknown, ...args: unknown[]) {
+      await gate;
+      return originals[i]!.apply(ctx, args);
+    };
+  });
+  let done = false;
+  return {
+    unpatch: () => {
+      if (done) return;
+      done = true;
+      targets.forEach((ctx, i) => {
+        ctx.commit = originals[i];
+      });
+    },
+  };
 }
 
 function noticeFromContexts(contexts: ContextLike[], expected: number): ReplicationNotice {

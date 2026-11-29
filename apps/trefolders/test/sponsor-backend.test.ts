@@ -10,6 +10,7 @@ import { createSponsor, type SponsorConfig } from "../sponsor/server.js";
 import { type AlertThresholds } from "../sponsor/balance-alerts.js";
 import { DEFAULT_PRICING, creditFor, minChargeCents, poolTopUp, pricingFromEnv, stripeFeeModelCents, usdfcForCents } from "../sponsor/pricing.js";
 import { isPoolPlaceholderMetadata, parseDatasetRequestMetadata, poolPrivateMetadata } from "../sponsor/private-dataset.js";
+import { folderRegistryV2Abi } from "fil-folders";
 import { lockedAccountAbi, lockedFactoryAbi } from "../src/sponsored-abi.js";
 import { assertStripeMode, stripeSignatureHeader, verifyStripeSignature } from "../sponsor/stripe.js";
 import { derToRS, encodeContractAssertion } from "../src/passkey.js";
@@ -773,6 +774,26 @@ describe("sponsor server (fake chain)", () => {
       expect(second).toMatchObject({ status: 200 });
     });
 
+    it("R-PERF-05: a session-signed registry commit is sized without eth_estimateGas and answers at broadcast", async () => {
+      const h = await start({ pool: 1 });
+      const { account } = await paidAccount(h);
+      const key = privateKeyToAccount(generatePrivateKey());
+      let estimates = 0;
+      const estimate = h.pub.estimateGas.bind(h.pub);
+      h.pub.estimateGas = async (...args: never[]) => ((estimates += 1), estimate(...args));
+      const commit = encodeFunctionData({ abi: folderRegistryV2Abi, functionName: "commit", args: [`0x${"11".repeat(32)}`, `0x${"22".repeat(32)}`, `0x${"33".repeat(34)}`, 0n] as never });
+      const target = getAddress("0x00000000000000000000000000000000000000ee");
+      const args = [target, 0n, commit, 1n, BigInt(now() + 600)] as const;
+      const digest = keccak256(toHex(JSON.stringify(args, (_, v) => (typeof v === "bigint" ? v.toString() : v))));
+      const signature = await key.sign({ hash: digest });
+      const before = h.sends.length;
+      const res = await h.post("/execute", { account, target, value: "0", data: commit, nonce: "1", deadline: String(args[4]), signature });
+      expect(res.status).toBe(200);
+      expect(res.json).toMatchObject({ status: "sent", txHash: res.json.hash });
+      expect(estimates).toBe(0);
+      expect(h.sends.slice(before).some((send) => (send as { gas?: bigint }).gas === 78_000_000n)).toBe(true);
+    });
+
     it("the grant never lets a session key (or a stranger) add keys, and caps the horizon", async () => {
       const h = await start({ pool: 1 });
       const { user, account } = await paidAccount(h);
@@ -850,9 +871,14 @@ describe("sponsor server (fake chain)", () => {
     const statuses: number[] = [];
     for (let i = 0; i < 4; i += 1) {
       clock.value += 61_000; // past the per-minute limiter
-      statuses.push((await post("/execute", body(target, i))).status);
+      const res = await post("/execute", body(target, i));
+      statuses.push(res.status);
+      // A2026-11-28: /execute answers at broadcast; a mined revert is accounted in the background (the client sees the
+      // reverted receipt and the save retry / rollback takes over).
+      if (res.status === 200) expect(res.json).toMatchObject({ status: "sent", txHash: res.json.hash });
+      await sponsor.settled();
     }
-    expect(statuses).toEqual([422, 422, 422, 429]);
+    expect(statuses).toEqual([200, 200, 200, 429]);
     const row = sponsor.state.gas!.budget.accounts[account.toLowerCase()] as { life?: string };
     expect(BigInt(row.life ?? "0")).toBeGreaterThan(0n);
   });

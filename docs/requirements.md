@@ -119,6 +119,19 @@ against FOC devnet; `unit:`/`e2e:`/`forge:` = existing suites (`apps/trefolders/
 | R-UX-10 | The drive opens right after Stripe confirms; chain steps (assign, session key, finality) show as background progress, not a blocking wait. | A 2026-11-28; af8b9f7 | devnet:20-sponsor (sponsor: /credits done + dataSetId instantly, sessionSigners may still be 0, finality in background); unit:sponsor-backend; UI: NONE |
 | R-SESSION-01 | A session key stays in the browser across reloads (no chain wait). A fresh browser/device signs in with its passkey: the sponsor accepts the new session key off-chain at once and registers it on chain in the background (server-retried, background progress). POST /execute never answers 500 for the relay's own nonce collisions or after broadcast; session-signed calls wait for the grant to land. Scope unchanged: dataset/piece work only, no USDFC movement. | A 2026-11-28 (t125u) | devnet:20-sponsor; unit:sponsor-backend; UI: NONE |
 
+## Performance (saves)
+
+| ID | Requirement | Source | Coverage |
+|---|---|---|---|
+| R-PERF-01 | A save is one chain round: the file piece(s) and the new folder JSON (manifest) go up together as ONE piece with ONE addPieces transaction; several edits issued together (uploads, rename, move) coalesce into one piece and one commit, per open dataset. | A 2026-11-28 | unit:fil-folders save-batch; devnet:50-perf |
+| R-PERF-02 | A failed upload, addPieces or commit retries automatically with backoff; saves not confirmed at reload are kept (IndexedDB) and resume. Only after retries are exhausted does the save fail / roll back, visibly. | A 2026-11-28 (t130u) | unit:fil-folders save-batch; UI: NONE |
+| R-PERF-03 | Concurrent folder-JSON changes (several uploads, rename+move, two tabs/devices) merge into one manifest: ops apply onto the latest manifest, 3-way merge against the base, deterministic rule (delete beside edit keeps the edit; two edits of a file keep the later; same-name adds keep both, the later renamed `name (conflict xxxxxx)`). | A 2026-11-28 (t130u) | unit:fil-folders conflict + save-batch; unit:trefolders conflict, drive-app |
+| R-PERF-04 | A save shows as done once the piece is parked at the provider and the commit is broadcast; chain confirmation is background progress; a chain failure retries, then rolls back visibly (toast, tree refresh, ops log). | A 2026-11-28 | unit:fil-folders save-batch; UI: NONE |
+| R-PERF-05 | No eth_estimateGas in the save path: the sponsor sizes registry commits with a fixed/derived gas limit and POST /execute answers at broadcast with {hash, txHash, status:'sent'}; receipt accounting runs in the background (a mined revert is seen by the client's receipt and handled by retry/rollback). | A 2026-11-28 (t131u) | unit:sponsor-backend; devnet:50-perf |
+| R-PERF-06 | A save confirms within about one epoch after the upload (devnet measurement reported; Calibration epoch is ~30 s). | A 2026-11-28 (t131u) | devnet:50-perf |
+| R-PERF-07 | The upload to the provider proceeds in parallel with a fresh session key landing on chain; only the addPieces request waits for the key. | A 2026-11-28 | unit:fil-folders save-batch; UI: NONE |
+| R-PERF-08 | Under the batched path: a pool-placeholder private folder's first save writes the real gkid/kc into the combined piece's metadata (never the placeholder); every private piece including the folder JSON is inside the encryption envelope. | A 2026-11-28; #105 | devnet:40-private |
+
 ## Collaborative editing (Collab-Edit owns code)
 
 | ID | Requirement | Source | Coverage |

@@ -1,3 +1,4 @@
+import { SAVE_ROLLED_BACK_EVENT } from "./save-ui.js";
 import { withTransientRetry } from "fil-folders";
 import { friendlyError } from "./friendly-error.js";
 import { onLoadStep } from "./load-steps.js";
@@ -289,6 +290,13 @@ export class DriveApp {
   #loadSlowShown = false;
 
   constructor(options: DriveAppOptions) {
+    if (typeof window !== "undefined") {
+      window.addEventListener(SAVE_ROLLED_BACK_EVENT, (event) => {
+        const error = (event as CustomEvent<{ error?: string }>).detail?.error ?? "the chain write failed";
+        this.toast(`A save could not be completed and was rolled back (${error}). Your last change is not saved — try again.`);
+        void this.refresh();
+      });
+    }
     onLoadStep((text) => {
       this.loadStep = text;
       if (this.isLoading()) this.render();

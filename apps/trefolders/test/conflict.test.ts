@@ -60,11 +60,41 @@ describe("registry conflicts", () => {
       committed: (query) => raw.committed(query),
     };
     const other = await openVolume({ storage, registry: raw, owner, name: "Vol" });
-    const volume = await openVolume({ storage, registry, owner, name: "Vol" });
+    const volume = await openVolume({ storage, registry, owner, name: "Vol", onConflict: "throw" });
     interleave = async () => {
       await other.put("/same.txt", new TextEncoder().encode("theirs"));
     };
     await expect(volume.put("/same.txt", new TextEncoder().encode("ours"))).rejects.toThrow(/same\.txt/);
     expect(conflicts).toBeGreaterThan(0);
+  });
+
+  it("A 2026-11-28: by default a same-name race keeps both files instead of failing the save", async () => {
+    const storage = new MemoryStorage();
+    const raw = new MemoryRegistry(owner);
+    let interleave: (() => Promise<void>) | null = null;
+    const registry: Registry = {
+      head: (o, ns, key) => raw.head(o, ns, key),
+      commit: async (input) => {
+        if (interleave) {
+          const run = interleave;
+          interleave = null;
+          await run();
+        }
+        return raw.commit(input);
+      },
+      setWriter: (ns, writer, allowed) => raw.setWriter(ns, writer, allowed),
+      isWriter: (o, ns, writer) => raw.isWriter(o, ns, writer),
+      committed: (query) => raw.committed(query),
+    };
+    const other = await openVolume({ storage, registry: raw, owner, name: "Vol" });
+    const volume = await openVolume({ storage, registry, owner, name: "Vol" });
+    interleave = async () => {
+      await other.put("/same.txt", new TextEncoder().encode("theirs"));
+    };
+    await volume.put("/same.txt", new TextEncoder().encode("ours"));
+    const names = (await volume.ls("/")).map((e) => e.name);
+    expect(names).toHaveLength(2);
+    expect(names).toContain("same.txt");
+    expect(names.some((n) => n.startsWith("same (conflict"))).toBe(true);
   });
 });

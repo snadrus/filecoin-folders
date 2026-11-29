@@ -84,7 +84,7 @@ export async function openDevnetVolume(
   sp: Sponsor,
   user: Onboarded,
   dataSetId: string,
-  opts: { name?: string; encryption?: OpenVolumeOptions["encryption"]; wrapStorage?: (s: Storage, synapse: Synapse) => Promise<Storage> | Storage; trace?: Trace } = {},
+  opts: { name?: string; encryption?: OpenVolumeOptions["encryption"]; wrapStorage?: (s: Storage, synapse: Synapse) => Promise<Storage> | Storage; trace?: Trace; volumeOptions?: Partial<OpenVolumeOptions> } = {},
 ): Promise<DevnetVolume> {
   const dn = loadDevnet();
   const st = readState();
@@ -104,16 +104,16 @@ export async function openDevnetVolume(
   });
   if (trace) {
     const inner = storage;
-    storage = { ...inner, put: async (data, o) => { trace.mark(`storage.put start (${(data as Uint8Array).byteLength ?? "stream"} B)`); const r = await inner.put(data, o); trace.mark(`storage.put done ${r.pieceCid.slice(0, 14)}`); return r; } };
+    storage = { ...inner, put: async (data, o) => { trace.mark(`storage.put start (${(data as Uint8Array).byteLength ?? "stream"} B)`); const r = await inner.put(data, o); trace.mark(`storage.put done ${r.pieceCid.slice(0, 14)}`); (r as { confirmed?: Promise<void> }).confirmed?.then(() => trace.mark("addPieces confirmed on chain"), () => trace.mark("addPieces confirmation FAILED")); return r; } };
   }
   storage = withRetrievalRetry(storage, dn.providers.map((p) => p.serviceURL));
   if (opts.wrapStorage) storage = await opts.wrapStorage(storage, synapse);
   let registry = createViemRegistry({ address: st.registry, publicClient: dn.pub as never, walletClient: relayedWallet(sp, user, trace) as never, fromBlock: 0n, signer: "auto", abiVersion: 2, maxBlockRange: 5_000n, scanCache: null });
   if (trace) {
     const inner = registry;
-    registry = Object.assign(Object.create(inner), { commit: async (input: Parameters<typeof inner.commit>[0]) => { trace.mark("registry.commit start"); const r = await inner.commit(input); trace.mark("registry.commit done (receipt)"); return r; } }) as typeof inner;
+    registry = Object.assign(Object.create(inner), { commit: async (input: Parameters<typeof inner.commit>[0]) => { trace.mark("registry.commit start"); const r = await inner.commit({ ...input, onSubmitted: (h) => { trace.mark("registry.commit broadcast"); input.onSubmitted?.(h); } }); trace.mark("registry.commit done (receipt)"); return r; } }) as typeof inner;
   }
-  const volume = await openVolume({ storage, registry, owner: user.account, name: opts.name ?? "My Drive", ...(opts.encryption ? { encryption: opts.encryption } : {}) });
+  const volume = await openVolume({ storage, registry, owner: user.account, name: opts.name ?? "My Drive", ...(opts.volumeOptions ?? {}), ...(opts.encryption ? { encryption: opts.encryption } : {}) });
   return { synapse, storage, volume, providers: dn.providers.map((p) => p.serviceURL) };
 }
 

@@ -177,8 +177,10 @@ describe("DriveApp", () => {
 
     interleave = () => other.put("/same.txt", new TextEncoder().encode("theirs")).then(() => undefined);
     await app.uploadFiles([new File(["ours"], "same.txt", { type: "text/plain" })]);
-    expect(root.textContent).toContain("Couldn't save");
-    expect(root.textContent).toContain("/same.txt");
+    // A 2026-11-28: two writers' same-name adds are both kept (the later one renamed), not a failed save.
+    expect(root.textContent).not.toContain("Couldn't save");
+    expect(root.textContent).toContain("same.txt");
+    expect(root.textContent).toContain("same (conflict");
   });
 
   it("creates a blank TrePen document and TreGrid spreadsheet, then opens them", async () => {

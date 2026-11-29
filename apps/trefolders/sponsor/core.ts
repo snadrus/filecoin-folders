@@ -26,6 +26,7 @@
 import { decodeFunctionData, encodeAbiParameters, encodeFunctionData, encodePacked, erc20Abi, formatUnits, getAddress, isAddress, isHex, parseAbi, parseUnits, recoverAddress, toFunctionSelector, type Address, type Hex, type PublicClient } from "viem";
 import { createDataSetApiRequest } from "@filoz/synapse-core/sp";
 import { getPDPProvider } from "@filoz/synapse-core/sp-registry";
+import { folderRegistryAbi, folderRegistryV2Abi } from "fil-folders";
 import { lockedAccountAbi, lockedFactoryAbi, type SponsorOwner } from "../src/sponsored-abi.js";
 import { AuthError, parseIdentityId, passkeyId, verifyAuth, type Identity } from "./auth.js";
 import { DEFAULT_PRICING, creditFor, poolTopUp, pricingFromEnv, type Pricing } from "./pricing.js";
@@ -1383,8 +1384,23 @@ export function createSponsorCore(config: SponsorConfig, deps: SponsorDeps = {})
 
   /** Relay a signed Execute to a v1 or v2 factory account. Session-key calls that would move funds are refused. */
   const ADD_SESSION_KEY = toFunctionSelector("function addSessionKey(address,uint256)").toLowerCase();
+  /** Measured on devnet (see REPORT-saves.md): a session-signed registry commit; ×1.3 headroom is added at signing. */
+  const REGISTRY_COMMIT_GAS = 60_000_000n;
   /** gas×1.3 = 299M; a passkey-signed addSessionKey used 178M on Calibration. */
   const ADD_SESSION_KEY_GAS = 230_000_000n;
+  /**
+   * Gas for calls whose cost does not vary, so no eth_estimateGas (FEVM estimates took ~50s on Glif). `commit` /
+   * `commitFor` on the folder registry (v1 and v2 ABIs) move one head pointer.
+   */
+  const REGISTRY_COMMIT_SELECTORS = new Set(
+    [...folderRegistryAbi, ...folderRegistryV2Abi]
+      .filter((item) => item.type === "function" && (item.name === "commit" || item.name === "commitFor"))
+      .map((item) => toFunctionSelector(item as never).toLowerCase()),
+  );
+  function derivedExecuteGas(data: Hex): bigint | undefined {
+    if (REGISTRY_COMMIT_SELECTORS.has(data.slice(0, 10).toLowerCase())) return REGISTRY_COMMIT_GAS;
+    return undefined;
+  }
   const SESSION_GRANT_MAX_TTL_SEC = 8 * 24 * 3600;
   const SESSION_GRANTS_MAX = 8;
   /** Background landing of an off-chain-granted session key, so a session-signed Execute can wait for it. */
@@ -1534,10 +1550,16 @@ export function createSponsorCore(config: SponsorConfig, deps: SponsorDeps = {})
       functionName: "execute",
       args: [target, value, data, nonce, deadline, signature],
     });
-    try {
-      await pub.call({ account: relayer.address, to: account, data: call });
-    } catch (error) {
-      throw new HttpError(422, `execute would revert: ${(error as { shortMessage?: string }).shortMessage ?? String(error)}`);
+    // The simulation, the balance trace, the fee quote and the sponsor balance are independent reads: run them together
+    // (each was a sequential round trip on a slow public RPC).
+    const simulation = pub.call({ account: relayer.address, to: account, data: call }).then(() => undefined, (error: unknown) => error);
+    const traced = asOwner ? Promise.resolve(false) : traceShowsBalanceChange(relayer.address, account, call);
+    const feeQuote = pub.estimateFeesPerGas();
+    const fundsRead = sponsorFunds();
+    for (const early of [traced, feeQuote, fundsRead]) early.catch(() => undefined);
+    const simulated = await simulation;
+    if (simulated !== undefined) {
+      throw new HttpError(422, `execute would revert: ${(simulated as { shortMessage?: string }).shortMessage ?? String(simulated)}`);
     }
     // Owner-signed addSessionKey (the simulation above proves the signature and nonce): accept the key off-chain now.
     let grantFor: { key: Address; expiry: bigint } | undefined;
@@ -1551,19 +1573,21 @@ export function createSponsorCore(config: SponsorConfig, deps: SponsorDeps = {})
         }
       } catch { /* not a decodable addSessionKey: no off-chain grant */ }
     }
-    if (!asOwner && (await traceShowsBalanceChange(relayer.address, account, call))) {
+    if (await traced) {
       throw new HttpError(403, "execute would change a balance");
     }
     // An owner-signed addSessionKey (passkey P-256 check ~180M gas on FEVM) made eth_estimateGas run ~50s on Glif, which
     // was most of the "72s / 500" sign-in. The simulation above already proved it succeeds: sign a fixed padded limit
     // (2026-11-28 live: used 178M of a 290M limit).
-    const gas = grantFor ? ADD_SESSION_KEY_GAS : await pub.estimateGas({ account: relayer.address, to: account, data: call, value: 0n } as never);
+    // Folder-registry commits (every save) are sized without eth_estimateGas too: it took ~50s on Glif for these calls.
+    const derived = grantFor ? ADD_SESSION_KEY_GAS : derivedExecuteGas(data);
+    const gas = derived ?? await pub.estimateGas({ account: relayer.address, to: account, data: call, value: 0n } as never);
     // H2: the relayer signs exactly this limit (estimate × 1.3), never a second, uncapped estimate.
     const gasLimit = (gas * 13n) / 10n;
-    const fees = await pub.estimateFeesPerGas();
+    const fees = await feeQuote;
     const maxFee = fees.maxFeePerGas ?? fees.gasPrice ?? 0n;
     const cost = reservedCostWei(gas, maxFee);
-    const funds = await sponsorFunds();
+    const funds = await fundsRead;
     const reservationId = `${account}:${nonce}:${now()}`;
     const purchases = purchasesFor(account);
     const terminate = data.slice(0, 10).toLowerCase() === toFunctionSelector("function terminateService(uint256)").toLowerCase()
@@ -1610,27 +1634,42 @@ export function createSponsorCore(config: SponsorConfig, deps: SponsorDeps = {})
       watchGrant(account, grantFor.key, hash, reservationId, cost);
       return { hash };
     }
-    let receipt: { status?: string; gasUsed?: bigint | number; effectiveGasPrice?: bigint | number; gasPrice?: bigint | number } | undefined;
+    // Return at broadcast: the client already waits for its own receipt (and the save retry / rollback handles a revert).
+    // Receipt accounting runs in the background.
+    const settling = settleExecuteInBackground(hash, reservationId, cost, maxFee, account, target);
+    executeSettlements.add(settling);
+    void settling.finally(() => executeSettlements.delete(settling));
+    return { hash, txHash: hash, status: "sent" } as { hash: Hex };
+  }
+
+  const executeSettlements = new Set<Promise<void>>();
+
+  async function settleExecuteInBackground(hash: Hex, reservationId: string, cost: bigint, maxFee: bigint, account: Address, target: Address): Promise<void> {
+    if (!state.gas) return;
+    const budget = state.gas.budget;
     try {
-      receipt = (await receiptWait(hash)) as typeof receipt;
-    } catch {
-      // Broadcast but not confirmed in time: keep the full reservation charged (the sponsor may still pay it).
-      settleGas(state.gas.budget, reservationId, cost);
+      let receipt: { status?: string; gasUsed?: bigint | number; effectiveGasPrice?: bigint | number; gasPrice?: bigint | number } | undefined;
+      try {
+        receipt = (await receiptWait(hash)) as typeof receipt;
+      } catch {
+        // Broadcast but not confirmed in time: keep the full reservation charged (the sponsor may still pay it).
+        settleGas(budget, reservationId, cost);
+        save();
+        return;
+      }
+      const actual = receipt?.gasUsed && (receipt.effectiveGasPrice || receipt.gasPrice)
+        ? BigInt(receipt.gasUsed) * BigInt(receipt.effectiveGasPrice ?? receipt.gasPrice ?? maxFee)
+        : cost;
+      // H1: a mined revert still cost the sponsor gas, so it is charged like a success and counted toward a block.
+      settleGas(budget, reservationId, actual);
+      if (receipt?.status !== "success") {
+        recordRelayFailure(budget, account, target, now());
+        console.warn(`[sponsor] execute reverted on chain: ${hash}`);
+      }
       save();
-      throw new HttpError(504, `execute sent but not confirmed yet: ${hash}`);
+    } catch (error) {
+      console.warn("[sponsor] execute settlement", error);
     }
-    const actual = receipt?.gasUsed && (receipt.effectiveGasPrice || receipt.gasPrice)
-      ? BigInt(receipt.gasUsed) * BigInt(receipt.effectiveGasPrice ?? receipt.gasPrice ?? maxFee)
-      : cost;
-    // H1: a mined revert still cost the sponsor gas, so it is charged like a success and counted toward a block.
-    settleGas(state.gas.budget, reservationId, actual);
-    if (receipt?.status !== "success") {
-      recordRelayFailure(state.gas.budget, account, target, now());
-      save();
-      throw new HttpError(422, `execute reverted on chain: ${hash}`);
-    }
-    save();
-    return { hash };
   }
 
   // ---------------------------------------------------------------- deferred sweeps
@@ -2549,7 +2588,7 @@ export function createSponsorCore(config: SponsorConfig, deps: SponsorDeps = {})
   // Resume credits interrupted by a restart only if nothing was sent yet (never resend).
   for (const [id, credit] of Object.entries(state.credits)) if (credit.status === "pending" && !credit.hashes?.length) void queueCredit(id);
 
-  return { handle, state, relayer, pub, config, pricing, onStripeEvent, refillPool, sweepDeferred, retryAwaiting, trimPool, reconcileAssigning, checkHandoverFinality, maintainPoolSpares, checkBalanceAlerts, cronTick, status, poolStatus, settled: () => creditQueue };
+  return { handle, state, relayer, pub, config, pricing, onStripeEvent, refillPool, sweepDeferred, retryAwaiting, trimPool, reconcileAssigning, checkHandoverFinality, maintainPoolSpares, checkBalanceAlerts, cronTick, status, poolStatus, settled: async () => { await creditQueue; await Promise.all([...executeSettlements]); } };
 }
 
 export type SponsorCore = ReturnType<typeof createSponsorCore>;

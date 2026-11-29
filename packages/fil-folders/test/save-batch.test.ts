@@ -190,3 +190,45 @@ describe("R-PERF-04: optimistic saves", () => {
     expect((await (await open(storage, registry)).ls("/")).map((e) => e.name)).not.toContain("keep.txt");
   });
 });
+
+describe("R-PERF-07: the provider upload does not wait for the session key; only addPieces does", () => {
+  it("stores the bytes first, holds commit (addPieces) until beforeAdd resolves", async () => {
+    const { createSynapseStorage } = await import("../src/index.js");
+    const order: string[] = [];
+    const ctx = {
+      provider: { id: 1n },
+      async store() {
+        order.push("store");
+        return { pieceCid: "bafk-fake", size: 4 };
+      },
+      async commit() {
+        order.push("commit");
+        return { pieceIds: [1n], dataSetId: 7n };
+      },
+    };
+    const synapse = {
+      storage: {
+        async createContext() {
+          return ctx;
+        },
+        async upload(_bytes: Uint8Array, options: { contexts: (typeof ctx)[] }) {
+          const c = options.contexts[0]!;
+          const stored = await c.store();
+          const committed = await c.commit();
+          return { pieceCid: stored.pieceCid, size: stored.size, copies: [{ providerId: 1n, dataSetId: committed.dataSetId, pieceId: committed.pieceIds[0] }] };
+        },
+      },
+    };
+    const storage = createSynapseStorage(synapse as never, { dataSetId: 7n, copies: 1 });
+    let release!: () => void;
+    const keyLanded = new Promise<void>((resolve) => (release = resolve));
+    const putting = storage.put(new Uint8Array(4), { beforeAdd: () => keyLanded.then(() => void order.push("key-landed")) });
+    await new Promise((resolve) => setTimeout(resolve, 20));
+    expect(order).toEqual(["store"]); // bytes are at the provider while the key is still landing
+    release();
+    await putting;
+    expect(order).toEqual(["store", "key-landed", "commit"]);
+    // The context is left as it was found.
+    expect(ctx.commit.name).not.toBe("");
+  });
+});
