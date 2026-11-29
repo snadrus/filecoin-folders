@@ -68,9 +68,12 @@ import {
 const ZERO32 = `0x${"0".repeat(64)}` as Hex;
 const ZERO_ADDRESS = getAddress(`0x${"0".repeat(40)}`);
 const ACCOUNT_TTL_SEC = 365n * 86400n;
-// Padded FEVM gas for the warm-path handover (Calibration assign used ~53M; skip slow eth_estimateGas).
+// Padded FEVM gas for the warm-path handover; skip slow eth_estimateGas (Glif ~50s).
+// Calibration assign was ~53M, but a devnet assign with a 5.91 USDFC top-up used 119.35M of a
+// 120M cap and reverted (status 0). The same call succeeds with a 300M eth_call, so the cap was
+// too tight — not a nonce/timing miss. Cron did retry, with the same too-low cap.
 const PREPARE_SESSION_GAS = 40_000_000n;
-const ASSIGN_GAS = 120_000_000n;
+const ASSIGN_GAS = 250_000_000n;
 
 function markTiming(credit: CreditRecord, stage: string, extra: Record<string, string | number | undefined> = {}): void {
   const at = new Date().toISOString();
@@ -794,15 +797,28 @@ export function createSponsorCore(config: SponsorConfig, deps: SponsorDeps = {})
         return { blockNumber: BigInt(receipt.blockNumber), blockHash: receipt.blockHash as Hex, reverted: receipt.status === "reverted" };
       }
     } catch { /* not mined yet */ }
-    try {
-      const block = await pub.getBlock({ blockTag: "latest", includeTransactions: true } as never);
-      const txs = ((block as { transactions?: unknown[] }).transactions ?? []).map((item) => {
+    const hashesIn = (block: { transactions?: unknown[]; hash?: Hex | null; number?: bigint | null } | null | undefined): { blockNumber: bigint; blockHash: Hex } | undefined => {
+      if (!block?.hash || block.number == null) return undefined;
+      const txs = (block.transactions ?? []).map((item) => {
         if (typeof item === "string") return item.toLowerCase();
-        if (item && typeof item === "object" && "hash" in item && typeof (item as { hash: unknown }).hash === "string") return ((item as { hash: string }).hash).toLowerCase();
+        if (item && typeof item === "object" && "hash" in item && typeof (item as { hash: unknown }).hash === "string") return (item as { hash: string }).hash.toLowerCase();
         return "";
       });
-      if (txs.includes(want) && block?.hash && block.number != null) {
-        return { blockNumber: BigInt(block.number), blockHash: block.hash as Hex };
+      return txs.includes(want) ? { blockNumber: BigInt(block.number), blockHash: block.hash as Hex } : undefined;
+    };
+    // Lotus deferred execution: a tx can be in tipset T while getTransactionReceipt is empty until T+1.
+    // Looking only at "latest" misses T once the head has moved, and checkHandoverFinality then
+    // fee-bumps or resubmits as if the assign were dropped.
+    try {
+      const seen = new Set<string>();
+      let block: { transactions?: unknown[]; hash?: Hex | null; number?: bigint | null; parentHash?: Hex } | undefined = await pub.getBlock({ blockTag: "latest", includeTransactions: true } as never);
+      for (let i = 0; i < 8 && block?.hash && !seen.has(block.hash.toLowerCase()); i += 1) {
+        seen.add(block.hash.toLowerCase());
+        const hit = hashesIn(block);
+        if (hit) return hit;
+        const parent = block.parentHash;
+        if (!parent || parent === (`0x${"00".repeat(32)}` as Hex)) break;
+        block = await pub.getBlock({ blockHash: parent, includeTransactions: true } as never);
       }
     } catch { /* head not available */ }
     return undefined;

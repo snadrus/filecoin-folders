@@ -198,7 +198,10 @@ describe.skipIf(!run)("sponsor on devnet", () => {
     const fwssView = (dn.chain.contracts as unknown as { fwssView: { address: Address; abi: unknown } }).fwssView;
     const [keys, values] = (await dn.pub.readContract({ address: fwssView.address, abi: fwssView.abi as never, functionName: "getAllDataSetMetadata", args: [BigInt(out.json.dataSetId)] })) as [string[], string[]];
     const onChain = Object.fromEntries(keys.map((k, i) => [k, values[i]]));
-    expect(onChain).toMatchObject(meta);
+    // R-DS-04: legacy gkid/kc on the request are accepted but not written; new datasets store only read + foc/enc.
+    expect(onChain).toMatchObject({ read: "restricted", "foc/enc": "1" });
+    expect(onChain["foc/gkid"]).toBeUndefined();
+    expect(onChain["foc/kc"]).toBeUndefined();
     const info = (await dn.pub.readContract({ address: fwssView.address, abi: fwssView.abi as never, functionName: "getDataSet", args: [BigInt(out.json.dataSetId)] })) as { payer: Address };
     expect(getAddress(info.payer)).toBe(account);
   });
