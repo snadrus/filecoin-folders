@@ -121,11 +121,17 @@ export async function privateVolumeParts(input: {
   providers: string[];
   credential: Awaited<ReturnType<typeof openCredential>>;
   volumeName: string;
+  /**
+   * Write the real foc/gkid + foc/kc into each piece's metadata (#105: an adopted pool-placeholder dataset's own
+   * metadata is immutable). Default true. FWSS caps piece metadata at 3 keys on newer deployments (devnet v1.5): the
+   * envelope already uses label + ipfsRootCID, so a dataset created with its real key can pass false.
+   */
+  adopt?: boolean;
 }) {
   const { credential } = input;
   const gkid = credential.ref.groupKeyId;
   const commitment = Keysmith.commitment(credential.groupKey);
-  const inner = withAdoptedPieceMetadata(input.inner, { gkid, commitment });
+  const inner = input.adopt === false ? input.inner : withAdoptedPieceMetadata(input.inner, { gkid, commitment });
   const target = Keysmith.writeTarget(Keysmith.grantDescriptor(credential.ref, "groupKey"), credential.groupKey, volumeGroup(input.volumeName));
   const storage = createPrivateStorage(inner, {
     target,

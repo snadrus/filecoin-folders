@@ -75,7 +75,7 @@ describe.skipIf(!run)("saves: one chain round, no gas estimate (devnet)", () => 
       gas.push(r ? `${r.status} gasUsed=${r.gasUsed}` : "no receipt");
     }
     const estimates = rpcCounts.get("eth_estimateGas") ?? 0;
-    const added = trace.events.filter((e) => /synapse notice: confirming/.test(e.stage)).length;
+    const added = trace.events.filter((e) => /synapse notice: confirming tx=\S+$/.test(e.stage)).length; // one per addPieces submitted
     out.push(
       `${trace.table(title)}\n  call returned after ${returnedAt} ms (${(returnedAt / epochMs).toFixed(1)} epochs); fully settled after ${trace.events.at(-1)!.at} ms\n` +
         `  addPieces txs: ${added}; relayed executes: ${executes.length} (${gas.join("; ")}); eth_estimateGas calls in process: ${estimates}\n` +
@@ -133,5 +133,38 @@ describe.skipIf(!run)("saves: one chain round, no gas estimate (devnet)", () => 
     const parked = t.events.find((e) => /storage.put done/.test(e.stage))?.at ?? 0;
     const confirmedAt = t.events.at(-1)!.at;
     expect(confirmedAt - parked).toBeLessThanOrEqual(8 * epochMs + 10_000);
+  }, 1_800_000);
+
+  // First save after a fresh sign-in: the sponsor accepts the new session key off-chain at once and lands it on chain
+  // in the background. Before: the whole upload waited for the key. Now: the bytes go up in parallel; only addPieces waits.
+  it("R-PERF-07: first save after a fresh sign-in — the upload no longer waits for the session key to land", async () => {
+    const timed: Record<string, number> = {};
+    for (const mode of ["before-gate-whole-put", "after-gate-addPieces-only"] as const) {
+      const fresh = await onboard(sp, 10, { deferLanding: true });
+      const ds = await createDataset(sp, fresh, { app: "trefolders" });
+      await fresh.landing; // sign-in itself is not under test; the gate below stands in for a key still landing
+      // The key takes ~2 epochs to land (Calibration: the 57-60 s live stall ≈ 2 × 30 s epochs); simulate that from now.
+      const gate = new Promise<void>((resolve) => setTimeout(resolve, 2 * 4_000));
+      const tr = new Trace();
+      const fv = await openDevnetVolume(sp, fresh, ds, {
+        trace: tr,
+        wrapStorage: (s) => ({
+          ...s,
+          put: async (d, o) => {
+            if (mode === "before-gate-whole-put") await gate;
+            return s.put(d, { ...o, ...(mode === "after-gate-addPieces-only" ? { beforeAdd: () => gate } : {}) });
+          },
+        }),
+        volumeOptions: batching(v) ? { optimistic: true } : {},
+      });
+      tr.reset();
+      const t0 = Date.now();
+      await fv.volume.put("/first.txt", text("first save after sign-in"));
+      timed[mode] = Date.now() - t0;
+      await (fv.volume as { settled?: () => Promise<void> }).settled?.();
+      out.push(`${tr.table(`FIRST SAVE after fresh sign-in (${mode}; key lands 8 s after sign-in)`)}\n  save returned after ${timed[mode]} ms; fully settled after ${Date.now() - t0} ms`);
+    }
+    out.push(`first save after fresh sign-in: gate whole put ${timed["before-gate-whole-put"]} ms → gate addPieces only ${timed["after-gate-addPieces-only"]} ms`);
+    if (batching(v)) expect(timed["after-gate-addPieces-only"]).toBeLessThanOrEqual(timed["before-gate-whole-put"] + 1_000);
   }, 1_800_000);
 });

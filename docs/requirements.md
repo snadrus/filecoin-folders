@@ -130,7 +130,7 @@ against FOC devnet; `unit:`/`e2e:`/`forge:` = existing suites (`apps/trefolders/
 | R-PERF-05 | No eth_estimateGas in the save path: the sponsor sizes registry commits with a fixed/derived gas limit and POST /execute answers at broadcast with {hash, txHash, status:'sent'}; receipt accounting runs in the background (a mined revert is seen by the client's receipt and handled by retry/rollback). | A 2026-11-28 (t131u) | unit:sponsor-backend; devnet:50-perf |
 | R-PERF-06 | A save confirms within about one epoch after the upload (devnet measurement reported; Calibration epoch is ~30 s). | A 2026-11-28 (t131u) | devnet:50-perf |
 | R-PERF-07 | The upload to the provider proceeds in parallel with a fresh session key landing on chain; only the addPieces request waits for the key. | A 2026-11-28 | unit:fil-folders save-batch; UI: NONE |
-| R-PERF-08 | Under the batched path: a pool-placeholder private folder's first save writes the real gkid/kc into the combined piece's metadata (never the placeholder); every private piece including the folder JSON is inside the encryption envelope. | A 2026-11-28; #105 | devnet:40-private |
+| R-PERF-08 | Under the batched path: a pool-placeholder private folder's first save writes the real gkid/kc into the combined piece's metadata (never the placeholder); every private piece including the folder JSON is inside the encryption envelope. | A 2026-11-28; #105 | unit:trefolders private-batch; devnet:40-private (envelope, one piece) |
 
 ## Collaborative editing (Collab-Edit owns code)
 

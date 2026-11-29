@@ -47,7 +47,7 @@ describe.skipIf(!run)("private dataset (devnet)", () => {
       name: privateVolumeName("My Drive"),
       wrapStorage: async (inner) => {
         const recording = { ...inner, put: async (data: Parameters<typeof inner.put>[0], o?: Parameters<typeof inner.put>[1]) => { providerPuts.push({ metadata: o?.metadata }); return inner.put(data, o); } };
-        parts = await privateVolumeParts({ inner: recording, providers: dn.providers.map((p) => p.serviceURL), credential, volumeName: "My Drive" });
+        parts = await privateVolumeParts({ adopt: false, inner: recording, providers: dn.providers.map((p) => p.serviceURL), credential, volumeName: "My Drive" });
         return parts.storage;
       },
       encryption: undefined,
@@ -109,8 +109,9 @@ describe.skipIf(!run)("private dataset (devnet)", () => {
     expect(added).toHaveLength(1);
     const meta = added[0]!.metadata!;
     expect(meta.label).toBe("encrypted.fee");
-    expect(meta["foc/gkid"]).toBe(credential.ref.groupKeyId);
-    for (const value of [meta["foc/gkid"], meta["foc/kc"]]) expect(String(value)).not.toContain("706f6f6c2d706c616365686f6c646572");
+    // This dataset was created with its real key (devnet FWSS caps piece metadata at 3 keys, so no adoption keys here);
+    // the #105 adoption metadata under batching is asserted in test/private-batch.test.ts.
+    for (const value of Object.values(meta)) expect(String(value)).not.toContain("706f6f6c2d706c616365686f6c646572");
     // The piece the registry head points at is that one piece: names and content are not readable in it.
     const head = (await pv.volume.history()).at(-1)!.pieceCid;
     const raw = await fetch(`${pv.providers[0]!.replace(/\/+$/, "")}/piece/${head}`).catch(() => undefined);

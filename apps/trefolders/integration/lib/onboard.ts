@@ -8,13 +8,15 @@ import { mined, relay } from "./relay.js";
 import type { Sponsor } from "./sponsor.js";
 
 export interface Onboarded {
+  /** With `deferLanding`: settles when the session key's addSessionKey is mined (the sponsor accepted it off-chain at once). */
+  landing?: Promise<void>;
   passkey: ReturnType<typeof passkeyIdentity>;
   account: Address;
   session: ReturnType<typeof sessionIdentity>;
   sessionExpiry: bigint;
 }
 
-export async function onboard(sp: Sponsor, usd = 10): Promise<Onboarded> {
+export async function onboard(sp: Sponsor, usd = 10, opts: { deferLanding?: boolean } = {}): Promise<Onboarded> {
   const passkey = passkeyIdentity();
   if (!Object.values(sp.sponsor.state.pool).some((e) => e.status === "ready")) await sp.sponsor.refillPool();
   const { credit } = await sp.buy(passkey, usd);
@@ -29,7 +31,14 @@ export async function onboard(sp: Sponsor, usd = 10): Promise<Onboarded> {
     out = await relay(sp, account, passkey, { target: account, data: addSessionKeyData(session.address, sessionExpiry) });
   }
   if (out.status !== 200 || !out.json.hash) throw new Error(`addSessionKey relay failed: ${JSON.stringify(out.json)}`);
-  if ((await mined(out.json.hash)).status !== "success") throw new Error("addSessionKey reverted");
+  const landing = mined(out.json.hash).then((r) => {
+    if (r.status !== "success") throw new Error("addSessionKey reverted");
+  });
+  if (opts.deferLanding) {
+    landing.catch(() => undefined);
+    return { passkey, account, session, sessionExpiry, landing };
+  }
+  await landing;
   return { passkey, account, session, sessionExpiry };
 }
 

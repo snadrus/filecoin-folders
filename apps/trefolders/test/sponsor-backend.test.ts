@@ -780,7 +780,7 @@ describe("sponsor server (fake chain)", () => {
       const key = privateKeyToAccount(generatePrivateKey());
       let estimates = 0;
       const estimate = h.pub.estimateGas.bind(h.pub);
-      h.pub.estimateGas = async (...args: never[]) => ((estimates += 1), estimate(...args));
+      h.pub.estimateGas = async () => ((estimates += 1), estimate());
       const commit = encodeFunctionData({ abi: folderRegistryV2Abi, functionName: "commit", args: [`0x${"11".repeat(32)}`, `0x${"22".repeat(32)}`, `0x${"33".repeat(34)}`, 0n] as never });
       const target = getAddress("0x00000000000000000000000000000000000000ee");
       const args = [target, 0n, commit, 1n, BigInt(now() + 600)] as const;
