@@ -543,6 +543,52 @@ describe("DriveApp polish", () => {
     expect(raw).not.toContain("local-b");
     expect(raw).toContain("0xlocal");
   });
+
+  it("schedules removals from the open dataset when the copy catalog is still empty", async () => {
+    const { app, root } = await mount();
+    app.openDatasetId = "58936";
+    app.nav = "drive";
+    app.cwd = "/";
+    await app.uploadFiles([new File(["a"], "a.txt", { type: "text/plain" })]);
+    const scope = `${app.owner.toLowerCase()}:${app.volumeName}`;
+    expect(localStorage.getItem(`fifolders:copies:${scope}`) ?? "").not.toContain("58936");
+    const entry = root.querySelector<HTMLElement>('[data-testid=entry][data-path="%2Fa.txt"]')!;
+    entry.dispatchEvent(new MouseEvent("contextmenu", { bubbles: true, clientX: 8, clientY: 8 }));
+    root.querySelector<HTMLButtonElement>("[data-action=trash]")!.click();
+    await app.settled;
+    root.querySelector<HTMLButtonElement>("[data-testid=nav-trash]")!.click();
+    await app.settled;
+    root.querySelector<HTMLElement>("[data-testid=entry]")!.dispatchEvent(new MouseEvent("contextmenu", { bubbles: true, clientX: 8, clientY: 8 }));
+    root.querySelector<HTMLButtonElement>("[data-action=delete-forever]")!.click();
+    await app.settled;
+    root.querySelector<HTMLButtonElement>("[data-testid=save-changes]")!.click();
+    await app.settled;
+    const raw = localStorage.getItem(`fifolders:removals:${app.owner.toLowerCase()}:My Drive`);
+    expect(raw).toBeTruthy();
+    expect(raw).toContain("58936");
+    expect(app.toasts.some((row) => row.text.includes("no dataset is on record"))).toBe(false);
+  });
+
+  it("shows an error when Delete forever cannot resolve any dataset", async () => {
+    const { app, root } = await mount();
+    app.nav = "drive";
+    app.cwd = "/";
+    await app.uploadFiles([new File(["a"], "a.txt", { type: "text/plain" })]);
+    expect(app.openDatasetId).toBe("");
+    const entry = root.querySelector<HTMLElement>('[data-testid=entry][data-path="%2Fa.txt"]')!;
+    entry.dispatchEvent(new MouseEvent("contextmenu", { bubbles: true, clientX: 8, clientY: 8 }));
+    root.querySelector<HTMLButtonElement>("[data-action=trash]")!.click();
+    await app.settled;
+    root.querySelector<HTMLButtonElement>("[data-testid=nav-trash]")!.click();
+    await app.settled;
+    root.querySelector<HTMLElement>("[data-testid=entry]")!.dispatchEvent(new MouseEvent("contextmenu", { bubbles: true, clientX: 8, clientY: 8 }));
+    root.querySelector<HTMLButtonElement>("[data-action=delete-forever]")!.click();
+    await app.settled;
+    root.querySelector<HTMLButtonElement>("[data-testid=save-changes]")!.click();
+    await app.settled;
+    expect(localStorage.getItem(`fifolders:removals:${app.owner.toLowerCase()}:My Drive`)).toBeNull();
+    expect(app.toasts.some((row) => row.text.includes("no dataset is on record"))).toBe(true);
+  });
 });
 
 async function mount() {

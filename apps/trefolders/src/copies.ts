@@ -52,7 +52,74 @@ export function saveCheckpoint(scope: string, checkpoint: UploadCheckpoint | nul
     localStorage.removeItem(checkpointKey(scope));
     return;
   }
-  localStorage.setItem(checkpointKey(scope), JSON.stringify(checkpoint));
+  // onReplication often omits pieceCid; keep the upload head so a later confirmation
+  // can still write fifolders:copies:* for that piece.
+  const previous = loadCheckpoint(scope);
+  const next: UploadCheckpoint = {
+    ...checkpoint,
+    pieceCid: checkpoint.pieceCid || previous?.pieceCid,
+  };
+  localStorage.setItem(checkpointKey(scope), JSON.stringify(next));
+  syncCatalogFromCheckpoint(scope, next);
+}
+
+/**
+ * Stamp the volume-head piece on the current upload checkpoint and persist any
+ * confirmed copies. Keeps an unconfirmed head so a later delete/commit does not
+ * steal the confirmation event. Never writes placeholder copies.
+ */
+export function rememberConfirmedCopies(scope: string, head: string): void {
+  const saved = loadCheckpoint(scope);
+  if (!saved) {
+    const next = recordConfirmedCopies(loadCopyCatalog(scope), head, undefined);
+    saveCopyCatalog(scope, next);
+    return;
+  }
+  const catalog = loadCopyCatalog(scope);
+  const pendingUnconfirmed = Boolean(
+    saved.pieceCid && saved.pieceCid !== head && !realCopies(catalog[saved.pieceCid]).length,
+  );
+  const pieceCid = pendingUnconfirmed ? saved.pieceCid! : head;
+  if (saved.pieceCid !== pieceCid) {
+    saveCheckpoint(scope, { ...saved, pieceCid });
+    return;
+  }
+  syncCatalogFromCheckpoint(scope, saved);
+}
+
+/** Update fifolders:copies:* from confirmed checkpoint providers. No-op until a pieceCid is known. */
+export function syncCatalogFromCheckpoint(scope: string, checkpoint: UploadCheckpoint | null = loadCheckpoint(scope)): void {
+  if (!checkpoint?.pieceCid) return;
+  const next = recordConfirmedCopies(loadCopyCatalog(scope), checkpoint.pieceCid, checkpoint.providers);
+  saveCopyCatalog(scope, next);
+}
+
+/**
+ * Dataset IDs to remove a released piece from. Prefer confirmed catalog copies,
+ * then the matching checkpoint, then the open dataset. Empty means the caller
+ * must show an error — never silently no-op.
+ */
+export function datasetIdsForRemoval(input: {
+  copies?: readonly StoredCopy[];
+  pieceCid?: string;
+  checkpoint?: UploadCheckpoint | null;
+  openDatasetId?: string;
+}): string[] {
+  const ids: string[] = [];
+  const add = (id?: string) => {
+    const value = (id ?? "").trim();
+    if (!value || isPlaceholderCopy({ datasetId: value, providerId: "" }) || ids.includes(value)) return;
+    ids.push(value);
+  };
+  for (const copy of realCopies(input.copies)) add(copy.datasetId);
+  if (ids.length) return ids;
+  const checkpoint = input.checkpoint;
+  if (checkpoint && (!checkpoint.pieceCid || !input.pieceCid || checkpoint.pieceCid === input.pieceCid)) {
+    for (const copy of copiesFromConfirmed(checkpoint.providers)) add(copy.datasetId);
+  }
+  if (ids.length) return ids;
+  add(input.openDatasetId);
+  return ids;
 }
 
 /**
