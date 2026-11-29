@@ -16,7 +16,7 @@ describe("compare-and-swap merge", () => {
     expect(decode(await left.get("/b.txt"))).toBe("B");
 
     const third = (await makeVolume({ storage, registry })).volume;
-    const fourth = (await makeVolume({ storage, registry })).volume;
+    const fourth = (await makeVolume({ storage, registry, onConflict: "throw" })).volume;
     await expect(
       fourth.tx(async (draft) => {
         await third.put("/a.txt", text("from-third"));
@@ -42,7 +42,7 @@ describe("compare-and-swap merge", () => {
     expect(decode(await right.get("/c.txt"))).toBe("3");
 
     await left.put("/b.txt", text("left"));
-    const editor = (await makeVolume({ storage, registry })).volume;
+    const editor = (await makeVolume({ storage, registry, onConflict: "throw" })).volume;
     await expect(
       editor.tx(async (draft) => {
         await left.put("/b.txt", text("raced"));
@@ -50,6 +50,30 @@ describe("compare-and-swap merge", () => {
       }),
     ).rejects.toMatchObject({ name: "CasConflictError", paths: ["/b.txt"] });
     expect(decode(await left.get("/b.txt"))).toBe("raced");
+  });
+
+  it("A 2026-11-28: by default two writers' same-name adds keep both, edits of one file keep the later, delete beside edit keeps the edit", async () => {
+    const { volume: left, storage, registry } = await makeVolume();
+    await left.put("/b.txt", text("base"));
+    await left.put("/gone.txt", text("g"));
+    const right = (await makeVolume({ storage, registry })).volume;
+    await right.tx(async (draft) => {
+      await left.put("/a.txt", text("from-left"));
+      await left.put("/b.txt", text("left-edit"));
+      await left.rm("/gone.txt");
+      await draft.put("/a.txt", text("from-right"));
+      await draft.put("/b.txt", text("right-edit"));
+      await draft.put("/gone.txt", text("g-edited"));
+    });
+    const names = (await right.ls("/")).map((e) => e.name);
+    expect(names.filter((n) => n.startsWith("a"))).toHaveLength(2);
+    const bodies = await Promise.all(names.filter((n) => n.startsWith("a")).map(async (n) => decode(await right.get(`/${n}`))));
+    expect(bodies.sort()).toEqual(["from-left", "from-right"]);
+    expect(["left-edit", "right-edit"]).toContain(decode(await right.get("/b.txt")));
+    expect(decode(await right.get("/gone.txt"))).toBe("g-edited");
+    // Both devices compute the same answer.
+    const other = (await makeVolume({ storage, registry })).volume;
+    expect((await other.ls("/")).map((e) => e.name)).toEqual(names);
   });
 
   it("merges encrypted volumes when the paths do not overlap", async () => {

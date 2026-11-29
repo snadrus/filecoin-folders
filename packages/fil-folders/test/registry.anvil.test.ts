@@ -260,7 +260,7 @@ describe("viem registry on anvil", () => {
     expect(bytesToPieceCid(head.pieceCid)).toBe((await left.history()).at(-1)?.pieceCid);
 
     const third = await openVolume({ storage, registry, owner: owner.address, name: "anvil", now: () => 1_700_000_000_000 });
-    const fourth = await openVolume({ storage, registry, owner: owner.address, name: "anvil", now: () => 1_700_000_000_000 });
+    const fourth = await openVolume({ storage, registry, owner: owner.address, name: "anvil", onConflict: "throw", now: () => 1_700_000_000_000 });
     await expect(
       fourth.tx(async (draft) => {
         await third.put("/a.txt", text("third"));

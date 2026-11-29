@@ -24,7 +24,7 @@ export async function onboard(sp: Sponsor, usd = 10): Promise<Onboarded> {
   const sessionExpiry = BigInt(Math.floor(Date.now() / 1000) + 7 * 86_400);
   // Like sponsored-client withHandoverRetry: right after the handover the node may still serve pre-assign state.
   let out = await relay(sp, account, passkey, { target: account, data: addSessionKeyData(session.address, sessionExpiry) });
-  for (let i = 0; i < 20 && out.status === 400 && /no passkey owner/.test(out.json.error ?? ""); i++) {
+  for (let i = 0; i < 60 && out.status === 400 && /no passkey owner/.test(out.json.error ?? ""); i++) {
     await new Promise((resolve) => setTimeout(resolve, 3_000));
     out = await relay(sp, account, passkey, { target: account, data: addSessionKeyData(session.address, sessionExpiry) });
   }

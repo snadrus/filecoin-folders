@@ -11,6 +11,23 @@ import type { Onboarded } from "./onboard.js";
 import { relay } from "./relay.js";
 import type { Sponsor } from "./sponsor.js";
 
+/** Per-stage timestamps (ms since the trace was created) for profiling the save path. */
+export class Trace {
+  readonly t0 = Date.now();
+  readonly events: { at: number; stage: string }[] = [];
+  mark(stage: string) {
+    this.events.push({ at: Date.now() - this.t0, stage });
+  }
+  reset() {
+    this.events.length = 0;
+    (this as { t0: number }).t0 = Date.now();
+  }
+  table(title: string): string {
+    const rows = this.events.map((e, i) => `  +${String(e.at).padStart(7)} ms  (Δ${String(i ? e.at - this.events[i - 1]!.at : e.at).padStart(7)})  ${e.stage}`);
+    return `${title}\n${rows.join("\n")}`;
+  }
+}
+
 export interface DevnetVolume {
   synapse: Synapse;
   storage: Storage;
@@ -39,7 +56,7 @@ export function devnetSynapse(user: Onboarded): Synapse {
 }
 
 /** Wallet client whose sends become session-key Executes relayed by the sponsor (sponsoredTransport, devnet edition). */
-export function relayedWallet(sp: Sponsor, user: Onboarded) {
+export function relayedWallet(sp: Sponsor, user: Onboarded, trace?: Trace) {
   const dn = loadDevnet();
   const reads = http(dn.rpc)({ chain: dn.chain as never });
   return createWalletClient({
@@ -49,7 +66,9 @@ export function relayedWallet(sp: Sponsor, user: Onboarded) {
       async request({ method, params }: { method: string; params?: unknown }) {
         if (method === "eth_sendTransaction") {
           const [tx] = params as [{ to?: Address; data?: Hex; input?: Hex }];
+          trace?.mark("sponsor /execute start");
           const out = await relay(sp, user.account, user.session, { target: tx.to!, data: (tx.data ?? tx.input)! });
+          trace?.mark(`sponsor /execute answered ${out.status} (tx broadcast)`);
           if (out.status !== 200) throw new Error(`relay ${out.status}: ${out.json.error}`);
           return out.json.hash;
         }
@@ -65,15 +84,35 @@ export async function openDevnetVolume(
   sp: Sponsor,
   user: Onboarded,
   dataSetId: string,
-  opts: { name?: string; encryption?: OpenVolumeOptions["encryption"]; wrapStorage?: (s: Storage, synapse: Synapse) => Promise<Storage> | Storage } = {},
+  opts: { name?: string; encryption?: OpenVolumeOptions["encryption"]; wrapStorage?: (s: Storage, synapse: Synapse) => Promise<Storage> | Storage; trace?: Trace } = {},
 ): Promise<DevnetVolume> {
   const dn = loadDevnet();
   const st = readState();
   const synapse = devnetSynapse(user);
-  let storage: Storage = createSynapseStorage(synapse as never, { dataSetId: BigInt(dataSetId), copies: 1 });
+  const trace = opts.trace;
+  let storage: Storage = createSynapseStorage(synapse as never, {
+    dataSetId: BigInt(dataSetId),
+    copies: 1,
+    ...(trace
+      ? {
+          onReplication: (n) => {
+            const row = n.providers[0];
+            trace.mark(`synapse notice: ${n.phase}${row?.transactionHash ? " tx=" + row.transactionHash.slice(0, 10) : ""}${row?.confirmed ? " confirmed" : ""}`);
+          },
+        }
+      : {}),
+  });
+  if (trace) {
+    const inner = storage;
+    storage = { ...inner, put: async (data, o) => { trace.mark(`storage.put start (${(data as Uint8Array).byteLength ?? "stream"} B)`); const r = await inner.put(data, o); trace.mark(`storage.put done ${r.pieceCid.slice(0, 14)}`); return r; } };
+  }
   storage = withRetrievalRetry(storage, dn.providers.map((p) => p.serviceURL));
   if (opts.wrapStorage) storage = await opts.wrapStorage(storage, synapse);
-  const registry = createViemRegistry({ address: st.registry, publicClient: dn.pub as never, walletClient: relayedWallet(sp, user) as never, fromBlock: 0n, signer: "auto", abiVersion: 2, maxBlockRange: 5_000n, scanCache: null });
+  let registry = createViemRegistry({ address: st.registry, publicClient: dn.pub as never, walletClient: relayedWallet(sp, user, trace) as never, fromBlock: 0n, signer: "auto", abiVersion: 2, maxBlockRange: 5_000n, scanCache: null });
+  if (trace) {
+    const inner = registry;
+    registry = Object.assign(Object.create(inner), { commit: async (input: Parameters<typeof inner.commit>[0]) => { trace.mark("registry.commit start"); const r = await inner.commit(input); trace.mark("registry.commit done (receipt)"); return r; } }) as typeof inner;
+  }
   const volume = await openVolume({ storage, registry, owner: user.account, name: opts.name ?? "My Drive", ...(opts.encryption ? { encryption: opts.encryption } : {}) });
   return { synapse, storage, volume, providers: dn.providers.map((p) => p.serviceURL) };
 }

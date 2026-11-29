@@ -114,6 +114,7 @@ export function createSynapseStorage(synapse: SynapseLike, options: SynapseStora
           throw new Error(fundingShortfall(prepared.costs, contexts.length));
         }
       }
+      const resolveEarly = Boolean(options.resolveOnAdded || putOptions?.early);
       let storedCid: string | undefined;
       let early: ((value: { pieceCid: string; size: number }) => void) | undefined;
       const earlyResult = new Promise<{ pieceCid: string; size: number }>((resolve) => (early = resolve));
@@ -128,7 +129,7 @@ export function createSynapseStorage(synapse: SynapseLike, options: SynapseStora
                 if (cid != null) storedCid ??= pieceCidString(cid as never);
               },
               onPiecesAdded: (txHash: string, providerId: bigint | number | string) => {
-                if (options.resolveOnAdded && storedCid) early?.({ pieceCid: storedCid, size: bytes.byteLength });
+                if (resolveEarly && storedCid) early?.({ pieceCid: storedCid, size: bytes.byteLength });
                 const row = notice.providers.find((provider) => provider.providerId === String(providerId));
                 if (row) {
                   row.transactionHash = txHash;
@@ -167,7 +168,7 @@ export function createSynapseStorage(synapse: SynapseLike, options: SynapseStora
           : undefined;
       try {
         const uploading = synapse.storage.upload(contexts.length ? bytes : data, uploadOptions) as Promise<UploadReturn>;
-        if (options.resolveOnAdded && contexts.length) {
+        if (resolveEarly && contexts.length) {
           const first = await Promise.race([uploading.then((result) => ({ result })), earlyResult.then((done) => ({ done }))]);
           if ("done" in first) {
             uploading.then(
@@ -180,7 +181,9 @@ export function createSynapseStorage(synapse: SynapseLike, options: SynapseStora
                 options.onReplication?.(cloneNotice(notice));
               },
             );
-            return first.done;
+            const confirmed = uploading.then(() => undefined);
+            confirmed.catch(() => undefined);
+            return putOptions?.early ? { ...first.done, confirmed } : first.done;
           }
         }
         const result = await uploading;

@@ -33,6 +33,11 @@ export async function makeVolume(options?: {
   registry?: MemoryRegistry;
   encryption?: boolean | "personal_sign";
   dirThreshold?: number;
+  onConflict?: "resolve" | "throw";
+  optimistic?: boolean;
+  saveAttempts?: number;
+  retryDelayMs?: number;
+  onSave?: (event: import("../src/index.js").SaveEvent) => void;
 }): Promise<{ volume: Volume; storage: MemoryStorage; registry: MemoryRegistry }> {
   const storage = options?.storage ?? new MemoryStorage();
   const registry = options?.registry ?? new MemoryRegistry(OWNER);
@@ -43,6 +48,11 @@ export async function makeVolume(options?: {
     owner: OWNER,
     name: options?.name ?? "demo",
     dirThreshold: options?.dirThreshold,
+    ...(options?.onConflict ? { onConflict: options.onConflict } : {}),
+    ...(options?.optimistic ? { optimistic: true } : {}),
+    saveAttempts: options?.saveAttempts ?? 4,
+    retryDelayMs: options?.retryDelayMs ?? 0,
+    ...(options?.onSave ? { onSave: options.onSave } : {}),
     now: () => 1_700_000_000_000,
     encryption: options?.encryption
       ? {

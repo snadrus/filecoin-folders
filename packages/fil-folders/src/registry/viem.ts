@@ -134,6 +134,7 @@ class ViemRegistry implements Registry {
         asOwner ? "commit" : "commitFor",
         asOwner ? [input.ns, input.key, piece, prev] : [input.owner, input.ns, input.key, piece, prev],
       );
+      input.onSubmitted?.(hash);
       const receipt = await waitReceipt(this.publicClient, hash);
       const decoded = committedFromReceipt(receipt.logs, this.v2);
       return {

@@ -9,13 +9,14 @@ import { retryTransient } from "./rpc-retry.js";
 import { aesKey, fileKeyBytes } from "./private/file-keys.js";
 import { CasRetryError, IsADirectoryError, NotFoundError, RegistryCasConflict } from "./errors.js";
 import { FIL_FOLDERS_NAMESPACE, namespaceId, volumeKey } from "./ids.js";
-import { mergeTrees } from "./merge.js";
+import type { CommittedRecord } from "./registry/types.js";
+import { mergeTrees, type MergeOptions } from "./merge.js";
 import { normalizePath } from "./paths.js";
 import type { Registry } from "./registry/types.js";
 import { unpadPiece, withPiecePadding } from "./pad.js";
 import { looksLikeCar, parseCar as parseUnixfsCar, readFile as readUnixfsFile, type CarBlocks } from "./unixfs.js";
 import { createSynapseStorage } from "./storage/synapse.js";
-import type { Storage } from "./storage/types.js";
+import type { PutPieceOptions, Storage } from "./storage/types.js";
 import {
   copy,
   emptyDir,
@@ -63,8 +64,66 @@ export interface OpenVolumeOptions {
   dirThreshold?: number;
   /** Compare-and-swap attempts, including the first. Default 5. */
   maxRetries?: number;
+  /** Attempts for a failed upload / add-pieces / commit before the save fails (and, if already shown, rolls back). Default 4. */
+  saveAttempts?: number;
+  /** First retry delay in ms; doubles each attempt, capped at 15 s. Default 2000. */
+  retryDelayMs?: number;
+  /**
+   * Resolve a save once the piece is parked at the provider (add-pieces submitted) and the registry commit is
+   * broadcast, and let the chain confirm in the background. Failures retry, then roll back visibly (`onSave`).
+   */
+  optimistic?: boolean;
+  /** What to do with entries two writers changed differently. Default `"resolve"` (keep both / last writer). */
+  onConflict?: MergeOptions["onConflict"];
+  /** Progress and failure events for the UI. */
+  onSave?: (event: SaveEvent) => void;
+  /** Where saves not yet confirmed are kept, so a reload resumes them. */
+  pending?: PendingSaveStore;
   now?: () => number;
 }
+
+export type SaveEvent =
+  | { type: "saving"; ops: number }
+  | { type: "parked"; pieceCid: string }
+  | { type: "committed"; pieceCid: string }
+  | { type: "confirmed"; pieceCid: string }
+  | { type: "retry"; stage: "upload" | "commit" | "confirm"; attempt: number; delayMs: number; error: string }
+  | { type: "failed"; error: string }
+  | { type: "rolled-back"; pieceCid: string; error: string }
+  | { type: "resumed"; pieceCid: string };
+
+/** A save the chain has not confirmed yet: the exact piece (already sealed for private volumes) and where it sat. */
+export interface PendingSave {
+  id: string;
+  pieceCid: string;
+  prevPiece: string;
+  car: Uint8Array;
+  metadata?: Record<string, string>;
+}
+
+export interface PendingSaveStore {
+  save(record: PendingSave): Promise<void>;
+  remove(id: string): Promise<void>;
+  list(): Promise<PendingSave[]>;
+}
+
+interface StagedRoot {
+  pieceCid: string;
+  id: string;
+  car: Uint8Array;
+  metadata?: Record<string, string>;
+  confirmed?: Promise<void>;
+}
+
+interface CommitHandle {
+  submitted: Promise<void>;
+  done: Promise<CommittedRecord>;
+  settledEarly(): Promise<CommittedRecord | undefined>;
+}
+
+const sleep = (ms: number) => new Promise<void>((resolve) => setTimeout(resolve, ms));
+const message = (error: unknown) => (error instanceof Error ? error.message : String(error));
+const PERMANENT = /Deposit at least|insufficient|revert|not authori[sz]ed|approved writer|registry call failed|permission|refusing|NotFound|not found/i;
 
 /**
  * Open a folder volume. The registry head at
@@ -101,6 +160,12 @@ export class Volume {
   readonly registry: Registry;
   readonly dirThreshold: number;
   readonly maxRetries: number;
+  saveAttempts: number;
+  retryDelayMs: number;
+  optimistic: boolean;
+  onConflict: MergeOptions["onConflict"];
+  onSave?: (event: SaveEvent) => void;
+  pending?: PendingSaveStore;
 
   #now: () => number;
   #encryption?: EncryptionOptions;
@@ -135,6 +200,12 @@ export class Volume {
     this.registry = options.registry;
     this.dirThreshold = options.dirThreshold ?? DEFAULT_DIR_THRESHOLD;
     this.maxRetries = options.maxRetries ?? 5;
+    this.saveAttempts = options.saveAttempts ?? 4;
+    this.retryDelayMs = options.retryDelayMs ?? 2000;
+    this.optimistic = options.optimistic ?? false;
+    this.onConflict = options.onConflict ?? "resolve";
+    if (options.onSave) this.onSave = options.onSave;
+    if (options.pending) this.pending = options.pending;
     this.#now = options.now ?? (() => Date.now());
     if (options.encryption && "key" in options.encryption) this.#perFileKey = options.encryption.key;
     else this.#encryption = options.encryption;
@@ -177,9 +248,16 @@ export class Volume {
 
   async put(path: string, data: Uint8Array | ReadableStream<Uint8Array>, opts?: PutOptions): Promise<Stat> {
     const now = this.#now();
-    const file = await this.#upload(data, opts, now);
+    this.#incoming++;
+    let file: Omit<FileNode, "type" | "name">;
+    try {
+      file = await this.#upload(data, opts, now);
+    } catch (error) {
+      this.#intakeDone();
+      throw error;
+    }
     let stat: Stat | undefined;
-    await this.#edit((tree) => {
+    const edited = this.#edit((tree) => {
       const next = putFile(tree, path, file, now);
       const norm = normalizePath(path);
       const node = find(next, norm);
@@ -187,6 +265,8 @@ export class Volume {
       stat = toStat(node, norm, this.name);
       return next;
     });
+    this.#intakeDone();
+    await edited;
     if (!stat) throw new Error("put did not produce a file");
     return stat;
   }
@@ -496,18 +576,118 @@ export class Volume {
     return file;
   }
 
-  async #edit(mutate: (tree: DirNode) => DirNode): Promise<void> {
-    if (this.#txDepth === 0) {
-      await this.#reload();
+  /** Change the save behaviour after open (the app opens volumes inside the session helper). */
+  configure(options: Pick<OpenVolumeOptions, "optimistic" | "onSave" | "pending" | "saveAttempts" | "retryDelayMs" | "onConflict">): void {
+    if (options.optimistic !== undefined) this.optimistic = options.optimistic;
+    if (options.onSave) this.onSave = options.onSave;
+    if (options.pending) this.pending = options.pending;
+    if (options.saveAttempts !== undefined) this.saveAttempts = options.saveAttempts;
+    if (options.retryDelayMs !== undefined) this.retryDelayMs = options.retryDelayMs;
+    if (options.onConflict) this.onConflict = options.onConflict;
+  }
+
+  /** Resolves when every save so far is confirmed on chain (or has rolled back). Optimistic saves finish in the background. */
+  async settled(): Promise<void> {
+    while (this.#flushing || this.#queue.length || this.#background.size) {
+      await Promise.all([this.#flushing, ...this.#background]);
+    }
+  }
+
+  #queue: { mutate: (tree: DirNode) => DirNode; resolve: () => void; reject: (error: unknown) => void }[] = [];
+  #flushing: Promise<void> | null = null;
+  #background = new Set<Promise<void>>();
+  /** Uploads still being prepared locally (hashing / sealing): their edit joins the next batch. */
+  #incoming = 0;
+  #intakeWaiters: (() => void)[] = [];
+
+  #intakeDone(): void {
+    this.#incoming = Math.max(0, this.#incoming - 1);
+    if (this.#incoming === 0) for (const wake of this.#intakeWaiters.splice(0)) wake();
+  }
+
+  /**
+   * Edits made outside `tx` are queued and applied, in order, onto the latest manifest in one commit: several uploads,
+   * or a rename and a move, issued together become one piece and one add-pieces transaction.
+   */
+  #edit(mutate: (tree: DirNode) => DirNode): Promise<void> {
+    if (this.#txDepth > 0) {
+      const current = this.#pending ?? this.#baseTree;
+      this.#pending = mutate(current);
+      return Promise.resolve();
+    }
+    return new Promise<void>((resolve, reject) => {
+      this.#queue.push({ mutate, resolve, reject });
+      this.#flushing ??= this.#drain();
+    });
+  }
+
+  async #drain(): Promise<void> {
+    try {
+      await this.#drainLoop();
+    } finally {
+      // Synchronously with the loop ending, so an edit issued by a resolved caller starts a new drain.
+      this.#flushing = null;
+    }
+  }
+
+  async #drainLoop(): Promise<void> {
+    // Let edits issued in the same tick, and uploads still being prepared, join the batch.
+    await Promise.resolve();
+    while (this.#queue.length) {
+      while (this.#incoming > 0) await new Promise<void>((resolve) => this.#intakeWaiters.push(resolve));
+      const batch = this.#queue.splice(0);
+      try {
+        await this.#reload();
+      } catch (error) {
+        for (const op of batch) op.reject(error);
+        continue;
+      }
       const basePiece = this.#basePiece;
       const baseTree = this.#baseTree;
-      const next = mutate(baseTree);
-      if (sameTree(baseTree, next)) return;
-      await this.#commitTree(basePiece, baseTree, next);
-      return;
+      let tree = baseTree;
+      const applied: typeof batch = [];
+      for (const op of batch) {
+        try {
+          tree = op.mutate(tree);
+          applied.push(op);
+        } catch (error) {
+          op.reject(error);
+        }
+      }
+      if (sameTree(baseTree, tree)) {
+        for (const op of applied) op.resolve();
+        continue;
+      }
+      try {
+        this.#emit({ type: "saving", ops: applied.length });
+        await this.#commitTree(basePiece, baseTree, tree);
+        for (const op of applied) op.resolve();
+      } catch (error) {
+        this.#emit({ type: "failed", error: message(error) });
+        for (const op of applied) op.reject(error);
+      }
     }
-    const current = this.#pending ?? this.#baseTree;
-    this.#pending = mutate(current);
+  }
+
+  #emit(event: SaveEvent): void {
+    try {
+      this.onSave?.(event);
+    } catch {
+      // A UI listener must never break a save.
+    }
+  }
+
+  async #retrying<T>(stage: "upload" | "commit" | "confirm", run: () => Promise<T>): Promise<T> {
+    for (let attempt = 1; ; attempt++) {
+      try {
+        return await run();
+      } catch (error) {
+        if (error instanceof RegistryCasConflict || PERMANENT.test(message(error)) || attempt >= this.saveAttempts) throw error;
+        const delayMs = Math.min(this.retryDelayMs * 2 ** (attempt - 1), 15_000);
+        this.#emit({ type: "retry", stage, attempt, delayMs, error: message(error) });
+        await sleep(delayMs);
+      }
+    }
   }
 
   async #read(): Promise<DirNode> {
@@ -529,46 +709,271 @@ export class Volume {
     this.#loaded = true;
   }
 
-  async #commitTree(basePiece: string, baseTree: DirNode, next: DirNode): Promise<void> {
+  async #commitTree(basePiece: string, baseTree: DirNode, next: DirNode, background = false): Promise<void> {
+    // An earlier optimistic save must be confirmed (or rolled back) before building on it.
+    while (!background && this.#background.size) await Promise.all([...this.#background]);
     let prevPiece = basePiece;
     let base = baseTree;
     let ours = next;
+    const stagedIds = new Set<string>();
+    const fail = async (error: unknown): Promise<never> => {
+      for (const id of stagedIds) await this.#clearPending(id, "");
+      throw error;
+    };
     for (let attempt = 1; attempt <= this.maxRetries; attempt++) {
-      const pieceCid = await this.#storeRoot(ours, prevPiece);
+      const baseVersion = this.#baseVersion;
+      let staged: StagedRoot;
       try {
-        // A lagging RPC node ("future epoch", header not found) is transient: wait for it. If a
-        // retried commit had already landed, the next attempt sees a CAS conflict and merges.
-        const record = await retryTransient(() =>
-          this.registry.commit({
-            owner: this.owner,
-            ns: this.ns,
-            key: this.key,
-            pieceCid: pieceCidToBytes(pieceCid),
-            prevPieceCid: pieceCidToBytes(prevPiece),
-          }),
-        );
+        staged = await this.#retrying("upload", () => this.#storeRoot(ours, prevPiece, stagedIds));
+      } catch (error) {
+        return fail(error);
+      }
+      const pieceCid = staged.pieceCid;
+      this.#emit({ type: "parked", pieceCid });
+      try {
+        const committing = this.#startCommit(pieceCid, prevPiece);
+        // Optimistic: the save is shown once the piece is parked and the commit is broadcast.
+        if (this.optimistic) await Promise.race([committing.submitted, committing.done.then(() => undefined)]);
+        const record = this.optimistic ? await committing.settledEarly() : await committing.done;
+        const committedOn = this.#baseVersion;
         this.#basePiece = pieceCid;
         // The record's version can come from a lagging head read (no decodable event in the receipt):
         // our commit is at least one past the version we built on.
-        const committedOn = this.#baseVersion;
-        this.#baseVersion = record.version > committedOn ? record.version : committedOn + 1n;
+        this.#baseVersion = record ? (record.version > committedOn ? record.version : committedOn + 1n) : committedOn + 1n;
         this.#baseTree = ours;
         this.#loaded = true;
         this.#cache.set(pieceCid, ours);
+        this.#emit({ type: "committed", pieceCid });
+        if (this.optimistic && (!record || staged.confirmed)) this.#followUp({ staged, committing, prevPiece, base, ours, baseVersion });
+        else {
+          void this.#clearPending(staged.id, pieceCid);
+          this.#emit({ type: "confirmed", pieceCid });
+        }
         return;
       } catch (error) {
-        if (!(error instanceof RegistryCasConflict)) throw error;
-        if (attempt === this.maxRetries) throw new CasRetryError(this.maxRetries);
+        if (!(error instanceof RegistryCasConflict)) return fail(error);
+        if (attempt === this.maxRetries) return fail(new CasRetryError(this.maxRetries));
         const theirCid = bytesToPieceCid(error.currentPieceCid);
+        if (theirCid === pieceCid) {
+          // Our earlier attempt had landed after all.
+          this.#basePiece = pieceCid;
+          this.#baseVersion = error.currentVersion;
+          this.#baseTree = ours;
+          this.#cache.set(pieceCid, ours);
+          return;
+        }
         const theirs = theirCid === "" ? emptyDir() : await this.#load(theirCid);
-        ours = mergeTrees(base, ours, theirs);
+        ours = mergeTrees(base, ours, theirs, { onConflict: this.onConflict });
         base = theirs;
         prevPiece = theirCid;
       }
     }
   }
 
-  async #storeRoot(dir: DirNode, prev: string): Promise<string> {
+  /** Broadcast the registry commit. `submitted` fires once it is on the wire, `done` when it is mined. */
+  #startCommit(pieceCid: string, prevPiece: string): CommitHandle {
+    let markSubmitted: () => void = () => undefined;
+    const submitted = new Promise<void>((resolve) => (markSubmitted = resolve));
+    const done = this.#retrying("commit", () =>
+      retryTransient(() =>
+        this.registry.commit({
+          owner: this.owner,
+          ns: this.ns,
+          key: this.key,
+          pieceCid: pieceCidToBytes(pieceCid),
+          prevPieceCid: pieceCidToBytes(prevPiece),
+          onSubmitted: markSubmitted,
+        }),
+      ),
+    );
+    done.catch(() => undefined);
+    let result: Awaited<typeof done> | undefined;
+    let failure: unknown;
+    let finished = false;
+    done.then(
+      (record) => {
+        result = record;
+        finished = true;
+      },
+      (error: unknown) => {
+        failure = error;
+        finished = true;
+      },
+    );
+    return {
+      submitted,
+      done,
+      /** The record if already mined; `undefined` if only broadcast (it keeps going in `done`); throws if it failed. */
+      async settledEarly() {
+        await Promise.resolve();
+        if (finished && failure !== undefined) throw failure;
+        return finished ? result : undefined;
+      },
+    };
+  }
+
+  /** Confirm an optimistic save in the background: retry what failed, roll back if it cannot succeed. */
+  #followUp(job: {
+    staged: StagedRoot;
+    committing: CommitHandle;
+    prevPiece: string;
+    base: DirNode;
+    ours: DirNode;
+    baseVersion: bigint;
+  }): void {
+    const { staged, committing } = job;
+    const run = async (): Promise<void> => {
+      try {
+        let failure: unknown;
+        const [putOk, commitOk] = await Promise.all([
+          (staged.confirmed ?? Promise.resolve()).then(() => true, (error: unknown) => ((failure = error), false)),
+          committing.done.then(() => true, (error: unknown) => ((failure = error), false)),
+        ]);
+        if (!putOk) {
+          // The provider's confirmation failed: upload the same piece again (same CID) and wait for it.
+          await this.#retrying("confirm", async () => {
+            await this.storage.put(staged.car, staged.metadata ? { metadata: staged.metadata } : undefined);
+          });
+        }
+        if (!commitOk && !(failure instanceof RegistryCasConflict)) {
+          const head = await this.registry.head(this.owner, this.ns, this.key);
+          if (bytesToPieceCid(head.pieceCid) !== staged.pieceCid) {
+            await this.#retrying("commit", async () => {
+              await retryTransient(() =>
+                this.registry.commit({
+                  owner: this.owner,
+                  ns: this.ns,
+                  key: this.key,
+                  pieceCid: pieceCidToBytes(staged.pieceCid),
+                  prevPieceCid: pieceCidToBytes(job.prevPiece),
+                }),
+              );
+            });
+          }
+        } else if (!commitOk) {
+          // The contract's compare-and-swap lost a race after broadcast: merge onto the new head.
+          await this.#recommitMerged(job.base, job.ours);
+        }
+        await this.#clearPending(staged.id, staged.pieceCid);
+        this.#emit({ type: "confirmed", pieceCid: staged.pieceCid });
+      } catch (error) {
+        await this.#rollback(job, error);
+      }
+    };
+    const tracked = run().catch(() => undefined);
+    this.#background.add(tracked);
+    void tracked.finally(() => this.#background.delete(tracked));
+  }
+
+  async #recommitMerged(base: DirNode, ours: DirNode): Promise<void> {
+    const head = await this.registry.head(this.owner, this.ns, this.key);
+    const theirCid = bytesToPieceCid(head.pieceCid);
+    const theirs = theirCid === "" ? emptyDir() : await this.#load(theirCid);
+    const merged = mergeTrees(base, ours, theirs, { onConflict: this.onConflict });
+    this.#basePiece = theirCid;
+    this.#baseVersion = head.version;
+    this.#baseTree = theirs;
+    await this.#commitTreeNow(theirCid, theirs, merged);
+  }
+
+  /** A confirmed (non-optimistic) commit used by recovery paths. */
+  async #commitTreeNow(basePiece: string, baseTree: DirNode, next: DirNode): Promise<void> {
+    const saved = this.optimistic;
+    this.optimistic = false;
+    try {
+      await this.#commitTree(basePiece, baseTree, next, true);
+    } finally {
+      this.optimistic = saved;
+    }
+  }
+
+  /** The save could not be completed: take our change back out of the shown tree and tell the UI. */
+  async #rollback(job: { staged: { pieceCid: string; id: string }; prevPiece: string; base: DirNode; ours: DirNode; baseVersion: bigint }, cause: unknown): Promise<void> {
+    await this.#clearPending(job.staged.id, job.staged.pieceCid);
+    try {
+      const head = await this.registry.head(this.owner, this.ns, this.key);
+      const headCid = bytesToPieceCid(head.pieceCid);
+      if (headCid === job.staged.pieceCid) {
+        // Nobody built on our commit: point the registry back at the manifest we started from (no upload needed).
+        const record = await this.#retrying("commit", () =>
+          retryTransient(() =>
+            this.registry.commit({
+              owner: this.owner,
+              ns: this.ns,
+              key: this.key,
+              pieceCid: pieceCidToBytes(job.prevPiece),
+              prevPieceCid: pieceCidToBytes(job.staged.pieceCid),
+            }),
+          ),
+        );
+        this.#basePiece = job.prevPiece;
+        this.#baseVersion = record.version > head.version ? record.version : head.version + 1n;
+        this.#baseTree = job.base;
+      } else if (head.version > job.baseVersion) {
+        // Our commit landed (or others built on it): commit the inverse of our change.
+        const latest = headCid === "" ? emptyDir() : await this.#load(headCid);
+        const target = mergeTrees(job.ours, job.base, latest, { onConflict: this.onConflict });
+        this.#basePiece = headCid;
+        this.#baseVersion = head.version;
+        this.#baseTree = latest;
+        await this.#commitTreeNow(headCid, latest, target);
+      } else {
+        // The commit never landed: step the local view back to what the chain has.
+        this.#basePiece = bytesToPieceCid(head.pieceCid);
+        this.#baseVersion = head.version;
+        this.#baseTree = headCid === "" ? emptyDir() : await this.#load(headCid);
+      }
+    } catch {
+      // The chain is unreachable: force the next read to reload from it.
+      this.#loaded = false;
+    }
+    this.#emit({ type: "rolled-back", pieceCid: job.staged.pieceCid, error: message(cause) });
+  }
+
+  async #clearPending(id: string, _pieceCid: string): Promise<void> {
+    try {
+      await this.pending?.remove(id);
+    } catch {
+      // The record is only a reload aid.
+    }
+  }
+
+  /**
+   * Finish saves a previous page load left unconfirmed: upload each piece again (same CID), then make the registry
+   * head include it, merging onto whatever others committed since.
+   */
+  async resumePending(): Promise<number> {
+    if (!this.pending) return 0;
+    let resumed = 0;
+    for (let rec of await this.pending.list()) {
+      try {
+        await this.#reload();
+        const put = await this.#retrying("upload", () => this.storage.put(rec.car, rec.metadata ? { metadata: rec.metadata } : undefined));
+        rec = { ...rec, pieceCid: put.pieceCid };
+        const head = await this.registry.head(this.owner, this.ns, this.key);
+        const headCid = bytesToPieceCid(head.pieceCid);
+        if (headCid !== rec.pieceCid) {
+          const ours = await this.#load(rec.pieceCid);
+          const base = rec.prevPiece === "" ? emptyDir() : await this.#load(rec.prevPiece);
+          const theirs = headCid === "" ? emptyDir() : await this.#load(headCid);
+          const merged = mergeTrees(base, ours, theirs, { onConflict: this.onConflict });
+          this.#basePiece = headCid;
+          this.#baseVersion = head.version;
+          this.#baseTree = theirs;
+          this.#loaded = true;
+          await this.#commitTreeNow(headCid, theirs, merged);
+        }
+        await this.pending.remove(rec.id);
+        this.#emit({ type: "resumed", pieceCid: rec.pieceCid });
+        resumed++;
+      } catch (error) {
+        this.#emit({ type: "failed", error: message(error) });
+      }
+    }
+    return resumed;
+  }
+
+  async #storeRoot(dir: DirNode, prev: string, stagedIds?: Set<string>): Promise<StagedRoot> {
     const t = Math.floor(this.#now() / 1000);
     const stored = await this.#persistDir(dir, true, { prev, t });
     if (!stored.root) throw new Error("root manifest was not stored");
@@ -581,7 +986,14 @@ export class Volume {
       version: this.#baseVersion + 1n,
       encrypted: Boolean(this.#encryption || this.#perFileKey),
     });
-    const uploaded = await this.storage.put(car, { metadata });
+    const id = `${this.owner}:${this.name}:${stored.root}`;
+    const early = this.optimistic ? { early: true } : {};
+    const putOptions: PutPieceOptions = { metadata, ...early };
+    stagedIds?.add(id);
+    // Keep the exact piece until the chain confirms it, so a reload can finish the save.
+    if (this.pending) await this.pending.save({ id, pieceCid: "", prevPiece: prev, car, metadata }).catch(() => undefined);
+    const uploaded = await this.storage.put(car, putOptions);
+    if (this.pending) await this.pending.save({ id, pieceCid: uploaded.pieceCid, prevPiece: prev, car, metadata }).catch(() => undefined);
     const decoded = decodeCar(car);
     this.#pieceBytes.set(uploaded.pieceCid, car);
     this.#ranges.set(uploaded.pieceCid, decoded.ranges);
@@ -589,7 +1001,7 @@ export class Volume {
     stampLocated(dir, uploaded.pieceCid, stored.blocks);
     for (const cid of stored.blocks.keys()) this.#blobs.delete(cid);
     this.#rootMeta.set(uploaded.pieceCid, { prev, t });
-    return uploaded.pieceCid;
+    return { pieceCid: uploaded.pieceCid, id, car, metadata, ...(uploaded.confirmed ? { confirmed: uploaded.confirmed } : {}) };
   }
 
   async #persistDir(dir: DirNode, isRoot: boolean, root?: { prev: string; t: number }): Promise<{ root?: string; entries: ManifestEntry[]; size: number; blocks: Map<string, Uint8Array> }> {

@@ -30,7 +30,7 @@ export { MIN_PIECE_BYTES, padPiece, unpadPiece, withPiecePadding } from "./pad.j
 export { MemoryStorage, createMemoryStorage } from "./storage/memory.js";
 export { createSynapseStorage, fundingShortfall } from "./storage/synapse.js";
 export type { ReplicationNotice, SynapseStorageOptions } from "./storage/synapse.js";
-export type { PutPieceOptions, Storage } from "./storage/types.js";
+export type { PutPieceOptions, PutResult, Storage } from "./storage/types.js";
 export type {
   AdoptRef,
   ContentEnc,
@@ -46,7 +46,8 @@ export type {
   SynapseLike,
 } from "./types.js";
 export { DEFAULT_DIR_THRESHOLD, Volume, openVolume } from "./volume.js";
-export type { OpenVolumeOptions } from "./volume.js";
+export type { OpenVolumeOptions, PendingSave, PendingSaveStore, SaveEvent } from "./volume.js";
+export type { MergeOptions } from "./merge.js";
 export {
   buildFixtureCar,
   cidToString as unixfsCidToString,

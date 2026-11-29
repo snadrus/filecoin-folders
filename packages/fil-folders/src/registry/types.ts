@@ -18,6 +18,8 @@ export interface RegistryCommit {
   key: Hex;
   pieceCid: Uint8Array;
   prevPieceCid: Uint8Array;
+  /** Called once the transaction is broadcast, before it is mined. Lets a caller show the save while the chain catches up. */
+  onSubmitted?: (txHash?: Hex) => void;
 }
 
 export interface Registry {

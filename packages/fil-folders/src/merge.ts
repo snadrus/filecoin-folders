@@ -29,13 +29,26 @@ type Flat = FlatDir | FlatFile;
  * Non-overlapping edits apply. The same resulting content on both sides applies.
  * Everything else, including a delete beside a new child, is a conflict.
  */
-export function mergeTrees(base: DirNode, ours: DirNode, theirs: DirNode): DirNode {
+export interface MergeOptions {
+  /**
+   * What to do with an entry both sides changed differently.
+   * `"resolve"` (default) keeps everything deterministically: a delete beside an edit keeps the edit; two
+   * edits of one existing file keep the later (mtime, then piece CID); two new entries with one name keep
+   * both, the later one renamed to `name (conflict xxxxxx).ext`; a parent deleted beside a new child is
+   * recreated. `"throw"` raises {@link CasConflictError}.
+   */
+  onConflict?: "resolve" | "throw";
+}
+
+export function mergeTrees(base: DirNode, ours: DirNode, theirs: DirNode, options: MergeOptions = {}): DirNode {
+  const resolve = (options.onConflict ?? "resolve") === "resolve";
   const baseMap = flatten(base);
   const oursMap = flatten(ours);
   const theirsMap = flatten(theirs);
   const paths = new Set<string>([...baseMap.keys(), ...oursMap.keys(), ...theirsMap.keys()]);
   const out = new Map(baseMap);
   const conflicts: string[] = [];
+  const renamed: { path: string; node: Flat }[] = [];
 
   for (const path of [...paths].sort()) {
     const before = baseMap.get(path);
@@ -56,12 +69,67 @@ export function mergeTrees(base: DirNode, ours: DirNode, theirs: DirNode): DirNo
       setOrDelete(out, path, later(our, their));
       continue;
     }
-    conflicts.push(path);
+    if (!resolve) {
+      conflicts.push(path);
+      continue;
+    }
+    const kept = resolveConflict(before, our, their);
+    setOrDelete(out, path, kept.keep);
+    if (kept.other) renamed.push({ path, node: kept.other });
   }
+  for (const { path, node } of renamed) out.set(freeName(out, path, node), node);
+  if (resolve) repairParents(out);
 
   if (conflicts.length === 0) conflicts.push(...brokenParents(out));
   if (conflicts.length > 0) throw new CasConflictError([...new Set(conflicts)].sort());
   return unflatten(out, Math.max(base.mtime, ours.mtime, theirs.mtime));
+}
+
+/** Deterministic and symmetric: the same answer whichever side is "ours". */
+function resolveConflict(before: Flat | undefined, our: Flat | undefined, their: Flat | undefined): { keep: Flat | undefined; other?: Flat } {
+  if (!our || !their) return { keep: our ?? their };
+  if (our.type === "file" && their.type === "file") {
+    const [first, second] = order(our, their);
+    return before?.type === "file" ? { keep: second } : { keep: first, other: second };
+  }
+  // A directory keeps the name; the file beside it is renamed.
+  if (our.type === "dir" && their.type === "file") return { keep: our, other: their };
+  if (our.type === "file" && their.type === "dir") return { keep: their, other: our };
+  return { keep: our.mtime >= their.mtime ? our : their };
+}
+
+function order(a: FlatFile, b: FlatFile): [FlatFile, FlatFile] {
+  if (a.mtime !== b.mtime) return a.mtime < b.mtime ? [a, b] : [b, a];
+  return a.pieceCid <= b.pieceCid ? [a, b] : [b, a];
+}
+
+function freeName(map: Map<string, Flat>, path: string, node: Flat): string {
+  const tag = node.type === "file" ? node.pieceCid.slice(-6) : "dir";
+  const name = baseName(path);
+  const dot = name.lastIndexOf(".");
+  const stem = dot > 0 ? name.slice(0, dot) : name;
+  const ext = dot > 0 ? name.slice(dot) : "";
+  const parent = parentPath(path);
+  for (let n = 0; ; n++) {
+    const label = `${stem} (conflict ${tag}${n ? `-${n}` : ""})${ext}`;
+    const next = parent === "/" ? `/${label}` : `${parent}/${label}`;
+    if (!map.has(next)) return next;
+  }
+}
+
+/** A directory deleted beside a new child comes back (data is never dropped by a merge). */
+function repairParents(map: Map<string, Flat>): void {
+  for (const path of [...map.keys()].sort((a, b) => a.split("/").length - b.split("/").length)) {
+    const node = map.get(path)!;
+    let parent = parentPath(path);
+    while (parent !== "/") {
+      const have = map.get(parent);
+      if (have?.type === "dir") break;
+      if (have?.type === "file") map.set(freeName(map, parent, have), have);
+      map.set(parent, { type: "dir", mtime: node.mtime });
+      parent = parentPath(parent);
+    }
+  }
 }
 
 function setOrDelete(map: Map<string, Flat>, path: string, node: Flat | undefined): void {
