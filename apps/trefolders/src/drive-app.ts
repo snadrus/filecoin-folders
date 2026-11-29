@@ -3313,7 +3313,7 @@ function errorText(error: unknown): string {
       ? `Couldn't save. Conflicting changes at ${error.paths.join(", ")}.`
       : "Couldn't save because of a conflicting edit.";
   }
-  return error instanceof Error ? error.message : "Something went wrong.";
+  return friendlyError(error) || "Something went wrong.";
 }
 
 function readJson<T>(key: string): T | null {

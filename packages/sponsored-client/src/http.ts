@@ -12,10 +12,31 @@ export class SponsorRateLimitError extends Error {
   }
 }
 
+/** Structured sponsor HTTP error. Preserves status, `code`, and extras (availableUsdfc, stage, …). */
+export class SponsorCallError extends Error {
+  readonly code?: string;
+  readonly extra: Record<string, unknown>;
+  constructor(
+    message: string,
+    readonly status: number,
+    readonly path: string,
+    extra: Record<string, unknown> = {},
+  ) {
+    super(message);
+    this.name = "SponsorCallError";
+    this.extra = extra;
+    this.code = typeof extra.code === "string" ? extra.code : undefined;
+  }
+}
+
 /** Dropped fetches, browser net changes, and brief 5xx — not 4xx (except 429, handled separately). */
 const TRANSIENT_FETCH = /Failed to fetch|fetch failed|NetworkError|ERR_NETWORK_CHANGED|ERR_INTERNET_DISCONNECTED|Load failed|The request took too long|TimeoutError|ECONNRESET|ETIMEDOUT|socket hang up|Sponsor .+ failed \(50[234]\)/i;
 
 export function isTransientSponsorError(error: unknown): boolean {
+  if (error instanceof SponsorCallError) {
+    if (error.status < 500 || error.code === "dataset_open_failed" || error.code === "insufficient_credits") return false;
+    return error.status === 502 || error.status === 503 || error.status === 504;
+  }
   if (error instanceof TypeError && /fetch|network/i.test(error.message)) return true;
   const text = error instanceof Error ? error.message : String(error ?? "");
   return TRANSIENT_FETCH.test(text);
@@ -54,12 +75,15 @@ async function sponsorCallOnce<T>(path: string, body?: unknown, chain?: ChainCho
     headers: { "content-type": "application/json" },
     ...(body === undefined ? {} : { body: JSON.stringify(body, (_, value) => (typeof value === "bigint" ? value.toString() : value)) }),
   });
-  const json = (await response.json().catch(() => ({}))) as T & { error?: string; limit?: string; retryAfter?: number };
+  const json = (await response.json().catch(() => ({}))) as T & { error?: string; code?: string; limit?: string; retryAfter?: number };
   if (response.status === 429) {
     const retryAfter = Number(response.headers.get("Retry-After") || json.retryAfter || 60);
     throw new SponsorRateLimitError(json.error || "rate limited", Number.isFinite(retryAfter) ? retryAfter : 60, json.limit);
   }
-  if (!response.ok) throw new Error(json.error || `Sponsor ${path} failed (${response.status})`);
+  if (!response.ok) {
+    const { error, ...extra } = json as { error?: string } & Record<string, unknown>;
+    throw new SponsorCallError(error || `Sponsor ${path} failed (${response.status})`, response.status, path, extra);
+  }
   return json;
 }
 
