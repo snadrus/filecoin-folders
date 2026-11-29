@@ -117,6 +117,7 @@ against FOC devnet; `unit:`/`e2e:`/`forge:` = existing suites (`apps/trefolders/
 | R-UX-08 | Accessibility and perf budgets hold on the main pages. | S70s | e2e-stories:a11y, perf |
 | R-UX-09 | All user stories S01–S75 have a story test. | docs/user-stories.md | e2e-stories:trefolders (partial) |
 | R-UX-10 | The drive opens right after Stripe confirms; chain steps (assign, session key, finality) show as background progress, not a blocking wait. | A 2026-11-28; af8b9f7 | devnet:20-sponsor (sponsor: /credits done + dataSetId instantly, sessionSigners may still be 0, finality in background); unit:sponsor-backend; UI: NONE |
+| R-SESSION-01 | A session key stays in the browser across reloads (no chain wait). A fresh browser/device signs in with its passkey: the sponsor accepts the new session key off-chain at once and registers it on chain in the background (server-retried, background progress). POST /execute never answers 500 for the relay's own nonce collisions or after broadcast; session-signed calls wait for the grant to land. Scope unchanged: dataset/piece work only, no USDFC movement. | A 2026-11-28 (t125u) | devnet:20-sponsor; unit:sponsor-backend; UI: NONE |
 
 ## Collaborative editing (Collab-Edit owns code)
 

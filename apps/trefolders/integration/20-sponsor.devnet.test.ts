@@ -148,6 +148,30 @@ describe.skipIf(!run)("sponsor on devnet", () => {
     expect(await dn.pub.getTransactionCount({ address: session.address })).toBe(0);
   });
 
+  // GEL-11 (Andy t125u, A 2026-11-28): a fresh browser/device signs in with its passkey; the sponsor accepts the new session
+  // key off-chain at once and registers it on chain in the background, so the drive opens without the ~70s chain wait.
+  it("R-SESSION-01: a new passkey-signed session key is accepted off-chain at once (POST /dataset authenticates) and lands on chain in the background", async () => {
+    const fresh = sessionIdentity(account);
+    const started = Date.now();
+    const out = await relay(sp, account, buyer, { target: account, data: addSessionKeyData(fresh.address, BigInt(Math.floor(Date.now() / 1000) + 7 * 86_400)) });
+    expect(out.status, JSON.stringify(out.json)).toBe(200);
+    const elapsedMs = Date.now() - started;
+    expect(out.json.hash).toMatch(/^0x[0-9a-f]{64}$/);
+    const record = Object.values(sp.sponsor.state.users).find((u) => u.account && getAddress(u.account) === account);
+    expect(record?.grantedSessions?.[fresh.address.toLowerCase()]).toMatchObject({ hash: out.json.hash });
+    // Accepted by the sponsor before (or without waiting for) the chain: bad metadata is a 400, never a 401/403.
+    const accepted = await sp.signed("/dataset", fresh, { metadata: { source: "attacker" } });
+    expect(accepted.status, JSON.stringify(accepted.json)).toBe(400);
+    expect((await mined(out.json.hash!)).status).toBe("success");
+    expect(await dn.pub.readContract({ address: account, abi: accountAbi, functionName: "sessionSigners", args: [fresh.address] })).toBeGreaterThan(0n);
+    // The server settles the grant in the background.
+    for (let i = 0; i < 40 && record?.grantedSessions?.[fresh.address.toLowerCase()]?.status !== "landed"; i++) await new Promise((r) => setTimeout(r, 500));
+    expect(record?.grantedSessions?.[fresh.address.toLowerCase()]?.status).toBe("landed");
+    console.log(`[R-SESSION-01] /execute(addSessionKey) answered in ${elapsedMs}ms (before chain confirmation)`);
+    // The key is scoped like any session key: it can never move USDFC through the sponsor.
+    expect(await dn.pub.getBalance({ address: fresh.address })).toBe(0n);
+  });
+
   it("R-DS-04: POST /dataset refuses any metadata other than exactly read=restricted, foc/enc=1, foc/gkid, foc/kc", async () => {
     const bad: Record<string, string>[] = [
       { ...privateMeta(), extra: "1" },

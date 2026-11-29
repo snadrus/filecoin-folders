@@ -174,6 +174,8 @@ export interface LiveOnboardingOptions {
 
 export function createLiveOnboarding(options: LiveOnboardingOptions = {}): OnboardingIO {
   const confirmedLogins = new Map<string, number>();
+  /** Session keys whose addSessionKey is still landing on chain (background), by address. */
+  const sessionLanding = new Map<string, Promise<void>>();
   let wallets: AnnouncedWallet[] = [];
   let provider: Eip1193Provider | null = null;
   let root: Address | null = null;
@@ -1035,7 +1037,7 @@ export function createLiveOnboarding(options: LiveOnboardingOptions = {}): Onboa
           volumeName: input.volumeName,
           datasetId: datasetId || undefined,
           payer,
-          wrapStorage: (storage) => withProviderFallback(storage, input.chain),
+          wrapStorage: (storage) => gateWrites(input.chain, withProviderFallback(storage, input.chain)),
           wrapRegistry: (registry) => {
             const observed = observeRegistry(registry);
             cas = observed.cas;
@@ -1055,7 +1057,7 @@ export function createLiveOnboarding(options: LiveOnboardingOptions = {}): Onboa
               session: loadSession(chain.id, address),
               volumeName: input.volumeName,
               storageOptions: { dataSetId: BigInt(id), onReplication: onReplication as never },
-              wrap: (inner) => inner,
+              wrap: (inner) => gateWrites(input.chain, inner),
               prompt: (intent, run) => withWalletIntent(intent as never, run),
             }),
           encryption: input.encrypt
@@ -1367,11 +1369,45 @@ export function createLiveOnboarding(options: LiveOnboardingOptions = {}): Onboa
       return;
     }
     signatures += SIGNATURES.sessionLogin;
-    const receipt = await watchReceipt(choice, hash, "session", report);
-    if (receipt.status !== "success") throw new Error("Session key login failed.");
-    report?.({ flow: "session", phase: "done", hash });
+    // The sponsor already accepted this key off-chain and registers it on chain in the background (server-retried):
+    // keep the session now, open the drive at once, and show the chain step as background progress. Writes that the
+    // provider verifies on chain wait for it (gateWrites); a revert drops the key again.
     saveSession({ v: 1, chainId: chain.id, root: account, privateKey, sessionAddress, expiry: expiresAt.toString() });
     confirmedLogins.set(sessionAddress.toLowerCase(), Date.now());
+    const landing = (async () => {
+      try {
+        const receipt = await watchReceipt(choice, hash!, "session", report);
+        if (receipt.status !== "success") {
+          clearSession(chain.id, account);
+          confirmedLogins.delete(sessionAddress.toLowerCase());
+          report?.({ flow: "session", phase: "signing", label: "Session key was not registered; sign in again" });
+          return;
+        }
+        report?.({ flow: "session", phase: "done", hash });
+      } catch {
+        // Not confirmed in time: the sponsor keeps retrying; the next write or reload re-checks on chain.
+      } finally {
+        sessionLanding.delete(sessionAddress.toLowerCase());
+      }
+    })();
+    sessionLanding.set(sessionAddress.toLowerCase(), landing);
+  }
+
+  /** Wait (bounded) for the stored session key's background registration before a write the provider verifies on chain. */
+  async function sessionLanded(choice: ChainChoice, address: Address): Promise<void> {
+    const stored = loadSession(chainOf(choice).id, address);
+    const pending = stored && sessionLanding.get(stored.sessionAddress.toLowerCase());
+    if (pending) await Promise.race([pending, new Promise((resolve) => setTimeout(resolve, 150_000))]);
+  }
+
+  function gateWrites<T extends { put?: unknown }>(choice: ChainChoice, storage: T): T {
+    const put = (storage as { put?: (...args: unknown[]) => Promise<unknown> }).put;
+    if (typeof put !== "function") return storage;
+    (storage as { put: (...args: unknown[]) => Promise<unknown> }).put = async (...args: unknown[]) => {
+      await sessionLanded(choice, owner());
+      return put.apply(storage, args);
+    };
+    return storage;
   }
 
   /**
