@@ -67,7 +67,7 @@ import { discoverWallets, safeOn, type AnnouncedWallet } from "./eip6963.js";
 import { createPasskey, findExistingPasskey, encodeContractAssertion, passkeyAssert, type PasskeyPublicKey } from "./passkey.js";
 import { activeProviderUrls } from "./filecoin-api.js";
 import { createDatasetMetadata, noteVisibility, privateEnter, savePendingPrivate } from "./private/enter.js";
-import { datasetIdFromCredit, POOL_PLACEHOLDER_GKID, POOL_PLACEHOLDER_KC } from "./private/pool-placeholder.js";
+import { datasetIdFromCredit } from "./private/pool-placeholder.js";
 import { privateCreateMetadata, type WalletSigner } from "./private/private-volume.js";
 import { PASSKEY_UNLOCK_INTENT, lockPasskeyOwners, passkeyPrivateSigner } from "./private/key-source.js";
 import { knownVisibility } from "./private/visibility.js";
@@ -248,8 +248,6 @@ export function createLiveOnboarding(options: LiveOnboardingOptions = {}): Onboa
     noteVisibility(chainId, id, {
       read: "restricted",
       "foc/enc": "1",
-      "foc/gkid": POOL_PLACEHOLDER_GKID,
-      "foc/kc": POOL_PLACEHOLDER_KC,
     });
     savePending(choice, account, {
       id,
