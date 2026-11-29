@@ -19,7 +19,7 @@ import {
 import { DEFAULT_STORAGE_COPIES, defaultLocalCopies, loadCheckpoint, loadCopyCatalog, recoverReplication, saveCheckpoint, saveCopyCatalog } from "./copies.js";
 import { DownloadQueue } from "./downloads.js";
 import { indexingLabel, localIndexStore, runIndexingCheck } from "./indexing.js";
-import { canPreviewName, fileShareLink } from "./links.js";
+import { canPreviewName, fileShareLink, folderShareLink } from "./links.js";
 import { REGISTRY_NOT_DEPLOYED, registryReady, saveNetworkPreference } from "./network.js";
 import { qrSvg } from "./qr.js";
 import { loadRemovals, versionsEligibleForRemoval, saveRemovals, schedulePieceRemovals, type RemovalAdapters } from "./removal.js";
