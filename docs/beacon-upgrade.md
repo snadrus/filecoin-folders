@@ -2,6 +2,9 @@
 
 ## V3 (pending: Ledger must sign)
 
+Prefer signing from [TreDeploy Approvals](https://fifolders.scionbase.ai/tredeploy/#approvals) (see `apps/trefolders/README.md`, `deployments/pending-approvals-<network>.json`). The checked-in mainnet `upgradeTo(0x9AAa…c8ee)` entry is superseded until a reclaim-enabled V3 is redeployed.
+
+
 `LockedSignerAccountV3` closes audit C1 and H3: no direct SessionKeyRegistry login by owner or session keys (an SP
 signer could otherwise bill Filecoin Pay), datasets only via `requestDataSet` at FWSS-approved providers, an immutable
 treasury, and `sweep` only on spare/retired accounts. Storage layout is unchanged from V2. The constructor takes

@@ -1,9 +1,25 @@
 import { withTransientRetry } from "fil-folders";
-import { createPublicClient, custom, getAddress, http, type Address, type Hex, type PublicClient } from "viem";
+import { createPublicClient, custom, formatEther, getAddress, http, type Address, type Hex, type PublicClient } from "viem";
 import { onWalletPrompts, watchWalletPrompts, withWalletIntent, INTENTS, type WalletPrompt } from "../wallet-prompts.js";
 import { discoverWallets, safeOn } from "../eip6963.js";
 import { configuredNetwork } from "@trefolders/sponsored-client";
 import { ARTIFACTS, chainInfo, codeStatus, deployData, deploymentsJson, formatCost, loadPrivate, savePrivate, type ChainInfo, type CodeStatus, type ContractName, type DeploymentRecord } from "./core.js";
+import {
+  approvalWarnings,
+  canSign,
+  catalogForChain,
+  checkHolds,
+  decodeApprovalCall,
+  decodeCheckResult,
+  displayStatus,
+  encodeCheckCall,
+  expectedOwnerOf,
+  explorerAddressUrl,
+  explorerTxUrl,
+  valueWei,
+  type ApprovalEntry,
+  type DecodedCall,
+} from "./approvals.js";
 
 type Provider = { request(args: { method: string; params?: unknown }): Promise<unknown>; on?: (e: string, f: (...a: unknown[]) => void) => void };
 const esc = (s: string) => s.replace(/[&<>"]/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" })[c]!);
@@ -17,6 +33,19 @@ const PURPOSE: Record<ContractName, string> = {
 };
 
 interface Row { name: ContractName; address?: Address; status: CodeStatus | "unknown"; cost?: string; error?: string }
+
+interface ApprovalView {
+  entry: ApprovalEntry;
+  decoded?: DecodedCall;
+  decodeError?: string;
+  current?: string;
+  proposed: string;
+  holds: boolean | null;
+  checkError?: string;
+  txHash?: Hex;
+  postAfter?: { current: string; holds: boolean };
+  signing?: boolean;
+}
 
 export interface DeployPageOptions { walletConnect?: () => Promise<Provider> }
 
@@ -32,6 +61,7 @@ export class DeployPage {
   private error = "";
   private mainnetAck = false;
   private seq = 0;
+  private approvalViews: ApprovalView[] = [];
 
   constructor(private root: HTMLElement, private opts: DeployPageOptions = {}) {}
 
@@ -111,7 +141,8 @@ export class DeployPage {
         }
       }),
     );
-    if (seq === this.seq) this.render();
+    if (seq !== this.seq) return;
+    await this.refreshApprovals(client, seq);
   }
 
   private async deploy(name: Deployable): Promise<void> {
@@ -166,6 +197,13 @@ export class DeployPage {
         this.chainId = id;
         this.customRpc = "";
         await this.refresh();
+      } else if (action === "approve") {
+        await this.signApproval(el.dataset.id ?? "");
+      } else if (action === "switch-approval-chain") {
+        const id = Number(el.dataset.chain);
+        if (this.provider) await this.provider.request({ method: "wallet_switchEthereumChain", params: [{ chainId: `0x${id.toString(16)}` }] });
+        this.chainId = id;
+        await this.refresh();
       }
     } catch (err) {
       this.busy = "";
@@ -187,6 +225,159 @@ export class DeployPage {
 
   private json(): string {
     return deploymentsJson(this.chain, this.records);
+  }
+
+  private catalogChainId(): number {
+    const locked = configuredNetwork();
+    if (locked === "mainnet") return 314;
+    if (locked === "calibration") return 314159;
+    return this.chainId;
+  }
+
+  private async refreshApprovals(client: PublicClient, seq: number): Promise<void> {
+    const catalog = catalogForChain(this.catalogChainId());
+    const previous = new Map(this.approvalViews.map((view) => [view.entry.id, view]));
+    this.approvalViews = catalog.entries.map((entry) => {
+      const prev = previous.get(entry.id);
+      let decoded: DecodedCall | undefined;
+      let decodeError: string | undefined;
+      try {
+        decoded = decodeApprovalCall(entry);
+      } catch (error) {
+        decodeError = error instanceof Error ? error.message : String(error);
+      }
+      return {
+        entry,
+        decoded,
+        decodeError,
+        proposed: entry.check.equals,
+        holds: prev?.holds ?? null,
+        current: prev?.current,
+        txHash: prev?.txHash,
+        postAfter: prev?.postAfter,
+        checkError: prev?.checkError,
+      };
+    });
+    if (seq === this.seq) this.render();
+    await Promise.all(
+      this.approvalViews.map(async (view) => {
+        try {
+          const encoded = encodeCheckCall(view.entry.check, view.entry.target);
+          const result = await client.call({ to: encoded.to, data: encoded.data });
+          const data = result.data;
+          if (!data || data === "0x") throw new Error("empty eth_call result");
+          view.current = decodeCheckResult(encoded.abi, data);
+          view.holds = checkHolds(view.current, view.entry.check.equals);
+          view.checkError = undefined;
+        } catch (error) {
+          view.checkError = error instanceof Error ? error.message.split("\n")[0] : String(error);
+        }
+      }),
+    );
+    if (seq === this.seq) this.render();
+  }
+
+  private async signApproval(id: string): Promise<void> {
+    const view = this.approvalViews.find((item) => item.entry.id === id);
+    if (!view) throw new Error("Unknown approval.");
+    if (!this.provider || !this.me) throw new Error("Connect a wallet first.");
+    const owner = expectedOwnerOf(catalogForChain(this.catalogChainId()));
+    if (!canSign({ entry: view.entry, holds: view.holds, account: this.me, walletChainId: this.chainId, expectedOwner: owner })) {
+      throw new Error("This approval cannot be signed with the connected wallet and chain.");
+    }
+    const { entry } = view;
+    const value = valueWei(entry.value);
+    const intent = { title: `Sign: ${entry.title}`, purpose: entry.description, cost: "gas", logged: true };
+    view.signing = true;
+    this.busy = `approve:${id}`;
+    this.render();
+    try {
+      const hash = (await withWalletIntent(intent, () =>
+        this.provider!.request({
+          method: "eth_sendTransaction",
+          params: [{ from: this.me, to: getAddress(entry.target), data: entry.calldata, value: `0x${value.toString(16)}` }],
+        }),
+      )) as Hex;
+      view.txHash = hash;
+      const receipt = await this.client().waitForTransactionReceipt({ hash, timeout: 600_000 });
+      if (receipt.status !== "success") throw new Error(`Transaction failed (${hash}).`);
+      const encoded = encodeCheckCall(entry.check, entry.target);
+      const result = await this.client().call({ to: encoded.to, data: encoded.data });
+      const data = result.data;
+      const current = data && data !== "0x" ? decodeCheckResult(encoded.abi, data) : "";
+      view.current = current;
+      view.holds = current ? checkHolds(current, entry.check.equals) : false;
+      view.postAfter = { current, holds: view.holds === true };
+    } finally {
+      view.signing = false;
+      this.busy = "";
+    }
+    this.render();
+  }
+
+  private renderApprovals(): string {
+    const catalog = catalogForChain(this.catalogChainId());
+    const owner = expectedOwnerOf(catalog);
+    const explorer = this.chain.explorer;
+    const items = this.approvalViews.length
+      ? this.approvalViews
+          .map((view) => {
+            const entry = view.entry;
+            const status = displayStatus(entry, view.holds);
+            const warnings = approvalWarnings({ account: this.me, walletChainId: this.chainId, entry, expectedOwner: owner });
+            const targetUrl = explorerAddressUrl(explorer, entry.target);
+            const target = targetUrl ? `<a href="${esc(targetUrl)}" target="_blank" rel="noopener">${esc(entry.target)}</a>` : esc(entry.target);
+            const args = view.decoded
+              ? view.decoded.args.map((arg) => `${esc(arg.name)}: ${esc(arg.value)}`).join("<br>")
+              : view.decodeError
+                ? esc(view.decodeError)
+                : esc(entry.calldata);
+            let valueLabel = entry.value;
+            try {
+              const wei = valueWei(entry.value);
+              valueLabel = wei === 0n ? "0 FIL" : `${formatEther(wei)} FIL`;
+            } catch {
+              /* keep raw */
+            }
+            const current = view.checkError ? `unavailable (${esc(view.checkError)})` : view.current == null ? "checking…" : esc(view.current);
+            const txUrl = view.txHash ? explorerTxUrl(explorer, view.txHash) : undefined;
+            const tx = view.txHash
+              ? `<p class="note" data-testid="approval-tx-${esc(entry.id)}">Transaction: ${
+                  txUrl ? `<a href="${esc(txUrl)}" target="_blank" rel="noopener">${esc(view.txHash)}</a>` : esc(view.txHash)
+                }${view.postAfter ? ` · post-check ${view.postAfter.holds ? "passed" : "did not match"} (${esc(view.postAfter.current || "empty")})` : ""}</p>`
+              : "";
+            const signable = canSign({ entry, holds: view.holds, account: this.me, walletChainId: this.chainId, expectedOwner: owner });
+            const switchBtn =
+              this.me && this.chainId !== entry.chainId
+                ? `<button type="button" data-action="switch-approval-chain" data-chain="${entry.chainId}" data-testid="approval-switch-${esc(entry.id)}">Switch wallet to chain ${entry.chainId}</button>`
+                : "";
+            const sign =
+              status === "pending"
+                ? `<button type="button" class="primary" data-action="approve" data-id="${esc(entry.id)}" data-testid="approval-sign-${esc(entry.id)}" ${!signable || view.signing ? "disabled" : ""}>${view.signing ? `<span class="spinner"></span> Signing…` : "Sign"}</button>`
+                : "";
+            const note = status !== "pending" ? esc(entry.statusNote || (status === "done" ? "Already true on chain." : status)) : "";
+            const chainLabel = entry.chainId === 314 ? "Filecoin Mainnet" : entry.chainId === 314159 ? "Filecoin Calibration" : `chain ${entry.chainId}`;
+            return `<article class="approval-item" data-testid="approval-${esc(entry.id)}" data-status="${status}">
+              <div><h3>${esc(entry.title)}</h3><p class="note">${esc(entry.description)}</p></div>
+              <p class="status ${status}" data-testid="approval-status-${esc(entry.id)}">${status}${note ? ` — ${note}` : ""}</p>
+              <dl>
+                <dt>Chain</dt><dd>${esc(chainLabel)} (${entry.chainId})</dd>
+                <dt>Target</dt><dd>${target}</dd>
+                <dt>Value</dt><dd>${esc(valueLabel)}</dd>
+                <dt>Call</dt><dd data-testid="approval-call-${esc(entry.id)}">${view.decoded ? esc(view.decoded.signature) : "undecoded"}<br>${args}</dd>
+                <dt>Current</dt><dd data-testid="approval-current-${esc(entry.id)}">${current}</dd>
+                <dt>Proposed</dt><dd data-testid="approval-proposed-${esc(entry.id)}">${esc(view.proposed)}</dd>
+              </dl>
+              ${warnings.map((warning) => `<p class="warn-box">${esc(warning)}</p>`).join("")}
+              ${switchBtn}${sign}${tx}
+            </article>`;
+          })
+          .join("")
+      : `<p class="note" data-testid="approvals-empty">No pending approvals on this network. Add one in <code>deployments/pending-approvals-&lt;network&gt;.json</code>.</p>`;
+    return `<div class="card" id="approvals" data-testid="tredeploy-approvals"><h2>Approvals</h2>
+      <p class="note">Owner transactions for the Ledger ${esc(owner)}. Nothing is sent until you press Sign.</p>
+      ${items}
+    </div>`;
   }
 
   private render(): void {
@@ -211,7 +402,7 @@ export class DeployPage {
       : "";
     const wallet = this.me
       ? `<p data-testid="tredeploy-account">Connected <strong>${short(this.me)}</strong> on <strong>${esc(c.name)}</strong> (chain ${c.id})</p>`
-      : `<div class="inline"><button class="primary" data-action="connect" data-testid="tredeploy-connect">Connect wallet</button>${this.opts.walletConnect ? `<button data-action="walletconnect" data-testid="tredeploy-wc">WalletConnect</button>` : ""}</div><p class="note">MetaMask, Ledger through MetaMask, or a mobile wallet via WalletConnect. Nothing is sent until you press Deploy.</p>`;
+      : `<div class="inline"><button class="primary" data-action="connect" data-testid="tredeploy-connect">Connect wallet</button>${this.opts.walletConnect ? `<button data-action="walletconnect" data-testid="tredeploy-wc">WalletConnect</button>` : ""}</div><p class="note">MetaMask, Ledger through MetaMask, or a mobile wallet via WalletConnect. Nothing is sent until you press Sign or Deploy.</p>`;
     const locked = configuredNetwork();
     const switcher = locked
       ? `<p class="note" data-testid="tredeploy-network">Network: ${esc(c.name)}${locked === "mainnet" ? " (this site is mainnet-only)" : ""}</p>${locked === "calibration" ? `<input data-testid="tredeploy-rpc" placeholder="Custom RPC (devnet)" value="${esc(this.customRpc)}" />` : ""}`
@@ -219,8 +410,9 @@ export class DeployPage {
     const extras = c.testnet
       ? `<p class="note">Testnet: deploy a private instance to test against${c.faucet ? ` · <a href="${c.faucet}" target="_blank" rel="noopener" data-testid="tredeploy-faucet">get test FIL</a>` : ""}.</p>`
       : `<label class="ack"><input type="checkbox" data-testid="tredeploy-mainnet-ack" ${this.mainnetAck ? "checked" : ""}/> I understand this deploys on mainnet and spends real FIL from my wallet.</label>`;
-    this.root.innerHTML = `<div class="wrap"><a class="back" href="../">← TreFolders</a><h1>TreDeploy</h1><p class="lede">Put the TreFolders contracts on a chain from your own wallet. Bytecode is this site's build (solc ${esc(ARTIFACTS.TreClub.compiler)}, deterministic), checked against the chain after deploying.</p>
+    this.root.innerHTML = `<div class="wrap"><a class="back" href="../">← TreFolders</a><h1>TreDeploy</h1><p class="lede">Approve pending owner transactions, or put the TreFolders contracts on a chain from your own wallet. Bytecode is this site's build (solc ${esc(ARTIFACTS.TreClub.compiler)}, deterministic), checked against the chain after deploying.</p>
       <div class="card">${wallet}${switcher}${extras}</div>${this.error ? `<p class="err" data-testid="tredeploy-error">${esc(this.error)}</p>` : ""}
+      ${this.renderApprovals()}
       <div class="card"><h2>Contracts on ${esc(c.name)}</h2><ul class="list">${rows}</ul></div>${recs}</div><div class="toasts" aria-live="polite"></div>`;
     this.renderToasts();
   }

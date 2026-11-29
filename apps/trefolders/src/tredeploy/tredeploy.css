@@ -15,3 +15,13 @@ pre { background: #f8f9fa; border: 1px solid #dadce0; border-radius: 8px; paddin
 [data-testid="tredeploy-records"] li { overflow-wrap: anywhere; }
 [data-testid="tredeploy-records"] pre { max-width: 100%; box-sizing: border-box; white-space: pre-wrap; overflow-wrap: anywhere; }
 .card { min-width: 0; }
+
+.approval-item { border: 1px solid #d2e3fc; border-radius: 10px; padding: 14px; background: #fff; display: grid; gap: 8px; }
+.approval-item h3 { margin: 0; }
+.approval-item .meta, .approval-item dl { overflow-wrap: anywhere; }
+.approval-item dl { display: grid; grid-template-columns: auto 1fr; gap: 4px 12px; margin: 0; font-size: 13px; }
+.approval-item dt { color: #5f6368; }
+.approval-item dd { margin: 0; font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-size: 12px; }
+.approval-item .warn-box { background: #fef7e0; border: 1px solid #f9ab00; border-radius: 8px; padding: 8px 10px; margin: 0; font-size: 13px; }
+.approval-item .status.done { color: #137333; font-weight: 500; }
+.approval-item .status.superseded, .approval-item .status.cancelled { color: #b06000; font-weight: 500; }

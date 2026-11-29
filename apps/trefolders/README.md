@@ -70,6 +70,32 @@ Serve `apps/trefolders/dist`. `base` is `./`. The site is built twice (`VITE_NET
 
 Small pieces are padded to at least 127 bytes before PDP upload and restored on read. The left bar shows the dataset total and how long the Filecoin Pay balance covers the current per-epoch rate. In-flight uploads, saves, deposits, and registry commits stay in `localStorage` under `fifolders:ops` so a refresh can show them again and drop them once the chain has the piece.
 
+
+## Owner approvals (TreDeploy)
+
+Pending Ledger transactions are listed at [fifolders.scionbase.ai/tredeploy/#approvals](https://fifolders.scionbase.ai/tredeploy/#approvals) (Calibration: [cal.scionbase.ai/tredeploy/#approvals](https://cal.scionbase.ai/tredeploy/#approvals)). Connect the owner Ledger `0xD62bD538bcEaB1284950E513f6Da796dD790642a` through MetaMask or WalletConnect. Nothing is sent until you press Sign.
+
+The list is the checked-in file `deployments/pending-approvals-<network>.json`. To add an entry, append to `entries`:
+
+```json
+{
+  "id": "mainnet-reclaim-example",
+  "title": "Reclaim leftover USDFC",
+  "description": "Plain-English what this does and why it is safe.",
+  "chainId": 314,
+  "target": "0x…",
+  "value": "0",
+  "calldata": "0x…",
+  "abi": "reclaim(address,uint256)",
+  "check": { "signature": "…()(address)", "equals": "0x…" },
+  "status": "pending"
+}
+```
+
+- `abi` is the function signature (`upgradeTo(address)` or a later owner-only `reclaim(...)`). Required when the selector is not already known.
+- `check` is an `eth_call` on `target` (or `check.target`): `signature` uses `name()(type)`, and `equals` is the expected result. If the live result already matches, the item is marked done and Sign is hidden.
+- `status` is `pending` (default), `superseded`, or `cancelled`. Superseded and cancelled items never send, even if the post-check is still outstanding.
+
 ## Tests
 
 ```bash

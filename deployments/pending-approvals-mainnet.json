@@ -1,0 +1,23 @@
+{
+  "network": "mainnet",
+  "chainId": 314,
+  "expectedOwner": "0xD62bD538bcEaB1284950E513f6Da796dD790642a",
+  "entries": [
+    {
+      "id": "mainnet-beacon-v3-9aaa",
+      "title": "Upgrade account beacon to LockedSignerAccountV3",
+      "description": "Point the mainnet UpgradeableBeacon at the V3 implementation deployed 28 Nov 2026. Do not sign this one: a reclaim-enabled V3 is coming (GEL-16) and will replace this implementation address.",
+      "chainId": 314,
+      "target": "0xcF97b581b8e6045173eeA187AbBAF87547e19EC1",
+      "value": "0",
+      "calldata": "0x3659cfe60000000000000000000000009aaa8b22d437130970e28e58bcefbaffca83c8ee",
+      "abi": "upgradeTo(address newImplementation)",
+      "check": {
+        "signature": "implementation()(address)",
+        "equals": "0x9AAa8b22d437130970E28e58bCeFBaFfCA83c8ee"
+      },
+      "status": "superseded",
+      "statusNote": "superseded, waiting on reclaim-enabled V3"
+    }
+  ]
+}

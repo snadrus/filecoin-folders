@@ -11,6 +11,6 @@
     "useDefineForClassFields": true,
     "types": ["vite/client"]
   },
-  "include": ["src", "test", "e2e", "vite.config.ts", "vitest.config.ts", "playwright.config.ts"],
+  "include": ["src", "test", "e2e", "vite.config.ts", "vitest.config.ts", "playwright.config.ts", "../../deployments/pending-approvals-*.json"],
   "exclude": ["test/worker-reset.test.ts"]
 }
