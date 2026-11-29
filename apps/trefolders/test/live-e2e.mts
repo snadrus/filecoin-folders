@@ -5,13 +5,16 @@ import { payOnPage } from "./support/stripe-pay.js";
 import { runNoPrfRefusal, runPrivateStory } from "./support/private-story.js";
 
 const OUT = process.env.LIVE_E2E_OUT || "/workspace/fil-gasless/live";
-const SITE = "https://fifolders.scionbase.ai";
+const SITE = "https://cal.scionbase.ai";
 const PURCHASE_USD = 5;
 // Virtual passkey credentials are keys: they live under the bot secrets dir, never in /workspace.
 const CRED_FILE = process.env.LIVE_E2E_CRED || `/home/box/.secrets/bots/fil-gasless/webauthn/live-e2e-${OUT.split("/").pop()}.credential.json`;
 const RESUME = process.env.LIVE_E2E_RESUME === "1" || process.argv.includes("--resume");
-const WORKER = "https://fast.scionbase.ai";
+const WORKER = "https://fast-cal.scionbase.ai";
 const RPC = "https://api.calibration.node.glif.io/rpc/v1";
+if (new URL(SITE).hostname !== "cal.scionbase.ai" || new URL(WORKER).hostname !== "fast-cal.scionbase.ai") {
+  throw new Error(`live-e2e is Calibration-only; refusing SITE=${SITE} WORKER=${WORKER}`);
+}
 const FACTORY = "0x228867301f1f0EaF75b5d7af62F3c44e1796A56D";
 const LEGACY = "0xCBb99E41C173B06D15212A135ba9F46AAB19DEE5";
 const log: Record<string, unknown> = { started: new Date().toISOString(), steps: {} as Record<string, unknown> };
@@ -101,7 +104,7 @@ async function loadSavedPasskey(authenticatorId: string, cdp: { send: (method: n
   for (const credential of list) {
     await cdp.send(...(["WebAuthn.addCredential", {
       authenticatorId,
-      credential: { ...credential, rpId: credential.rpId || saved.rpId || "fifolders.scionbase.ai" },
+      credential: { ...credential, rpId: credential.rpId || saved.rpId || "scionbase.ai" },
     }] as [never, never]));
   }
   return list.length;
@@ -268,7 +271,7 @@ try {
   await snap(page, "signed-in");
   steps.signIn = { ok: true, text: await textOf(page) };
   const creds = await cdp.send("WebAuthn.getCredentials", { authenticatorId });
-  writeFileSync(CRED_FILE, JSON.stringify({ authenticatorId, rpId: "fifolders.scionbase.ai", credentials: creds.credentials }));
+  writeFileSync(CRED_FILE, JSON.stringify({ authenticatorId, rpId: "scionbase.ai", credentials: creds.credentials }));
   chmodSync(CRED_FILE, 0o600);
   const passkeyMeta = { count: creds.credentials.length, discoverable: creds.credentials.every((c) => c.isResidentCredential) };
   log.passkey = passkeyMeta;
@@ -295,7 +298,7 @@ try {
       say("Stripe checkout submitted");
     },
   });
-  await page.waitForURL(/fifolders\.scionbase\.ai/, { timeout: 150_000 });
+  await page.waitForURL(/cal\.scionbase\.ai/, { timeout: 150_000 });
   log.returnedTo = page.url().replace(/session_id=[^&]+/, "session_id=…");
   tPayment = Date.now();
   creditSince.return = tPayment;
