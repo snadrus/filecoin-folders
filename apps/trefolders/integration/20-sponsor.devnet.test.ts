@@ -3,7 +3,8 @@
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { encodeFunctionData, getAddress, parseUnits, type Address, type Hex } from "viem";
 import { CreateDataSetPermission } from "@filoz/synapse-core/session-key";
-import { devnetAvailable, freshKey, loadDevnet, payAbi, payFunds } from "./lib/devnet.js";
+import { devnetAvailable, freshKey, loadDevnet, payAbi, payFunds, settleChain } from "./lib/devnet.js";
+import { POOL_PLACEHOLDER_GKID, POOL_PLACEHOLDER_KC } from "../src/private/pool-placeholder.js";
 import { readState } from "./lib/deploy.js";
 import { accountAbi, addSessionKeyData, createAccount, skrAbi } from "./lib/account.js";
 import { eoaIdentity, passkeyIdentity, sessionIdentity } from "./lib/identity.js";
@@ -30,10 +31,8 @@ describe.skipIf(!run)("sponsor on devnet", () => {
   });
   afterAll(async () => sp?.close());
 
-  // Andy 2026-11-27/28 (t123u): every spare carries ONE private dataset funded with 1 USDFC, so a buyer's drive opens at once.
-  // acffc9d built spares without a dataset; the revert is in progress in the sponsor (owner: gelato, other executor).
-  // Expected-fail until it lands; then remove `.fails`.
-  it.fails("R-POOL-01 R-POOL-02: every ready spare is ownerless with exactly one private (read=restricted) dataset and 1 USDFC in Filecoin Pay", async () => {
+  // Andy 2026-11-27/28 (t123u) / af8b9f7: every spare carries ONE private dataset (placeholder gkid/kc) funded with 1 USDFC.
+  it("R-POOL-01 R-POOL-02: every ready spare is ownerless with exactly one private (read=restricted) dataset and 1 USDFC in Filecoin Pay", async () => {
     await sp.sponsor.refillPool();
     const ready = Object.values(sp.sponsor.state.pool).filter((e) => e.status === "ready");
     expect(ready.length).toBeGreaterThan(0);
@@ -41,11 +40,17 @@ describe.skipIf(!run)("sponsor on devnet", () => {
     for (const spare of ready) {
       expect(await dn.pub.readContract({ address: spare.account, abi: accountAbi, functionName: "unassigned" })).toBe(true);
       expect(await payFunds(spare.account)).toBe(parseUnits("1", 18));
+      expect(spare.privateDataset).toBe(true);
       const ids = (await dn.pub.readContract({ address: fwssView.address, abi: fwssView.abi as never, functionName: "getClientDataSets", args: [spare.account] })) as readonly unknown[];
       expect(ids).toHaveLength(1);
       expect(spare.dataSetId).toBeTruthy();
       const [keys, values] = (await dn.pub.readContract({ address: fwssView.address, abi: fwssView.abi as never, functionName: "getAllDataSetMetadata", args: [BigInt(spare.dataSetId!)] })) as [string[], string[]];
-      expect(Object.fromEntries(keys.map((k, i) => [k, values[i]]))).toMatchObject({ read: "restricted" });
+      expect(Object.fromEntries(keys.map((k, i) => [k, values[i]]))).toMatchObject({
+        read: "restricted",
+        "foc/enc": "1",
+        "foc/gkid": POOL_PLACEHOLDER_GKID,
+        "foc/kc": POOL_PLACEHOLDER_KC,
+      });
     }
   });
 
@@ -66,41 +71,60 @@ describe.skipIf(!run)("sponsor on devnet", () => {
     }
   });
 
-  it("R-PAY-01 R-PAY-02 R-POOL-01 R-ACC-01: a passkey buyer pays $10 by card and gets the spare in one assign tx, owned by the passkey, credited per the pricing waterfall", async () => {
-    const spare = Object.values(sp.sponsor.state.pool).find((e) => e.status === "ready")!.account;
+  it("R-PAY-01 R-PAY-02 R-POOL-01 R-ACC-01 R-UX-10: a passkey buyer pays $10 by card; /credits is instantly done with the spare and its dataset, then assign + top-up land in the background", async () => {
+    const spare = Object.values(sp.sponsor.state.pool).find((e) => e.status === "ready")!;
+    const pendingSession = sessionIdentity(spare.account);
     const sentBefore = sp.sponsor.relayer.sent!.length;
-    const { checkout, webhook, credit } = await sp.buy(buyer, 10);
+    const checkout = await sp.signed<{ id: string; url: string; first: boolean }>("/checkout", buyer, {
+      usd: 10,
+      successUrl: "http://localhost/?checkout=success&session_id={CHECKOUT_SESSION_ID}",
+      cancelUrl: "http://localhost/?checkout=cancel",
+      sessionKey: pendingSession.address,
+      sessionExpiry: String(Math.floor(Date.now() / 1000) + 7 * 86_400),
+    });
     expect(checkout.status).toBe(200);
     expect(checkout.json.first).toBe(true);
-    expect(webhook?.status).toBe(200);
     firstSessionId = checkout.json.id;
-    expect(credit).toMatchObject({ status: "done", path: "pool", account: spare });
-    account = getAddress(credit!.account!);
+    const record = sp.sponsor.state.checkouts[firstSessionId]!;
+    const webhook = await sp.deliver(sp.webhookEvent(firstSessionId, 1000, { identity: record.identity, first: "1", factory: sp.deploy.factory }));
+    expect(webhook.status).toBe(200);
+    // Instant (before the assign tx is required to have landed): the drive can open.
+    const instant = await sp.call<{ status: string; account?: string; dataSetId?: string; path?: string; finality?: string }>(`/credits?session=${firstSessionId}`);
+    expect(instant.json).toMatchObject({ status: "done", path: "pool", account: spare.account, dataSetId: spare.dataSetId });
+    expect(["sent", "included", "finalized"]).toContain(instant.json.finality);
+    account = getAddress(instant.json.account!);
+    expect(await dn.pub.readContract({ address: account, abi: accountAbi, functionName: "sessionSigners", args: [pendingSession.address] })).toBe(0n);
+
+    await sp.sponsor.settled();
+    await settleChain();
+    const credit = sp.sponsor.state.credits[firstSessionId]!;
+    expect(credit).toMatchObject({ status: "done", path: "pool", account });
     expect(sp.sponsor.relayer.sent!.slice(sentBefore).filter((s) => s.label.startsWith("assign"))).toHaveLength(1);
     const quote = creditFor(DEFAULT_PRICING, { chargeCents: 1000, feeCents: estimateStripeFeeCents(1000), first: true });
     expect(quote.setupCents).toBe(150);
     expect(quote.reserveCents).toBe(100);
-    expect(BigInt(credit!.usdfc)).toBe(quote.creditUsdfc); // credits record USDFC in wei
+    expect(BigInt(credit.usdfc)).toBe(quote.creditUsdfc);
+    expect(BigInt(credit.depositUsdfc ?? "0")).toBe(quote.creditUsdfc - parseUnits("1", 18)); // top-up = credit minus the 1 USDFC seed
     expect(await payFunds(account)).toBe(quote.creditUsdfc);
     expect(((await dn.pub.readContract({ address: account, abi: accountAbi, functionName: "passkeyX" })) as Hex).toLowerCase()).toBe(buyer.x.toLowerCase());
     expect(await dn.pub.readContract({ address: account, abi: accountAbi, functionName: "unassigned" })).toBe(false);
-    const status = await sp.call<{ status: string; account: string }>(`/credits?session=${firstSessionId}`);
-    expect(status.json).toMatchObject({ status: "done" });
   });
 
-  it.fails("R-POOL-05 R-UX-10: the buyer gets the spare's private dataset at handover, so the drive can open right after Stripe confirms", async () => {
-    // Expected-fail with R-POOL-02 until spares carry a dataset again (see above).
+  it("R-POOL-05: the buyer gets the spare's private dataset at handover (no new dataset after payment)", async () => {
     const record = Object.values(sp.sponsor.state.users).find((u) => u.account && getAddress(u.account) === account)!;
     expect(record.dataSetId).toBeTruthy();
+    expect(record.privateDataSets).toHaveLength(1);
+    expect(record.privateDataSets![0]!.dataSetId).toBe(record.dataSetId);
     const status = await sp.call<{ status: string; account?: string; dataSetId?: string }>(`/credits?session=${firstSessionId}`);
     expect(status.json.status).toBe("done");
-    expect(String(status.json.dataSetId ?? record.dataSetId)).toBe(String(record.dataSetId));
+    expect(String(status.json.dataSetId)).toBe(String(record.dataSetId));
   });
 
-  it("R-UX-10: /credits answers done with the account as soon as the handover is sent; chain finality is reported separately as background progress", async () => {
-    const status = await sp.call<{ status: string; account?: string; finality?: string }>(`/credits?session=${firstSessionId}`);
+  it("R-UX-10: /credits stays done with account and dataSetId; assign finality is reported separately as background progress", async () => {
+    const status = await sp.call<{ status: string; account?: string; dataSetId?: string; finality?: string }>(`/credits?session=${firstSessionId}`);
     expect(status.json.status).toBe("done");
     expect(status.json.account).toBeTruthy();
+    expect(status.json.dataSetId).toBeTruthy();
     expect(["sent", "included", "finalized"]).toContain(status.json.finality);
   });
 
@@ -142,10 +166,13 @@ describe.skipIf(!run)("sponsor on devnet", () => {
 
   const privateIds: string[] = [];
   it("R-DS-01 R-DS-04 R-DS-06: a private (read=restricted) dataset is opened for the caller's own account at the approved provider", async () => {
+    const preMade = Object.values(sp.sponsor.state.users).find((u) => u.account && getAddress(u.account) === account)?.dataSetId;
+    if (preMade) privateIds.push(preMade); // the spare's private dataset counts toward the cap of 3
     const meta = privateMeta();
     const out = await sp.signed<{ dataSetId: string; providerId: string }>("/dataset", session, { metadata: { ...meta, app: "trefolders", volume: "My Folders" } });
     expect(out.status, JSON.stringify(out.json)).toBe(200);
     expect(out.json.providerId).toBe(sp.deploy.providerId);
+    expect(privateIds).not.toContain(out.json.dataSetId);
     privateIds.push(out.json.dataSetId);
     const fwssView = (dn.chain.contracts as unknown as { fwssView: { address: Address; abi: unknown } }).fwssView;
     const [keys, values] = (await dn.pub.readContract({ address: fwssView.address, abi: fwssView.abi as never, functionName: "getAllDataSetMetadata", args: [BigInt(out.json.dataSetId)] })) as [string[], string[]];

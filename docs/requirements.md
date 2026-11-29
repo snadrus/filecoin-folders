@@ -53,10 +53,10 @@ against FOC devnet; `unit:`/`e2e:`/`forge:` = existing suites (`apps/trefolders/
 | ID | Requirement | Source | Coverage |
 |---|---|---|---|
 | R-POOL-01 | Pre-built spare accounts make onboarding instant: payment assigns a spare in one tx. | A 2026-11-26 | devnet:20-sponsor; unit:pool-care |
-| R-POOL-02 | Every ready spare is ownerless, holds 1 USDFC in Pay and has exactly one attached PRIVATE (`read=restricted`) dataset. (acffc9d's no-dataset spares were wrong.) | A 2026-11-27/28 (t123u) | devnet:20-sponsor (XFAIL until the sponsor revert lands) |
+| R-POOL-02 | Every ready spare is ownerless, holds 1 USDFC in Pay and has exactly one attached PRIVATE (`read=restricted`) dataset. (acffc9d's no-dataset spares were wrong.) | A 2026-11-27/28 (t123u); af8b9f7 | devnet:20-sponsor |
 | R-POOL-03 | Failed pool builds are retried by cron with backoff; dead spares are swept. | commit 2026-11-26/27 | unit:pool-care |
 | R-POOL-04 | Balance alerts fire before the sponsor wallet runs dry. | A 2026-11-27 | unit:balance-alerts |
-| R-POOL-05 | The handover gives the buyer the spare's private dataset immediately (no dataset creation after payment). | A 2026-11-27/28 (t123u) | devnet:20-sponsor (XFAIL until the sponsor revert lands) |
+| R-POOL-05 | The handover gives the buyer the spare's private dataset immediately (no dataset creation after payment). | A 2026-11-27/28 (t123u); af8b9f7 | devnet:20-sponsor |
 
 ## Sponsor service
 
@@ -116,7 +116,7 @@ against FOC devnet; `unit:`/`e2e:`/`forge:` = existing suites (`apps/trefolders/
 | R-UX-07 | Grid attribute renamed `data-figrid` → `data-tregrid` with old docs still opening. | A 2026-11-27 | unit:legacy-names |
 | R-UX-08 | Accessibility and perf budgets hold on the main pages. | S70s | e2e-stories:a11y, perf |
 | R-UX-09 | All user stories S01–S75 have a story test. | docs/user-stories.md | e2e-stories:trefolders (partial) |
-| R-UX-10 | The drive opens right after Stripe confirms; chain steps (assign, session key, finality) show as background progress, not a blocking wait. | A 2026-11-28 | devnet:20-sponsor (sponsor side: done + finality); unit:sponsor-backend (usable on broadcast); UI: NONE |
+| R-UX-10 | The drive opens right after Stripe confirms; chain steps (assign, session key, finality) show as background progress, not a blocking wait. | A 2026-11-28; af8b9f7 | devnet:20-sponsor (sponsor: /credits done + dataSetId instantly, sessionSigners may still be 0, finality in background); unit:sponsor-backend; UI: NONE |
 
 ## Collaborative editing (Collab-Edit owns code)
 
