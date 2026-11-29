@@ -1,7 +1,7 @@
 import { createPublicClient, custom, encodeFunctionData, getAddress, http, numberToHex, type Address, type Hex, type PublicClient } from "viem";
 import { privateKeyToAccount } from "viem/accounts";
 import { EXECUTE_TYPES, executeDomain, lockedAccountAbi } from "./abi.js";
-import { sponsorCallRetry } from "./http.js";
+import { isTransientSponsorError, sponsorCall, sponsorCallRetry, SponsorCallError } from "./http.js";
 import { readNetworkPreference, type ChainChoice } from "./config.js";
 
 export type TypedSigner = (typed: {
@@ -21,6 +21,71 @@ export interface RemovalAdapters {
   ) => Promise<{ status: "pending" | "success" | "reverted" | "replaced"; hash?: string; messageCid?: string }>;
 }
 
+const TX_HASH = /0x[0-9a-fA-F]{64}/;
+
+/** The sponsor likely already broadcast this Execute (nonce advanced) but did not return a hash. Do not re-sign. */
+export class ExecuteSubmittedError extends Error {
+  readonly hash?: Hex;
+  readonly nonceAdvanced: boolean;
+  constructor(message: string, opts: { hash?: Hex; nonceAdvanced?: boolean } = {}) {
+    super(message);
+    this.name = "ExecuteSubmittedError";
+    this.hash = opts.hash;
+    this.nonceAdvanced = opts.nonceAdvanced ?? true;
+  }
+}
+
+export function hashFromSponsorError(error: unknown): Hex | undefined {
+  const text = error instanceof Error ? error.message : String(error ?? "");
+  const match = TX_HASH.exec(text);
+  return match ? (match[0] as Hex) : undefined;
+}
+
+async function accountNonce(client: PublicClient, account: Address): Promise<bigint> {
+  return client.readContract({ address: account, abi: lockedAccountAbi, functionName: "nonce" }) as Promise<bigint>;
+}
+
+/** On-chain expiry for a session key on a LockedSignerAccount, or 0n if unset. */
+export async function sessionSignerExpiry(client: PublicClient, account: Address, key: Address): Promise<bigint> {
+  return client.readContract({ address: account, abi: lockedAccountAbi, functionName: "sessionSigners", args: [getAddress(key)] }) as Promise<bigint>;
+}
+
+async function recoverRelayExecute(input: {
+  client: PublicClient;
+  account: Address;
+  signedNonce: bigint;
+  body: Record<string, unknown>;
+  chain: ChainChoice;
+  error: unknown;
+}): Promise<Hex> {
+  const hash = hashFromSponsorError(input.error);
+  if (hash) return hash;
+  const current = await accountNonce(input.client, input.account).catch(() => input.signedNonce);
+  if (current > input.signedNonce) {
+    throw new ExecuteSubmittedError("Execute was submitted but the sponsor did not return a transaction hash.", { nonceAdvanced: true });
+  }
+  const retryable =
+    isTransientSponsorError(input.error) ||
+    (input.error instanceof SponsorCallError && input.error.status >= 500) ||
+    (input.error instanceof Error && /Sponsor \/execute failed \(50\d\)|internal error/i.test(input.error.message));
+  if (!retryable) throw input.error;
+  try {
+    // Same signed message (same nonce). Never re-sign with a new nonce after a possible broadcast.
+    return (await sponsorCall<{ hash: Hex }>("/execute", input.body, input.chain)).hash;
+  } catch (retryError) {
+    const retryHash = hashFromSponsorError(retryError);
+    if (retryHash) return retryHash;
+    const after = await accountNonce(input.client, input.account).catch(() => input.signedNonce);
+    if (after > input.signedNonce) {
+      throw new ExecuteSubmittedError("Execute was submitted but the sponsor did not return a transaction hash.", {
+        hash: retryHash,
+        nonceAdvanced: true,
+      });
+    }
+    throw retryError;
+  }
+}
+
 /** Sign `Execute(target, data)` for the account and hand it to the sponsor. Returns the relay transaction hash. */
 export async function relayExecute(input: {
   client: PublicClient;
@@ -31,12 +96,17 @@ export async function relayExecute(input: {
   sign: TypedSigner;
   chain?: ChainChoice;
 }): Promise<Hex> {
-  const nonce = (await input.client.readContract({ address: input.account, abi: lockedAccountAbi, functionName: "nonce" })) as bigint;
+  const nonce = await accountNonce(input.client, input.account);
   const deadline = BigInt(Math.floor(Date.now() / 1000) + 3600);
   const message = { target: getAddress(input.target), value: 0n, data: input.data, nonce, deadline };
   const signature = await input.sign({ domain: executeDomain(input.chainId, input.account), types: EXECUTE_TYPES, primaryType: "Execute", message });
-  const out = await sponsorCallRetry<{ hash: Hex }>("/execute", { account: input.account, ...message, signature }, input.chain ?? readNetworkPreference());
-  return out.hash;
+  const chain = input.chain ?? readNetworkPreference();
+  const body = { account: input.account, ...message, signature };
+  try {
+    return (await sponsorCallRetry<{ hash: Hex }>("/execute", body, chain)).hash;
+  } catch (error) {
+    return recoverRelayExecute({ client: input.client, account: input.account, signedNonce: nonce, body, chain, error });
+  }
 }
 
 export function addSessionKeyData(key: Address, expiry: bigint): Hex {

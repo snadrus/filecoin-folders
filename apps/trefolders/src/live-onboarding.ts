@@ -59,6 +59,8 @@ import {
   openSponsoredVolume,
   relayExecute,
   sponsoredTransport,
+  ExecuteSubmittedError,
+  sessionSignerExpiry,
 } from "./sponsored.js";
 import { discoverWallets, safeOn, type AnnouncedWallet } from "./eip6963.js";
 import { createPasskey, findExistingPasskey, encodeContractAssertion, passkeyAssert, type PasskeyPublicKey } from "./passkey.js";
@@ -1329,17 +1331,31 @@ export function createLiveOnboarding(options: LiveOnboardingOptions = {}): Onboa
     const owner = passkey;
     const client = owner ? null : await walletClient(choice);
     report?.({ flow: "session", phase: "signing", label: intentText(INTENTS.sponsoredSession) });
-    const hash = await withWalletIntent(INTENTS.sponsoredSession, () =>
-      relayExecute({
-        client: publicClient(choice),
-        chainId: chain.id,
-        account,
-        target: account,
-        data: addSessionKeyData(sessionAddress, expiresAt),
-        sign: async (typed) =>
-          owner ? encodeContractAssertion(await passkeyAssert(owner.credentialId, hashTypedData(typed))) : client!.signTypedData({ account: requireRoot(), ...typed }),
-      }),
-    );
+    const signExecute = async (typed: Parameters<Parameters<typeof relayExecute>[0]["sign"]>[0]) =>
+      owner ? encodeContractAssertion(await passkeyAssert(owner.credentialId, hashTypedData(typed))) : client!.signTypedData({ account: requireRoot(), ...typed });
+    let hash: Hex | undefined;
+    try {
+      hash = await withWalletIntent(INTENTS.sponsoredSession, () =>
+        relayExecute({
+          client: publicClient(choice),
+          chainId: chain.id,
+          account,
+          target: account,
+          data: addSessionKeyData(sessionAddress, expiresAt),
+          sign: signExecute,
+        }),
+      );
+    } catch (error) {
+      // A 500 after the relayer broadcast still advances the account nonce. If the key is on chain, treat it as success.
+      if (!(error instanceof ExecuteSubmittedError) || !error.nonceAdvanced) throw error;
+      const expiry = await sessionSignerExpiry(publicClient(choice), account, sessionAddress).catch(() => 0n);
+      if (expiry <= 0n) throw error;
+      signatures += SIGNATURES.sessionLogin;
+      report?.({ flow: "session", phase: "done", ...(error.hash ? { hash: error.hash } : {}) });
+      saveSession({ v: 1, chainId: chain.id, root: account, privateKey, sessionAddress, expiry: expiresAt.toString() });
+      confirmedLogins.set(sessionAddress.toLowerCase(), Date.now());
+      return;
+    }
     signatures += SIGNATURES.sessionLogin;
     const receipt = await watchReceipt(choice, hash, "session", report);
     if (receipt.status !== "success") throw new Error("Session key login failed.");
