@@ -4,6 +4,7 @@ import {
   CONFIRMATION_CHECK_LIMIT,
   recoverReplication,
   replicatePiece,
+  saveCopyCatalog,
   selectCopyProviders,
   type UploadCheckpoint,
 } from "../src/copies.js";
@@ -150,6 +151,23 @@ describe("share links, CAR import, and search", () => {
     await app.settled;
     expect(view.querySelector("[data-testid=imported-car]")?.textContent).toMatch(/stored unchanged/);
     expect(view.querySelector("[data-testid=ipfs-cid]")?.textContent).toBe(root);
+    // No confirmed copies yet: do not invent a placeholder provider URL or QR.
+    expect(view.querySelector("[data-testid=share-link]")).toBeNull();
+    expect(view.querySelector("[data-testid=share-qr]")).toBeNull();
+
+    const located = stat.located || stat.pieceCid || (await app.volume!.headPiece());
+    expect(located).toBeTruthy();
+    saveCopyCatalog(`${app.owner.toLowerCase()}:${app.volumeName}`, {
+      [located]: [{ datasetId: "9", providerId: "sp-1", serviceURL: "https://sp.example/pdp" }],
+    });
+    view.querySelector<HTMLButtonElement>("[data-action=close-details]")?.click();
+    await app.settled;
+    view.querySelector<HTMLElement>("[data-testid=entry]")!.dispatchEvent(new MouseEvent("contextmenu", { bubbles: true, clientX: 8, clientY: 8 }));
+    view.querySelector<HTMLButtonElement>("[data-action=details]")!.click();
+    await app.settled;
+    const href = view.querySelector("[data-testid=share-link]")?.getAttribute("href") ?? "";
+    expect(decodeURIComponent(href)).toContain("https://sp.example/piece/");
+    expect(decodeURIComponent(href)).not.toContain("a.example");
     expect(view.querySelector("[data-testid=share-qr] svg")).toBeTruthy();
   });
 
@@ -477,9 +495,35 @@ describe("DriveApp polish", () => {
     expect(root.querySelector("[data-testid=entry]")?.textContent).toContain("note.txt");
   });
 
-  it("schedules removals for an unreferenced piece across both local copies", async () => {
+  it("does not persist placeholder copies or show fake providers in Details", async () => {
+    const { app, root } = await mount();
+    await app.uploadFiles([new File(["hello"], "note.txt", { type: "text/plain" })]);
+    const scope = `${app.owner.toLowerCase()}:${app.volumeName}`;
+    const raw = localStorage.getItem(`fifolders:copies:${scope}`) ?? "";
+    expect(raw).not.toContain("local-a");
+    expect(raw).not.toContain("local-b");
+    expect(raw).not.toContain("provider-a");
+    const entry = root.querySelector<HTMLElement>("[data-testid=entry]")!;
+    entry.dispatchEvent(new MouseEvent("contextmenu", { bubbles: true, clientX: 8, clientY: 8 }));
+    root.querySelector<HTMLButtonElement>("[data-action=details]")!.click();
+    await app.settled;
+    const providers = root.querySelector("[data-testid=copy-providers]")?.textContent ?? "";
+    expect(providers).not.toContain("provider-a");
+    expect(providers).not.toContain("provider-b");
+    expect(root.querySelector("[data-testid=details]")?.innerHTML ?? "").not.toContain("a.example");
+  });
+
+  it("schedules removals for an unreferenced piece across both confirmed copies", async () => {
     const { app, root } = await mount();
     await app.uploadFiles([new File(["a"], "a.txt", { type: "text/plain" })]);
+    const head = (await app.volume?.headPiece?.().catch(() => "")) || (await app.volume?.history())?.at(-1)?.pieceCid;
+    expect(head).toBeTruthy();
+    saveCopyCatalog(`${app.owner.toLowerCase()}:${app.volumeName}`, {
+      [head!]: [
+        { datasetId: "101", providerId: "sp-a", serviceURL: "https://pdp-a.test" },
+        { datasetId: "102", providerId: "sp-b", serviceURL: "https://pdp-b.test" },
+      ],
+    });
     const entry = root.querySelector<HTMLElement>("[data-testid=entry]")!;
     entry.dispatchEvent(new MouseEvent("contextmenu", { bubbles: true, clientX: 8, clientY: 8 }));
     root.querySelector<HTMLButtonElement>("[data-action=trash]")!.click();
@@ -493,8 +537,10 @@ describe("DriveApp polish", () => {
     await app.settled;
     const raw = localStorage.getItem(`fifolders:removals:${app.owner.toLowerCase()}:My Drive`);
     expect(raw).toBeTruthy();
-    expect(raw).toContain("local-a");
-    expect(raw).toContain("local-b");
+    expect(raw).toContain("101");
+    expect(raw).toContain("102");
+    expect(raw).not.toContain("local-a");
+    expect(raw).not.toContain("local-b");
     expect(raw).toContain("0xlocal");
   });
 });

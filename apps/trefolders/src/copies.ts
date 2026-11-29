@@ -190,8 +190,13 @@ const catalogKey = (scope: string) => `fifolders:copies:${scope}`;
 
 export function loadCopyCatalog(scope: string): Record<string, StoredCopy[]> {
   try {
-    const parsed = JSON.parse(localStorage.getItem(catalogKey(scope)) || "{}") as Record<string, StoredCopy[]>;
-    return parsed && typeof parsed === "object" ? parsed : {};
+    const raw = localStorage.getItem(catalogKey(scope));
+    if (!raw) return {};
+    const parsed = JSON.parse(raw) as Record<string, StoredCopy[]>;
+    if (!parsed || typeof parsed !== "object" || Array.isArray(parsed)) return {};
+    const cleaned = withoutPlaceholderCopies(parsed);
+    if (JSON.stringify(cleaned) !== JSON.stringify(parsed)) saveCopyCatalog(scope, cleaned);
+    return cleaned;
   } catch {
     return {};
   }
@@ -201,11 +206,82 @@ export function saveCopyCatalog(scope: string, catalog: Record<string, StoredCop
   localStorage.setItem(catalogKey(scope), JSON.stringify(catalog));
 }
 
+/** Mock fixtures only. Never persist these — they are not storage providers. */
 export function defaultLocalCopies(): StoredCopy[] {
   return [
     { datasetId: "local-a", providerId: "provider-a", serviceURL: "https://a.example" },
     { datasetId: "local-b", providerId: "provider-b", serviceURL: "https://b.example" },
   ];
+}
+
+export function isPlaceholderCopy(copy: Pick<StoredCopy, "datasetId" | "providerId">): boolean {
+  return copy.datasetId === "local-a" || copy.datasetId === "local-b" || copy.providerId === "provider-a" || copy.providerId === "provider-b";
+}
+
+export function realCopies(copies: readonly StoredCopy[] | undefined): StoredCopy[] {
+  return (copies ?? []).filter((copy) => !isPlaceholderCopy(copy) && copy.datasetId && copy.providerId);
+}
+
+export function withoutPlaceholderCopies(catalog: Record<string, StoredCopy[]>): Record<string, StoredCopy[]> {
+  const cleaned: Record<string, StoredCopy[]> = {};
+  for (const [piece, copies] of Object.entries(catalog)) {
+    const next = realCopies(copies);
+    if (next.length) cleaned[piece] = next;
+  }
+  return cleaned;
+}
+
+export function copiesFromConfirmed(providers: readonly CopyProvider[]): StoredCopy[] {
+  return realCopies(
+    providers
+      .filter((provider) => provider.confirmed && provider.providerId)
+      .map((provider) => ({
+        datasetId: provider.dataSetId || provider.providerId,
+        providerId: provider.providerId,
+        serviceURL: provider.serviceURL,
+      })),
+  );
+}
+
+/**
+ * Persist only confirmed copies for a piece head. If the checkpoint has none yet,
+ * skip the write (do not store defaultLocalCopies placeholders).
+ */
+export function recordConfirmedCopies(
+  catalog: Record<string, StoredCopy[]>,
+  head: string,
+  providers: readonly CopyProvider[] | undefined,
+): Record<string, StoredCopy[]> {
+  const cleaned = withoutPlaceholderCopies(catalog);
+  if (realCopies(cleaned[head]).length) return cleaned;
+  const confirmed = copiesFromConfirmed(providers ?? []);
+  if (!confirmed.length) {
+    if (!(head in cleaned)) return cleaned;
+    const next = { ...cleaned };
+    delete next[head];
+    return next;
+  }
+  return { ...cleaned, [head]: confirmed };
+}
+
+export const COPY_CATALOG_PREFIX = "fifolders:copies:";
+
+/** Dataset IDs from confirmed catalog entries only (ignore placeholders and other "copies" keys). */
+export function confirmedDatasetIdsFromStorage(items: Iterable<readonly [string, string]>): string[] {
+  const ids = new Set<string>();
+  for (const [key, raw] of items) {
+    if (!key.startsWith(COPY_CATALOG_PREFIX)) continue;
+    try {
+      const parsed = JSON.parse(raw) as Record<string, StoredCopy[]>;
+      if (!parsed || typeof parsed !== "object") continue;
+      for (const copies of Object.values(parsed)) {
+        for (const copy of realCopies(copies)) ids.add(copy.datasetId);
+      }
+    } catch {
+      /* ignore */
+    }
+  }
+  return [...ids];
 }
 
 function settle(checkpoint: UploadCheckpoint): UploadCheckpoint {

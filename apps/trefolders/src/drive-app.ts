@@ -17,7 +17,7 @@ import {
   type Stat,
   type Volume,
 } from "fil-folders";
-import { DEFAULT_STORAGE_COPIES, defaultLocalCopies, loadCheckpoint, loadCopyCatalog, recoverReplication, saveCheckpoint, saveCopyCatalog } from "./copies.js";
+import { DEFAULT_STORAGE_COPIES, loadCheckpoint, loadCopyCatalog, recordConfirmedCopies, recoverReplication, saveCheckpoint, saveCopyCatalog } from "./copies.js";
 import { DownloadQueue } from "./downloads.js";
 import { indexingLabel, localIndexStore, runIndexingCheck } from "./indexing.js";
 import { canPreviewName, fileShareLink, folderShareLink } from "./links.js";
@@ -3249,18 +3249,8 @@ export class DriveApp {
     const head = (await this.volume.headPiece?.().catch(() => "")) || (await this.volume.history()).at(-1)?.pieceCid;
     if (!head) return;
     const scope = this.scopeKey();
-    const catalog = loadCopyCatalog(scope);
-    if (catalog[head]?.length) return;
-    const notice = loadCheckpoint(scope);
-    const confirmed = notice?.providers.filter((provider) => provider.confirmed && provider.providerId) ?? [];
-    catalog[head] = confirmed.length
-      ? confirmed.map((provider) => ({
-          datasetId: provider.dataSetId || provider.providerId,
-          providerId: provider.providerId,
-          serviceURL: provider.serviceURL,
-        }))
-      : defaultLocalCopies();
-    saveCopyCatalog(scope, catalog);
+    const next = recordConfirmedCopies(loadCopyCatalog(scope), head, loadCheckpoint(scope)?.providers);
+    saveCopyCatalog(scope, next);
   }
 
   /**

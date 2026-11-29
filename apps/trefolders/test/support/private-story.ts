@@ -1,5 +1,6 @@
 // Live private-folder story for a sponsored (passkey) account: create, upload, share, guest opens, delete, terminate.
 import type { Browser, BrowserContext, Page } from "@playwright/test";
+import { confirmedDatasetIdsFromStorage } from "../../src/copies.js";
 
 const RPC = "https://api.calibration.node.glif.io/rpc/v1";
 
@@ -129,22 +130,8 @@ export async function runPrivateStory(io: StoryIO): Promise<void> {
   }, 5_000);
   await snap(page, "private-uploaded");
   steps.txlogAfterUpload = await page.locator("[data-testid=activity-item]").evaluateAll((els) => els.map((el) => `${(el as HTMLElement).dataset.status}:${el.textContent?.replace(/\s+/g, " ").trim().slice(0, 120)}`)).catch(() => []);
-  const copies = await page.evaluate((datasetId) => {
-    const rows: { datasetId: string; key: string }[] = [];
-    for (const [key, raw] of Object.entries(localStorage)) {
-      if (!/copies/i.test(key) || !raw) continue;
-      try {
-        const parsed = JSON.parse(raw) as Record<string, Array<{ datasetId?: string }>>;
-        for (const copies of Object.values(parsed)) {
-          for (const copy of copies ?? []) if (copy?.datasetId) rows.push({ datasetId: copy.datasetId, key });
-        }
-      } catch {
-        /* ignore */
-      }
-    }
-    return rows;
-  }, id);
-  const copyIds = [...new Set(copies.map((c) => c.datasetId))];
+  const stored = await page.evaluate(() => Object.entries(localStorage));
+  const copyIds = confirmedDatasetIdsFromStorage(stored);
   if (copyIds.length && !copyIds.includes(id)) throw new Error(`upload landed in dataset #${copyIds.join(",")} not the open #${id}`);
   steps.privateUpload = { ok: true, file: name, seconds: secUpload, datasetId: id, copyDatasetIds: copyIds };
   say(`uploaded ${name} in ${secUpload}s (dataset #${id}${copyIds.length ? `, copies ${copyIds.join(",")}` : ""})`);
