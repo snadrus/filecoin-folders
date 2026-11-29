@@ -1,25 +1,54 @@
 import { describe, expect, it } from "vitest";
-import { calibrationRedirectUrl } from "../src/cal-redirect.js";
+import { readFileSync } from "node:fs";
+import { calibrationRedirectUrl, shareOrWalletRedirectUrl } from "../src/cal-redirect.js";
 
-describe("calibrationRedirectUrl", () => {
-  it("sends legacy share and wallet links from fifolders.scionbase.ai to cal.scionbase.ai", () => {
-    expect(calibrationRedirectUrl("https://fifolders.scionbase.ai/share/?cid=abc#frag")).toBe(
+describe("shareOrWalletRedirectUrl", () => {
+  it("sends legacy Calibration share and untagged wallet links from fifolders to cal", () => {
+    expect(shareOrWalletRedirectUrl("https://fifolders.scionbase.ai/share/?cid=abc#frag")).toBe(
       "https://cal.scionbase.ai/share/?cid=abc#frag",
     );
-    expect(calibrationRedirectUrl("https://fifolders.scionbase.ai/share/?cid=abc&chain=calibration#h")).toBe(
+    expect(shareOrWalletRedirectUrl("https://fifolders.scionbase.ai/share/?cid=abc&chain=calibration#h")).toBe(
       "https://cal.scionbase.ai/share/?cid=abc&chain=calibration#h",
     );
-    expect(calibrationRedirectUrl("https://fifolders.scionbase.ai/wallet/")).toBe("https://cal.scionbase.ai/wallet/");
-    expect(calibrationRedirectUrl("https://fifolders.scionbase.ai/wallet/?role=iframe")).toBe(
+    expect(shareOrWalletRedirectUrl("https://fifolders.scionbase.ai/wallet/")).toBe("https://cal.scionbase.ai/wallet/");
+    expect(shareOrWalletRedirectUrl("https://fifolders.scionbase.ai/wallet/?role=iframe")).toBe(
       "https://cal.scionbase.ai/wallet/?role=iframe",
+    );
+    expect(calibrationRedirectUrl("https://fifolders.scionbase.ai/wallet/?chain=calibration")).toBe(
+      "https://cal.scionbase.ai/wallet/?chain=calibration",
     );
   });
 
-  it("leaves mainnet links and other hosts alone", () => {
-    expect(calibrationRedirectUrl("https://fifolders.scionbase.ai/share/?cid=abc&chain=mainnet#h")).toBeNull();
-    expect(calibrationRedirectUrl("https://fifolders.scionbase.ai/wallet/?chain=mainnet")).toBeNull();
-    expect(calibrationRedirectUrl("https://fifolders.scionbase.ai/")).toBeNull();
-    expect(calibrationRedirectUrl("https://cal.scionbase.ai/share/?cid=abc")).toBeNull();
-    expect(calibrationRedirectUrl("http://localhost:4173/share/")).toBeNull();
+  it("sends mainnet share and wallet links from cal to fifolders", () => {
+    expect(shareOrWalletRedirectUrl("https://cal.scionbase.ai/share/?cid=abc&chain=mainnet#h")).toBe(
+      "https://fifolders.scionbase.ai/share/?cid=abc&chain=mainnet#h",
+    );
+    expect(shareOrWalletRedirectUrl("https://cal.scionbase.ai/wallet/?chain=mainnet&role=iframe")).toBe(
+      "https://fifolders.scionbase.ai/wallet/?chain=mainnet&role=iframe",
+    );
+  });
+
+  it("leaves matching hosts, other origins, and unknown chain values alone", () => {
+    expect(shareOrWalletRedirectUrl("https://fifolders.scionbase.ai/share/?cid=abc&chain=mainnet#h")).toBeNull();
+    expect(shareOrWalletRedirectUrl("https://fifolders.scionbase.ai/wallet/?chain=mainnet")).toBeNull();
+    expect(shareOrWalletRedirectUrl("https://cal.scionbase.ai/share/?cid=abc")).toBeNull();
+    expect(shareOrWalletRedirectUrl("https://cal.scionbase.ai/wallet/?role=iframe")).toBeNull();
+    expect(shareOrWalletRedirectUrl("https://fifolders.scionbase.ai/")).toBeNull();
+    expect(shareOrWalletRedirectUrl("http://localhost:4173/share/")).toBeNull();
+    expect(shareOrWalletRedirectUrl("https://fifolders.scionbase.ai/share/?cid=abc&chain=ethereum")).toBeNull();
+  });
+
+  it("keeps public/cal-redirect.js in sync", () => {
+    const source = readFileSync("public/cal-redirect.js", "utf8");
+    const sandbox: { shareOrWalletRedirectUrl?: (href: string) => string | null } = {};
+    const fn = new Function("globalThis", "location", source);
+    fn(sandbox, { href: "http://localhost/" });
+    expect(sandbox.shareOrWalletRedirectUrl!("https://fifolders.scionbase.ai/share/?cid=abc")).toBe(
+      "https://cal.scionbase.ai/share/?cid=abc",
+    );
+    expect(sandbox.shareOrWalletRedirectUrl!("https://cal.scionbase.ai/share/?cid=abc&chain=mainnet")).toBe(
+      "https://fifolders.scionbase.ai/share/?cid=abc&chain=mainnet",
+    );
+    expect(sandbox.shareOrWalletRedirectUrl!("https://fifolders.scionbase.ai/wallet/?chain=mainnet")).toBeNull();
   });
 });

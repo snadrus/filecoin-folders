@@ -1,4 +1,6 @@
 /** Bounded IPFS indexing checks. A miss consumes one attempt and does not fail the upload. */
+import { namespacedScope, readScopedStorage, splitScopedKey } from "@trefolders/sponsored-client";
+const resolveScope = (scope: string) => (splitScopedKey(scope) ? scope : namespacedScope(scope));
 
 export const IPFS_CHECK_LIMIT = 5;
 export const IPFS_CHECK_INTERVAL_MS = 120_000;
@@ -14,13 +16,13 @@ export interface IndexStore {
   write(records: Record<string, IndexRecord>): void;
 }
 
-const keyFor = (scope: string) => `fifolders:ipfs-checks:${scope}`;
+const keyFor = (scope: string) => `fifolders:ipfs-checks:${resolveScope(scope)}`;
 
 export function localIndexStore(scope: string): IndexStore {
   return {
     read() {
       try {
-        return JSON.parse(localStorage.getItem(keyFor(scope)) || "{}") as Record<string, IndexRecord>;
+        return JSON.parse(readScopedStorage("fifolders:ipfs-checks:", resolveScope(scope)) || localStorage.getItem(keyFor(scope)) || "{}") as Record<string, IndexRecord>;
       } catch {
         return {};
       }

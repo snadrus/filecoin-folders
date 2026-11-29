@@ -1,4 +1,4 @@
-import { describe, expect, it } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 import {
   abiForCall,
   approvalWarnings,
@@ -126,5 +126,30 @@ describe("tredeploy approvals", () => {
     expect(valueWei("0")).toBe(0n);
     expect(explorerTxUrl("https://filfox.info/en/address/", "0xabc")).toBe("https://filfox.info/en/message/0xabc");
     expect(validateCatalog(catalogForChain(314159))).toEqual([]);
+  });
+});
+
+
+describe("approvals catalog is locked to the build network", () => {
+  afterEach(() => vi.unstubAllEnvs());
+
+  it("refuses the other network's catalog when VITE_NETWORK is set", () => {
+    vi.stubEnv("VITE_NETWORK", "calibration");
+    expect(() => catalogForChain(314)).toThrow(/locked to Filecoin calibration/);
+    expect(validateCatalog(catalogForChain(314159))).toEqual([]);
+    const foreign = { ...catalogForChain(314159), chainId: 314, entries: catalogForChain(314159).entries.map((e) => ({ ...e, chainId: 314 })) };
+    expect(validateCatalog(foreign).join(" ")).toMatch(/does not match this build/);
+  });
+
+  it("refuses a mainnet build loading the Calibration catalog", () => {
+    vi.stubEnv("VITE_NETWORK", "mainnet");
+    expect(() => catalogForChain(314159)).toThrow(/locked to Filecoin mainnet/);
+    expect(catalogForChain(314).chainId).toBe(314);
+  });
+
+  it("flags an entry whose chainId does not match the catalog", () => {
+    const catalog = catalogForChain(314);
+    const broken = { ...catalog, entries: [{ ...catalog.entries[0]!, chainId: 314159 }] };
+    expect(validateCatalog(broken).join(" ")).toMatch(/entry chainId 314159/);
   });
 });

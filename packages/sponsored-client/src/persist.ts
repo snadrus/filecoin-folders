@@ -1,4 +1,6 @@
 import type { Address, Hex } from "viem";
+import { type ChainChoice, readNetworkPreference } from "./config.js";
+import { namespacedStorageKey, readNamespacedStorage, removeNamespacedStorage, writeNamespacedStorage } from "./storage-keys.js";
 
 /** Seven days. Renew extends the same key; it does not mint a new one. */
 export const SESSION_TTL_SEC = 7 * 24 * 60 * 60;
@@ -8,8 +10,12 @@ const SESSION_SKEW_SEC = 60n;
 export const PASSKEY_KEY = "fifolders:passkey";
 export const WALLET_KEY = "fifolders:wallet";
 
-export function walletStorageKey(): string {
-  return WALLET_KEY;
+export function walletStorageKey(chain: ChainChoice = readNetworkPreference()): string {
+  return namespacedStorageKey(WALLET_KEY, chain);
+}
+
+export function passkeyStorageKey(chain: ChainChoice = readNetworkPreference()): string {
+  return namespacedStorageKey(PASSKEY_KEY, chain);
 }
 
 export interface StoredSession {
@@ -104,7 +110,7 @@ export function saveLastDataset(chainId: number, root: string, id: string): void
 
 export function loadPasskey(): StoredPasskey | null {
   try {
-    const parsed = JSON.parse(localStorage.getItem(PASSKEY_KEY) ?? "null") as StoredPasskey | null;
+    const parsed = JSON.parse(readNamespacedStorage(PASSKEY_KEY) ?? "null") as StoredPasskey | null;
     return parsed?.credentialId && parsed.x && parsed.y ? parsed : null;
   } catch {
     return null;
@@ -112,13 +118,15 @@ export function loadPasskey(): StoredPasskey | null {
 }
 
 export function savePasskey(key: StoredPasskey): void {
-  localStorage.setItem(PASSKEY_KEY, JSON.stringify(key));
+  writeNamespacedStorage(PASSKEY_KEY, JSON.stringify(key));
 }
 
 export function loadStoredWallet(): StoredWallet | null {
   try {
-    const parsed = JSON.parse(localStorage.getItem(WALLET_KEY) ?? "null") as StoredWallet | null;
+    const parsed = JSON.parse(readNamespacedStorage(WALLET_KEY) ?? "null") as StoredWallet | null;
     if (!parsed?.address || parsed.address === "0x0000000000000000000000000000000000000000") return null;
+    const chain = readNetworkPreference();
+    if (parsed.chain && parsed.chain !== chain) return null;
     return parsed;
   } catch {
     return null;

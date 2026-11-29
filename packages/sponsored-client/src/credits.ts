@@ -1,7 +1,8 @@
 import type { Address, Hex } from "viem";
 import type { SponsorSigner } from "./auth.js";
-import { readNetworkPreference, type ChainChoice, type SponsorPricing } from "./config.js";
+import { assertActiveNetwork, chainIdOf, readNetworkPreference, type ChainChoice, type SponsorPricing } from "./config.js";
 import { sponsorCall } from "./http.js";
+import { namespacedStorageKey, legacyValueBelongs } from "./storage-keys.js";
 
 async function signed<T>(path: string, signer: SponsorSigner, chainId: number, body: Record<string, unknown>, chain?: ChainChoice): Promise<T> {
   return sponsorCall<T>(path, { ...body, auth: await signer.auth(chainId, path.slice(1), body) }, chain ?? readNetworkPreference());
@@ -21,7 +22,10 @@ export async function buySponsoredCredits(
   input: { usd: number; successUrl: string; cancelUrl: string; sessionKey?: Address; sessionExpiry?: string },
   chain?: ChainChoice,
 ): Promise<{ id: string; url: string; first: boolean }> {
-  return signed("/checkout", signer, chainId, input, chain);
+  const resolved = chain ?? readNetworkPreference();
+  assertActiveNetwork(resolved, "checkout");
+  if (chainId !== chainIdOf(resolved)) throw new Error(`checkout chainId ${chainId} does not match ${resolved} (${chainIdOf(resolved)})`);
+  return signed("/checkout", signer, chainId, input, resolved);
 }
 
 export type SponsoredCreditStatus = {
@@ -108,15 +112,26 @@ export const CHECKOUT_SESSION_KEY = "fifolders.sponsoredCheckout";
 
 export function rememberCheckoutSession(sessionId: string): void {
   try {
-    if (typeof sessionStorage !== "undefined") sessionStorage.setItem(CHECKOUT_SESSION_KEY, sessionId);
+    if (typeof sessionStorage !== "undefined") sessionStorage.setItem(namespacedStorageKey(CHECKOUT_SESSION_KEY), sessionId);
   } catch { /* private mode */ }
 }
 
 export function rememberedCheckoutSession(): string | null {
   try {
-    if (typeof sessionStorage !== "undefined") return sessionStorage.getItem(CHECKOUT_SESSION_KEY);
-  } catch { /* private mode */ }
-  return null;
+    if (typeof sessionStorage === "undefined") return null;
+    const key = namespacedStorageKey(CHECKOUT_SESSION_KEY);
+    const fresh = sessionStorage.getItem(key);
+    if (fresh != null) return fresh;
+    const legacy = sessionStorage.getItem(CHECKOUT_SESSION_KEY);
+    if (legacy == null) return null;
+    const belongs = legacyValueBelongs(legacy, readNetworkPreference());
+    if (belongs === false) return null;
+    if (belongs === "unknown" && readNetworkPreference() === "mainnet") return null;
+    sessionStorage.setItem(key, legacy);
+    return legacy;
+  } catch {
+    return null;
+  }
 }
 
 /** After Stripe redirects back: wait until the sponsor has applied the payment (pool handover is one tx). */
@@ -142,7 +157,10 @@ export async function createSponsoredDataset(
   metadata: Record<string, string>,
   chain?: ChainChoice,
 ): Promise<{ dataSetId: string; providerId: string; hash: Hex }> {
-  return signed("/dataset", signer, chainId, { metadata }, chain);
+  const resolved = chain ?? readNetworkPreference();
+  assertActiveNetwork(resolved, "dataset");
+  if (chainId !== chainIdOf(resolved)) throw new Error(`dataset chainId ${chainId} does not match ${resolved} (${chainIdOf(resolved)})`);
+  return signed("/dataset", signer, chainId, { metadata }, resolved);
 }
 
 /** After Stripe redirects back (`?checkout=success&session_id=`), wait for the credit and clean the URL. */

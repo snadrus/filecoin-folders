@@ -7,9 +7,10 @@ import {
   markFreshLogin,
   FRESH_LOGIN_MS,
   sessionLoginStorageKey,
+  walletStorageKey,
 } from "@trefolders/sponsored-client";
 
-export { clearFreshLogin, isFreshLogin, markFreshLogin, FRESH_LOGIN_MS, sessionLoginStorageKey };
+export { clearFreshLogin, isFreshLogin, markFreshLogin, FRESH_LOGIN_MS, sessionLoginStorageKey, walletStorageKey };
 
 /**
  * A TreFolders volume is one FolderRegistry head:
@@ -140,10 +141,6 @@ export function sponsoredPermissions(): Hex[] {
 
 export function sessionStorageKey(chainId: number, root: string): string {
   return `fifolders:session:${chainId}:${root.toLowerCase()}`;
-}
-
-export function walletStorageKey(): string {
-  return "fifolders:wallet";
 }
 
 export function datasetStorageKey(chainId: number, root: string): string {

@@ -1,4 +1,5 @@
 import { NotFoundError, type Stat, type Volume } from "fil-folders";
+import { namespacedStorageKey, readNamespacedStorage, writeNamespacedStorage } from "@trefolders/sponsored-client";
 
 interface SavedFile {
   path: string;
@@ -8,11 +9,11 @@ interface SavedFile {
 }
 
 function key(owner: string, volumeName: string): string {
-  return `fifolders:mem-volume:${owner.toLowerCase()}:${volumeName}`;
+  return namespacedStorageKey(`fifolders:mem-volume:${owner.toLowerCase()}:${volumeName}`);
 }
 
 export function viewKey(owner: string, volumeName: string): string {
-  return `fifolders:last-view:${owner.toLowerCase()}:${volumeName}`;
+  return namespacedStorageKey(`fifolders:last-view:${owner.toLowerCase()}:${volumeName}`);
 }
 
 export interface SavedView {
@@ -22,7 +23,7 @@ export interface SavedView {
 }
 
 export function loadSavedView(owner: string, volumeName: string): SavedView | null {
-  const raw = localStorage.getItem(viewKey(owner, volumeName));
+  const raw = readNamespacedStorage(`fifolders:last-view:${owner.toLowerCase()}:${volumeName}`) ?? localStorage.getItem(viewKey(owner, volumeName));
   if (!raw) return null;
   try {
     const parsed = JSON.parse(raw) as SavedView;
@@ -51,7 +52,7 @@ export async function persistMemoryVolume(volume: Volume, owner: string, volumeN
 }
 
 export async function restoreMemoryVolume(volume: Volume, owner: string, volumeName: string): Promise<void> {
-  const raw = localStorage.getItem(key(owner, volumeName));
+  const raw = readNamespacedStorage(`fifolders:mem-volume:${owner.toLowerCase()}:${volumeName}`) ?? localStorage.getItem(key(owner, volumeName));
   if (!raw) return;
   let saved: SavedFile[];
   try {

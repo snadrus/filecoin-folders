@@ -61,6 +61,10 @@ import {
   sponsoredTransport,
   ExecuteSubmittedError,
   sessionSignerExpiry,
+  assertActiveNetwork,
+  readNamespacedStorage,
+  writeNamespacedStorage,
+  removeNamespacedStorage,
 } from "./sponsored.js";
 import { discoverWallets, safeOn, type AnnouncedWallet } from "./eip6963.js";
 import { createPasskey, findExistingPasskey, encodeContractAssertion, passkeyAssert, type PasskeyPublicKey } from "./passkey.js";
@@ -158,10 +162,11 @@ export const PASSKEY_NEW = "passkey:new";
 export const PASSKEY_EXISTING = "passkey:existing";
 export const isPasskeyChoice = (rdns: string | null | undefined): boolean => rdns === PASSKEY_RDNS || Boolean(rdns?.startsWith(`${PASSKEY_RDNS}:`));
 const PASSKEY_KEY = "fifolders:passkey";
+const PERMITTED_KEY = "fifolders:wallet-permitted";
 
 function loadPasskey(): PasskeyPublicKey | null {
   try {
-    const parsed = JSON.parse(localStorage.getItem(PASSKEY_KEY) ?? "null") as PasskeyPublicKey | null;
+    const parsed = JSON.parse(readNamespacedStorage(PASSKEY_KEY) ?? "null") as PasskeyPublicKey | null;
     return parsed?.credentialId && parsed.x && parsed.y ? parsed : null;
   } catch {
     return null;
@@ -411,8 +416,8 @@ export function createLiveOnboarding(options: LiveOnboardingOptions = {}): Onboa
 
   function rememberWallet(choice: ChainChoice, rdns: string): void {
     const stored: StoredWallet = { rdns, address: requireRoot(), chain: choice };
-    localStorage.setItem(walletStorageKey(), JSON.stringify(stored));
-    localStorage.setItem("fifolders:wallet-permitted", "1");
+    localStorage.setItem(walletStorageKey(choice), JSON.stringify(stored));
+    writeNamespacedStorage(PERMITTED_KEY, "1", choice);
   }
 
   const followed = new WeakSet<object>();
@@ -438,7 +443,7 @@ export function createLiveOnboarding(options: LiveOnboardingOptions = {}): Onboa
       const next = Array.isArray(value) && typeof value[0] === "string" ? value[0] : "";
       if (!root || next.toLowerCase() === root.toLowerCase()) return;
       const stored = readStoredWallet();
-      if (next && stored) localStorage.setItem(walletStorageKey(), JSON.stringify({ ...stored, address: getAddress(next) }));
+      if (next && stored) localStorage.setItem(walletStorageKey(stored.chain), JSON.stringify({ ...stored, address: getAddress(next) }));
       walletChange({ account: next });
     });
     safeOn(source, "chainChanged", (value) => {
@@ -527,6 +532,7 @@ export function createLiveOnboarding(options: LiveOnboardingOptions = {}): Onboa
   }
 
   async function listDatasets(choice: ChainChoice, account?: string): Promise<DatasetRecord[]> {
+    assertActiveNetwork(choice, "dataset list");
     const address = getAddress(addressAfterResolve(account, payer, root) ?? owner());
     const { Synapse } = await import("@filoz/synapse-sdk");
     const synapse = Synapse.create({
@@ -669,13 +675,13 @@ export function createLiveOnboarding(options: LiveOnboardingOptions = {}): Onboa
             : input.rdns === PASSKEY_EXISTING
               ? await existing()
               : (loadPasskey() ?? (await existing()));
-        localStorage.setItem(PASSKEY_KEY, JSON.stringify(passkey));
+        writeNamespacedStorage(PASSKEY_KEY, JSON.stringify(passkey));
         root = null;
         payer = null;
         provider = null;
         connectPrompts += 1;
-        localStorage.setItem(walletStorageKey(), JSON.stringify({ rdns: PASSKEY_RDNS, address: `0x${"0".repeat(40)}`, chain: input.chain }));
-        localStorage.setItem("fifolders:wallet-permitted", "1");
+        localStorage.setItem(walletStorageKey(input.chain), JSON.stringify({ rdns: PASSKEY_RDNS, address: `0x${"0".repeat(40)}`, chain: input.chain }));
+        writeNamespacedStorage(PERMITTED_KEY, "1", input.chain);
         return;
       }
       passkey = null;
@@ -708,7 +714,7 @@ export function createLiveOnboarding(options: LiveOnboardingOptions = {}): Onboa
       walletChange = fn;
     },
     async silent(chain) {
-      if (localStorage.getItem("fifolders:wallet-permitted") !== "1") return false;
+      if (readNamespacedStorage(PERMITTED_KEY, chain) !== "1") return false;
       const stored = readStoredWallet();
       if (!stored || stored.chain !== chain) return false;
       if (isPasskeyChoice(stored.rdns)) {
@@ -1090,7 +1096,7 @@ export function createLiveOnboarding(options: LiveOnboardingOptions = {}): Onboa
             : undefined,
         });
         installPieceDetails(input.chain, opened.datasetId, opened.synapse);
-        attachSaveBehaviour(opened.volume);
+        attachSaveBehaviour(opened.volume, { chain: input.chain });
         return {
           volume: opened.volume,
           owner: address,
@@ -1305,7 +1311,7 @@ export function createLiveOnboarding(options: LiveOnboardingOptions = {}): Onboa
       payer = null;
       passkey = null;
       provider = null;
-      localStorage.removeItem("fifolders:wallet-permitted");
+      removeNamespacedStorage(PERMITTED_KEY);
       localStorage.removeItem(walletStorageKey());
     },
   };
@@ -1532,7 +1538,7 @@ export function createLiveOnboarding(options: LiveOnboardingOptions = {}): Onboa
 }
 
 function readStoredWallet(): StoredWallet | null {
-  const raw = localStorage.getItem(walletStorageKey());
+  const raw = readNamespacedStorage("fifolders:wallet");
   if (!raw) return null;
   try {
     const parsed = JSON.parse(raw) as StoredWallet;

@@ -64,7 +64,7 @@ test.describe("TrePen inside TreFolders", () => {
     await doc.evaluate(() => {
       const set = localStorage.setItem.bind(localStorage);
       localStorage.setItem = (k: string, v: string) => {
-        if (k === "fifolders:ops" && v.includes('"fel:')) (window as any).__countWrite();
+        if (k.startsWith("fifolders:ops") && v.includes('"fel:')) (window as any).__countWrite();
         set(k, v);
       };
     });

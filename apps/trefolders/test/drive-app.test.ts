@@ -113,8 +113,7 @@ describe("DriveApp", () => {
     expect(fel?.querySelector(".fel-icon")).toBeTruthy();
 
     entry(root, "hello.txt")!.dispatchEvent(new MouseEvent("dblclick", { bubbles: true }));
-    await app.settled;
-    expect(root.querySelector("[data-testid=preview-text]")?.textContent).toContain("hello folder");
+    await expect.poll(() => root.querySelector("[data-testid=preview-text]")?.textContent).toContain("hello folder");
   });
 
   it("selects a shift range", async () => {

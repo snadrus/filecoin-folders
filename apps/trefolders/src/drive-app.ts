@@ -56,8 +56,8 @@ import {
   type ViewMode,
 } from "./model.js";
 import { isSessionPermissionError, type SessionGate, type WalletPanel } from "./onboarding-logic.js";
-import { SponsorRateLimitError } from "@trefolders/sponsored-client";
-import { dropFelPlaceholders, dropOp, foldPendingCommits, isBlankFelContent, loadOps, newOp, OPS_CHANNEL, OPS_KEY, patchOp, upsertOp, type TrefoldersOp, type OpKind } from "./ops.js";
+import { SponsorRateLimitError, namespacedStorageKey, readNamespacedStorage, writeNamespacedStorage } from "@trefolders/sponsored-client";
+import { dropFelPlaceholders, dropOp, foldPendingCommits, isBlankFelContent, loadOps, newOp, OPS_CHANNEL, OPS_KEY, opsStorageKey, patchOp, upsertOp, type TrefoldersOp, type OpKind } from "./ops.js";
 import {
   datasetBlurb,
   depositBlurb,
@@ -207,6 +207,8 @@ export class DriveApp {
   /** `loginAndFund` on the stored key, then rebind live clients. Not queued. */
   onRenewSession?: () => Promise<void>;
   sessionPrompt: Exclude<SessionGate, "ok"> | null = null;
+  /** Wallet is connected to a different Filecoin network than this drive. */
+  chainMismatch = false;
   wallets: { rdns: string; name: string }[] = [];
   walletRdns = "";
   panel: WalletPanel | null = null;
@@ -324,7 +326,7 @@ export class DriveApp {
     this.indexProbe = options.indexProbe;
     this.removalAdapters = options.removalAdapters;
     this.panel = options.panel ?? null;
-    this.view = localStorage.getItem("fifolders:view") === "grid" ? "grid" : "list";
+    this.view = (readNamespacedStorage("fifolders:view") ?? localStorage.getItem("fifolders:view")) === "grid" ? "grid" : "list";
     this.autoSaveUploads = autoSaveUploads();
     this.mainnetBlocked = options.chain === "mainnet" && !registryReady("mainnet");
     this.downloads.onChange = () => this.render();
@@ -675,6 +677,10 @@ export class DriveApp {
   }
 
   private loadPrefs(): void {
+    const starBase = `fifolders:stars:${this.owner.toLowerCase()}:${this.volumeName}`;
+    const originBase = `fifolders:trash-origins:${this.owner.toLowerCase()}:${this.volumeName}`;
+    readNamespacedStorage(starBase);
+    readNamespacedStorage(originBase);
     this.stars = new Set(readJson<string[]>(this.starKey()) ?? []);
     this.origins = readJson<Record<string, string>>(this.originKey()) ?? {};
     if (!this.owner) return;
@@ -687,11 +693,11 @@ export class DriveApp {
   }
 
   private starKey(): string {
-    return `fifolders:stars:${this.owner.toLowerCase()}:${this.volumeName}`;
+    return namespacedStorageKey(`fifolders:stars:${this.owner.toLowerCase()}:${this.volumeName}`);
   }
 
   private originKey(): string {
-    return `fifolders:trash-origins:${this.owner.toLowerCase()}:${this.volumeName}`;
+    return namespacedStorageKey(`fifolders:trash-origins:${this.owner.toLowerCase()}:${this.volumeName}`);
   }
 
   private writeStars(): void {
@@ -959,9 +965,17 @@ export class DriveApp {
   walletSwitched(change: { account?: string; chainId?: string }, resume: () => Promise<unknown>): void {
     if (change.chainId !== undefined) {
       const want = this.chain === "mainnet" ? 314 : 314159;
-      if (Number(change.chainId) !== want) {
-        this.toast(`Your wallet switched network. TreFolders stays on ${this.chain === "mainnet" ? "Filecoin Mainnet" : "Calibration"}; saving will ask to switch back.`);
+      const got = Number(change.chainId);
+      if (got !== want) {
+        this.chainMismatch = true;
+        this.toast(`Wallet is on the wrong network. Switch to Filecoin ${this.chain === "mainnet" ? "Mainnet" : "Calibration"} (chainId ${want}) to continue.`);
         this.render();
+        return;
+      }
+      if (this.chainMismatch) {
+        this.chainMismatch = false;
+        this.toast(`Wallet is back on Filecoin ${this.chain === "mainnet" ? "Mainnet" : "Calibration"}.`);
+        void resume().catch((error: unknown) => this.toast(errorText(error))).finally(() => this.render());
       }
       return;
     }
@@ -1796,7 +1810,7 @@ export class DriveApp {
     }
     if (action === "view-list" || action === "view-grid") {
       this.view = action === "view-grid" ? "grid" : "list";
-      localStorage.setItem("fifolders:view", this.view);
+      writeNamespacedStorage("fifolders:view", this.view);
       this.render();
       return;
     }
@@ -2152,7 +2166,7 @@ export class DriveApp {
     }
     if (target instanceof HTMLInputElement && target.dataset.testid === "autosave-uploads") {
       this.autoSaveUploads = target.checked;
-      localStorage.setItem("fifolders:autosave-uploads", target.checked ? "1" : "0");
+      writeNamespacedStorage("fifolders:autosave-uploads", target.checked ? "1" : "0");
       return;
     }
     if (!(target instanceof HTMLInputElement) || target.type !== "file" || !target.files) return;
@@ -2172,12 +2186,12 @@ export class DriveApp {
     }
     if (target.dataset.testid === "felarumi-url") {
       this.felarumiUrl = target.value;
-      localStorage.setItem("fifolders:fipen-url", target.value);
+      writeNamespacedStorage("fifolders:fipen-url", target.value);
       return;
     }
     if (target.dataset.testid === "felanumio-url") {
       this.felanumioUrl = target.value;
-      localStorage.setItem("fifolders:figrid-url", target.value);
+      writeNamespacedStorage("fifolders:figrid-url", target.value);
       return;
     }
     if (target.dataset.testid === "dialog-input" && this.dialog && this.dialog.mode !== "move") {
@@ -2544,7 +2558,7 @@ export class DriveApp {
       event.returnValue = "";
     });
     window.addEventListener("storage", (event) => {
-      if (event.key === OPS_KEY) void this.enqueue(() => this.refresh());
+      if (event.key === OPS_KEY || event.key === opsStorageKey()) void this.enqueue(() => this.refresh());
       if (event.key === COPIES_KEY) this.render();
     });
     document.addEventListener("pointerdown", (event) => {
@@ -3233,7 +3247,8 @@ export class DriveApp {
   }
 
   private scopeKey(): string {
-    return `${this.owner.toLowerCase()}:${this.volumeName}`;
+    const chainId = this.chain === "mainnet" ? 314 : 314159;
+    return `${chainId}:${this.owner.toLowerCase()}:${this.volumeName}`;
   }
 
   private removalScheduled(stat: Stat): boolean {

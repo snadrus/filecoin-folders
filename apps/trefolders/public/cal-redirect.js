@@ -1,26 +1,39 @@
-/** Redirect legacy Calibration share/wallet URLs from fifolders.scionbase.ai to cal.scionbase.ai. */
+/** Share/wallet links: fifolders.scionbase.ai is mainnet; cal.scionbase.ai is Calibration. */
 (function (root) {
-  function calibrationRedirectUrl(href) {
+  function shareOrWalletRedirectUrl(href) {
     var u;
     try {
       u = new URL(href);
     } catch (e) {
       return null;
     }
-    if (u.hostname !== "fifolders.scionbase.ai") return null;
     var path = u.pathname;
     var isShare = /(?:^|\/)share(?:\/|\/index\.html)?$/.test(path);
     var isWallet = /(?:^|\/)wallet(?:\/|\/index\.html)?$/.test(path);
     if (!isShare && !isWallet) return null;
     var chain = u.searchParams.get("chain");
-    if (chain === "mainnet") return null;
-    if (chain && chain !== "calibration") return null;
-    u.hostname = "cal.scionbase.ai";
-    return u.href;
+    if (chain && chain !== "calibration" && chain !== "mainnet") return null;
+    var network = chain === "mainnet" ? "mainnet" : "calibration";
+    var host = u.hostname.toLowerCase();
+    if (host === "fifolders.scionbase.ai" && network === "calibration") {
+      u.hostname = "cal.scionbase.ai";
+      return u.href;
+    }
+    if (host === "cal.scionbase.ai" && network === "mainnet") {
+      u.hostname = "fifolders.scionbase.ai";
+      return u.href;
+    }
+    return null;
+  }
+  function calibrationRedirectUrl(href) {
+    return shareOrWalletRedirectUrl(href);
   }
   if (typeof location !== "undefined" && location.href) {
-    var next = calibrationRedirectUrl(location.href);
+    var next = shareOrWalletRedirectUrl(location.href);
     if (next) location.replace(next);
   }
-  if (root) root.calibrationRedirectUrl = calibrationRedirectUrl;
+  if (root) {
+    root.shareOrWalletRedirectUrl = shareOrWalletRedirectUrl;
+    root.calibrationRedirectUrl = calibrationRedirectUrl;
+  }
 })(typeof globalThis !== "undefined" ? globalThis : this);

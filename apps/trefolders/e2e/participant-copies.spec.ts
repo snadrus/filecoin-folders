@@ -33,7 +33,7 @@ test("owner takes participant copies into their drive: new version or side by si
   await expect(page.getByTestId("participant-copy")).toHaveCount(1);
   await section.getByRole("button", { name: "Copy to my folders" }).click();
   await expect(page.getByTestId("participant-copies")).toHaveCount(0);
-  expect(await page.evaluate(() => localStorage.getItem("fifolders:copies"))).toBe("[]");
+  expect(await page.evaluate(() => localStorage.getItem("fifolders:copies:314159") ?? localStorage.getItem("fifolders:copies"))).toBe("[]");
   await expect(page.getByTestId("entry").filter({ hasText: "TrePen" })).toBeVisible({ timeout: 20_000 });
   await page.getByTestId("entry").filter({ hasText: "TrePen" }).dblclick();
   await expect.poll(async () => (await page.getByTestId("entry").allInnerTexts()).join(" | "), { timeout: 20_000 }).toContain("Plan (copy from Grace)");

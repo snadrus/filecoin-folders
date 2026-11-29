@@ -5,10 +5,15 @@ import "@fontsource/roboto/500.css";
 import "../identity/identity.css";
 import { avatarHtml, cachedIdentity } from "treperson/view";
 import { details } from "treperson/people";
-import { fileUrl, parseShare, sharePageHtml } from "./share-page.js";
+import { fileUrl, parseShare, shareChainMismatch, shareMismatchHref, shareMismatchHtml, sharePageHtml } from "./share-page.js";
 
 const root = document.querySelector<HTMLElement>("#share-app")!;
 const params = parseShare(location.search);
+const mismatch = Boolean(params && shareChainMismatch(params.chain));
+if (params && mismatch) {
+  const dest = shareMismatchHref(location.href);
+  if (dest) location.replace(dest);
+}
 
 function ownerInfo() {
   if (!params?.owner) return null;
@@ -17,13 +22,18 @@ function ownerInfo() {
 }
 
 function paint(): void {
+  if (params && mismatch) {
+    root.innerHTML = `<div class="wrap"><header><h1>Shared file</h1></header>${shareMismatchHtml(params.chain, shareMismatchHref(location.href))}</div>`;
+    document.title = "Wrong network · TreFolders";
+    return;
+  }
   root.innerHTML = `<div class="wrap"><header><h1>Shared file</h1></header>${sharePageHtml(params, ownerInfo())}</div>`;
   if (params) document.title = `${params.name} · TreFolders`;
   root.querySelector<HTMLButtonElement>("[data-testid=share-download]")?.addEventListener("click", () => void download());
 }
 
 async function download(): Promise<void> {
-  if (!params) return;
+  if (!params || mismatch) return;
   const status = root.querySelector<HTMLElement>("[data-testid=share-status]");
   if (status) status.textContent = "Downloading…";
   try {
@@ -47,11 +57,13 @@ async function download(): Promise<void> {
   }
 }
 
-if (/(^|[#&])v=p[fg]1(&|$)/.test(location.hash)) {
+if (mismatch) {
+  paint();
+} else if (/(^|[#&])v=p[fg]1(&|$)/.test(location.hash)) {
   // Private link: everything needed is in the fragment.
   void import("../private/share-page.js").then(({ mountPrivateShare }) => mountPrivateShare(root));
 } else paint();
-if (params?.owner && import.meta.env.VITE_E2E !== "1") {
+if (!mismatch && params?.owner && import.meta.env.VITE_E2E !== "1") {
   void import("../person.js")
     .then(({ resolvePerson }) => resolvePerson(params.owner, params.chain))
     .then(() => paint())

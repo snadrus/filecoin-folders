@@ -1,4 +1,5 @@
 /** Two storage copies, partial-failure checkpoints, and read-only recovery. */
+import { namespacedScope, readScopedStorage, splitScopedKey } from "@trefolders/sponsored-client";
 
 export const DEFAULT_STORAGE_COPIES = 2;
 export const CONFIRMATION_CHECK_LIMIT = 20;
@@ -33,11 +34,12 @@ export interface UploadCheckpoint {
 
 export type PollResult = "confirmed" | "rejected" | "pending" | "timeout";
 
-const checkpointKey = (scope: string) => `fifolders:replication:${scope}`;
+const resolveScope = (scope: string) => (splitScopedKey(scope) ? scope : namespacedScope(scope));
+const checkpointKey = (scope: string) => `fifolders:replication:${resolveScope(scope)}`;
 
 export function loadCheckpoint(scope: string): UploadCheckpoint | null {
   try {
-    const raw = localStorage.getItem(checkpointKey(scope));
+    const raw = readScopedStorage("fifolders:replication:", resolveScope(scope)) ?? localStorage.getItem(checkpointKey(scope));
     if (!raw) return null;
     const parsed = JSON.parse(raw) as UploadCheckpoint;
     if (!parsed || !Array.isArray(parsed.providers)) return null;
@@ -253,11 +255,11 @@ export interface StoredCopy {
   serviceURL: string;
 }
 
-const catalogKey = (scope: string) => `fifolders:copies:${scope}`;
+const catalogKey = (scope: string) => `fifolders:copies:${resolveScope(scope)}`;
 
 export function loadCopyCatalog(scope: string): Record<string, StoredCopy[]> {
   try {
-    const raw = localStorage.getItem(catalogKey(scope));
+    const raw = readScopedStorage("fifolders:copies:", resolveScope(scope)) ?? localStorage.getItem(catalogKey(scope));
     if (!raw) return {};
     const parsed = JSON.parse(raw) as Record<string, StoredCopy[]>;
     if (!parsed || typeof parsed !== "object" || Array.isArray(parsed)) return {};

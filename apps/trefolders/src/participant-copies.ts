@@ -4,6 +4,8 @@
  * drive as the next version of the original (nothing changed since the participant's base) or side by side.
  */
 
+import { readNamespacedStorage, writeNamespacedStorage } from "@trefolders/sponsored-client";
+
 export const COPIES_KEY = "fifolders:copies";
 
 export interface ParticipantCopy {
@@ -21,7 +23,7 @@ export interface ParticipantCopy {
 
 export function loadCopies(): ParticipantCopy[] {
   try {
-    const parsed = JSON.parse(localStorage.getItem(COPIES_KEY) || "[]") as unknown;
+    const parsed = JSON.parse(readNamespacedStorage(COPIES_KEY) || "[]") as unknown;
     return Array.isArray(parsed) ? (parsed as ParticipantCopy[]).filter((c) => c && typeof c.id === "string" && typeof c.content === "string") : [];
   } catch {
     return [];
@@ -29,7 +31,7 @@ export function loadCopies(): ParticipantCopy[] {
 }
 
 export function dropCopy(id: string): void {
-  localStorage.setItem(COPIES_KEY, JSON.stringify(loadCopies().filter((c) => c.id !== id)));
+  writeNamespacedStorage(COPIES_KEY, JSON.stringify(loadCopies().filter((c) => c.id !== id)));
 }
 
 function clean(name: string): string {

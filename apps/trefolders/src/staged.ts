@@ -1,4 +1,5 @@
 import { MemoryRegistry, MemoryStorage, NotFoundError, openVolume, type Volume } from "fil-folders";
+import { namespacedStorageKey, readNamespacedStorage, writeNamespacedStorage } from "@trefolders/sponsored-client";
 
 /** One local edit. A Save replays the list in a single volume transaction. */
 export type StagedOp =
@@ -17,11 +18,11 @@ export interface StagedFile {
 export const AUTOSAVE_UPLOADS_KEY = "fifolders:autosave-uploads";
 
 export function stagedKey(owner: string, volumeName: string): string {
-  return `fifolders:staged:${owner.toLowerCase()}:${volumeName}`;
+  return namespacedStorageKey(`fifolders:staged:${owner.toLowerCase()}:${volumeName}`);
 }
 
 export function loadStaged(owner: string, volumeName: string): StagedFile {
-  const raw = localStorage.getItem(stagedKey(owner, volumeName));
+  const raw = readNamespacedStorage(`fifolders:staged:${owner.toLowerCase()}:${volumeName}`) ?? localStorage.getItem(stagedKey(owner, volumeName));
   if (!raw) return { ops: [], origins: {}, stars: [] };
   try {
     const parsed = JSON.parse(raw) as { ops?: unknown; origins?: unknown; stars?: unknown };
@@ -62,7 +63,7 @@ export const STAGED_TOO_BIG = "These changes are too large to keep if the tab cl
 
 /** Absent or any value other than "0" means uploads commit immediately. */
 export function autoSaveUploads(): boolean {
-  return localStorage.getItem(AUTOSAVE_UPLOADS_KEY) !== "0";
+  return (readNamespacedStorage(AUTOSAVE_UPLOADS_KEY) ?? localStorage.getItem(AUTOSAVE_UPLOADS_KEY)) !== "0";
 }
 
 export function saveLabel(count: number): string {

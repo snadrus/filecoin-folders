@@ -11,10 +11,11 @@ export interface FelAlias {
 }
 
 const KEY = "fifolders:fel-alias";
+import { readNamespacedStorage, writeNamespacedStorage } from "@trefolders/sponsored-client";
 
 function load(): Record<string, FelAlias> {
   try {
-    const parsed = JSON.parse(localStorage.getItem(KEY) || "{}") as unknown;
+    const parsed = JSON.parse(readNamespacedStorage(KEY) || "{}") as unknown;
     return parsed && typeof parsed === "object" && !Array.isArray(parsed) ? (parsed as Record<string, FelAlias>) : {};
   } catch {
     return {};
@@ -22,7 +23,7 @@ function load(): Record<string, FelAlias> {
 }
 
 function save(book: Record<string, FelAlias>): void {
-  localStorage.setItem(KEY, JSON.stringify(book));
+  writeNamespacedStorage(KEY, JSON.stringify(book));
 }
 
 export function defaultFelTitle(kind: FelKind): string {

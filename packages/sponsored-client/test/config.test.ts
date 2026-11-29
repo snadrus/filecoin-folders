@@ -1,5 +1,8 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
 import {
+  assertActiveNetwork,
+  assertNetworkAddress,
+  assertSponsorConfig,
   CALIBRATION_RPC,
   configuredNetwork,
   DEFAULT_VOLUME,
@@ -9,6 +12,7 @@ import {
   MAINNET_RPC,
   readNetworkPreference,
   registryConfig,
+  rpcOf,
   saveNetworkPreference,
   sponsorUrl,
 } from "../src/config.js";
@@ -93,5 +97,35 @@ describe("SponsorRateLimitError", () => {
     expect(error.status).toBe(429);
     expect(error.retryAfter).toBe(30);
     expect(error.limit).toBe("hourly");
+  });
+});
+
+
+describe("network asserts", () => {
+  it("refuses the other network when the build is locked", () => {
+    vi.stubEnv("VITE_NETWORK", "calibration");
+    expect(() => assertActiveNetwork("mainnet")).toThrow(/does not match this build/);
+    expect(() => rpcOf("mainnet")).toThrow(/does not match this build/);
+    expect(rpcOf("calibration")).toBe(CALIBRATION_RPC);
+    expect(() => registryConfig("mainnet")).toThrow(/does not match this build/);
+  });
+
+  it("rejects contract addresses that belong to the other network", () => {
+    const calFactory = FALLBACK_SPONSOR_CONFIG.calibration.factory;
+    const mainFactory = FALLBACK_SPONSOR_CONFIG.mainnet.factory;
+    expect(() => assertNetworkAddress("mainnet", calFactory, "factory")).toThrow(/other Filecoin network/);
+    expect(() => assertNetworkAddress("calibration", mainFactory, "factory")).toThrow(/other Filecoin network/);
+    assertNetworkAddress("calibration", calFactory, "factory");
+    assertNetworkAddress("mainnet", mainFactory, "factory");
+  });
+
+  it("rejects a sponsor config whose chain or addresses are crossed", () => {
+    const ok = { network: "calibration" as const, ...FALLBACK_SPONSOR_CONFIG.calibration };
+    assertSponsorConfig(ok, "calibration");
+    expect(() => assertSponsorConfig({ ...ok, network: "mainnet" }, "calibration")).toThrow(/does not match/);
+    expect(() => assertSponsorConfig({ ...ok, chainId: 314 }, "calibration")).toThrow(/chainId/);
+    expect(() =>
+      assertSponsorConfig({ ...ok, factory: FALLBACK_SPONSOR_CONFIG.mainnet.factory }, "calibration"),
+    ).toThrow(/other Filecoin network/);
   });
 });

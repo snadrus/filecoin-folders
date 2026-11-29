@@ -1,4 +1,6 @@
 /** Write unconfirmed sponsored work into the TreFolders Transaction log (`fifolders:ops`). */
+import { namespacedChannel, readNamespacedStorage, writeNamespacedStorage } from "./storage-keys.js";
+
 export const SPONSORED_OPS_KEY = "fifolders:ops";
 export const SPONSORED_OPS_CHANNEL = "fifolders-ops";
 
@@ -20,7 +22,7 @@ export interface SponsoredOp {
 function readOps(): SponsoredOp[] {
   if (typeof localStorage === "undefined") return [];
   try {
-    const parsed = JSON.parse(localStorage.getItem(SPONSORED_OPS_KEY) ?? "") as { ops?: SponsoredOp[] };
+    const parsed = JSON.parse(readNamespacedStorage(SPONSORED_OPS_KEY) ?? "") as { ops?: SponsoredOp[] };
     return Array.isArray(parsed?.ops) ? parsed.ops : [];
   } catch {
     return [];
@@ -30,8 +32,8 @@ function readOps(): SponsoredOp[] {
 function writeOps(ops: SponsoredOp[]): void {
   if (typeof localStorage === "undefined") return;
   try {
-    localStorage.setItem(SPONSORED_OPS_KEY, JSON.stringify({ v: 1, ops }));
-    if (typeof BroadcastChannel !== "undefined") new BroadcastChannel(SPONSORED_OPS_CHANNEL).postMessage({ type: "ops" });
+    writeNamespacedStorage(SPONSORED_OPS_KEY, JSON.stringify({ v: 1, ops }));
+    if (typeof BroadcastChannel !== "undefined") new BroadcastChannel(namespacedChannel(SPONSORED_OPS_CHANNEL)).postMessage({ type: "ops" });
   } catch { /* private mode */ }
 }
 

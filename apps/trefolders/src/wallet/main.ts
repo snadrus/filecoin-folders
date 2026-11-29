@@ -1,9 +1,18 @@
-import { runLimitedWalletFrame } from "@trefolders/sponsored-client";
+import { configuredNetwork, runLimitedWalletFrame } from "@trefolders/sponsored-client";
+import { shareOrWalletRedirectUrl } from "../cal-redirect.js";
 import "./wallet.css";
 
 const root = document.getElementById("wallet-app")!;
 const role = new URLSearchParams(location.search).get("role");
 if (role !== "iframe") document.documentElement.classList.add("standalone");
+const chainParam = new URLSearchParams(location.search).get("chain");
+const walletChain = chainParam === "mainnet" || chainParam === "calibration" ? chainParam : null;
+const locked = configuredNetwork();
+const mismatch = Boolean(walletChain && locked && walletChain !== locked);
+if (mismatch) {
+  const dest = shareOrWalletRedirectUrl(location.href);
+  if (dest) location.replace(dest);
+}
 
 type ConfirmInput = { origin: string; action: string; method: string };
 
@@ -66,7 +75,14 @@ function setBusy(busy: boolean) {
   if (cancelBtn) cancelBtn.disabled = busy;
 }
 
-runLimitedWalletFrame({
+if (mismatch) {
+  idle(
+    "Wrong network",
+    `This limited wallet link is for Filecoin ${walletChain === "mainnet" ? "Mainnet" : "Calibration"} and cannot be used on this site.`,
+  );
+  const card = root.querySelector(".card");
+  if (card) card.setAttribute("data-testid", "wallet-network-mismatch");
+} else runLimitedWalletFrame({
   confirm: confirmView,
   busy: setBusy,
   standalone() {

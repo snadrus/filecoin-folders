@@ -14,6 +14,7 @@ import {
 import { mainnetRegistryAddress } from "./network.js";
 import type { RemovalAdapters } from "./removal.js";
 import { restoreMemoryVolume } from "./volume-persist.js";
+import { readNamespacedStorage, writeNamespacedStorage } from "@trefolders/sponsored-client";
 import { createPublicClient, createWalletClient, custom, http, type Address, type Hex } from "viem";
 import { filecoinCalibration } from "viem/chains";
 
@@ -136,6 +137,10 @@ export async function ensureChain(ethereum: Eip1193Provider, chain: ChainChoice)
     if (code !== 4902) throw error;
     await ethereum.request({ method: "wallet_addEthereumChain", params: [params] });
   }
+  const current = await ethereum.request({ method: "eth_chainId" });
+  if (Number(current) !== Number(params.chainId)) {
+    throw new Error(`Wallet is on the wrong network. Switch to ${params.chainName} (chainId ${Number(params.chainId)}) to continue.`);
+  }
 }
 
 export async function connectInjected(options: {
@@ -144,6 +149,9 @@ export async function connectInjected(options: {
   volumeName: string;
   encrypt: boolean;
 }): Promise<Session> {
+  if (options.chain !== "calibration") {
+    throw new Error("Wallet is on the wrong network. This connection path is Calibration-only.");
+  }
   if (options.chain === "mainnet" && !mainnetRegistryAddress()) {
     throw new Error("Registry not deployed");
   }
@@ -203,11 +211,11 @@ export async function connectInjected(options: {
 }
 
 export function storedVolumeName(): string {
-  return localStorage.getItem("fifolders:volume-name") || DEFAULT_VOLUME;
+  return readNamespacedStorage("fifolders:volume-name") || localStorage.getItem("fifolders:volume-name") || DEFAULT_VOLUME;
 }
 
 export function storeVolumeName(name: string): void {
-  localStorage.setItem("fifolders:volume-name", name);
+  writeNamespacedStorage("fifolders:volume-name", name);
 }
 
 export function storedEncrypt(chain: ChainChoice, owner: string, volume: string): boolean {
@@ -220,7 +228,7 @@ export function storeEncrypt(chain: ChainChoice, owner: string, volume: string, 
 
 function editorUrl(keys: readonly string[], envKeys: readonly string[], fallback: string): string {
   for (const key of keys) {
-    const stored = localStorage.getItem(key);
+    const stored = readNamespacedStorage(key) ?? localStorage.getItem(key);
     if (stored) return stored;
   }
   const env = import.meta.env as Record<string, string | undefined>;
@@ -238,5 +246,5 @@ export function felBases(): { felarumi: string; felanumio: string } {
 }
 
 export function storeFelUrl(kind: "felarumi" | "felanumio", url: string): void {
-  localStorage.setItem(kind === "felarumi" ? "fifolders:fipen-url" : "fifolders:figrid-url", url);
+  writeNamespacedStorage(kind === "felarumi" ? "fifolders:fipen-url" : "fifolders:figrid-url", url);
 }

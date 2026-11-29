@@ -1,4 +1,5 @@
 /** Shared pending-op log. Editors on the same origin write `fel-save` rows here. */
+import { namespacedChannel, namespacedStorageKey, readNamespacedStorage, writeNamespacedStorage } from "@trefolders/sponsored-client";
 
 export const OPS_KEY = "fifolders:ops";
 export const OPS_CHANNEL = "fifolders-ops";
@@ -107,8 +108,16 @@ export function isBlankFelContent(raw: string): boolean {
   return false;
 }
 
+export function opsStorageKey(): string {
+  return namespacedStorageKey(OPS_KEY);
+}
+
+export function opsChannelName(): string {
+  return namespacedChannel(OPS_CHANNEL);
+}
+
 function readFile(): OpsFile {
-  const raw = localStorage.getItem(OPS_KEY);
+  const raw = readNamespacedStorage(OPS_KEY);
   if (!raw) return { v: 1, ops: [] };
   try {
     const parsed = JSON.parse(raw) as OpsFile;
@@ -120,10 +129,10 @@ function readFile(): OpsFile {
 }
 
 function writeFile(file: OpsFile, notify: boolean): void {
-  localStorage.setItem(OPS_KEY, JSON.stringify(file));
+  writeNamespacedStorage(OPS_KEY, JSON.stringify(file));
   if (!notify) return;
   try {
-    const channel = new BroadcastChannel(OPS_CHANNEL);
+    const channel = new BroadcastChannel(opsChannelName());
     channel.postMessage({ v: 1 });
     channel.close();
   } catch {

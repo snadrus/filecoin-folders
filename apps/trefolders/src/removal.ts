@@ -1,4 +1,5 @@
 import { versionsToPrune, type RetentionPolicy } from "fil-folders";
+import { namespacedScope, readScopedStorage, splitScopedKey } from "@trefolders/sponsored-client";
 /** Schedule piece removals across copies. A live manifest reference blocks the piece. */
 
 export const REMOVAL_BATCH = 35;
@@ -149,11 +150,12 @@ export async function schedulePieceRemovals(
   }
 }
 
-const removalKey = (scope: string) => `fifolders:removals:${scope}`;
+const resolveScope = (scope: string) => (splitScopedKey(scope) ? scope : namespacedScope(scope));
+const removalKey = (scope: string) => `fifolders:removals:${resolveScope(scope)}`;
 
 export function loadRemovals(scope: string): Record<string, Record<string, RemovalCheckpoint>> {
   try {
-    const parsed = JSON.parse(localStorage.getItem(removalKey(scope)) || "{}") as Record<string, Record<string, RemovalCheckpoint>>;
+    const parsed = JSON.parse(readScopedStorage("fifolders:removals:", resolveScope(scope)) || localStorage.getItem(removalKey(scope)) || "{}") as Record<string, Record<string, RemovalCheckpoint>>;
     return parsed && typeof parsed === "object" ? parsed : {};
   } catch {
     return {};

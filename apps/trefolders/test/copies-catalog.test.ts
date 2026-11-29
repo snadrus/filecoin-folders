@@ -12,8 +12,10 @@ import {
   saveCopyCatalog,
   withoutPlaceholderCopies,
 } from "../src/copies.js";
+import { namespacedScope } from "@trefolders/sponsored-client";
 
 const SCOPE = "0xabc:My Drive";
+const COPIES_KEY = `fifolders:copies:${namespacedScope(SCOPE)}`;
 const HEAD = "baga6ea4seaqtesthead";
 
 afterEach(() => {
@@ -40,10 +42,10 @@ describe("copy catalog (r5r placeholders)", () => {
 
   it("loadCopyCatalog strips persisted placeholders and does not show them again", () => {
     saveCopyCatalog(SCOPE, { [HEAD]: defaultLocalCopies() });
-    expect(localStorage.getItem(`fifolders:copies:${SCOPE}`)).toContain("local-a");
+    expect(localStorage.getItem(COPIES_KEY)).toContain("local-a");
     const loaded = loadCopyCatalog(SCOPE);
     expect(loaded).toEqual({});
-    expect(localStorage.getItem(`fifolders:copies:${SCOPE}`)).toBe("{}");
+    expect(localStorage.getItem(COPIES_KEY)).toBe("{}");
     expect(withoutPlaceholderCopies({ [HEAD]: defaultLocalCopies() })).toEqual({});
   });
 

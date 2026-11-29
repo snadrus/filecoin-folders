@@ -33,6 +33,7 @@ export interface LoosePiece {
 }
 
 const CATALOG_KEY = "fifolders:piece-catalog";
+import { readNamespacedStorage, writeNamespacedStorage } from "@trefolders/sponsored-client";
 
 export interface CatalogRecord {
   pieceCid: string;
@@ -45,7 +46,7 @@ export interface CatalogRecord {
 
 export function loadCatalog(): CatalogRecord[] {
   try {
-    const parsed = JSON.parse(localStorage.getItem(CATALOG_KEY) || "[]") as CatalogRecord[];
+    const parsed = JSON.parse(readNamespacedStorage(CATALOG_KEY) || "[]") as CatalogRecord[];
     return Array.isArray(parsed) ? parsed : [];
   } catch {
     return [];
@@ -55,7 +56,7 @@ export function loadCatalog(): CatalogRecord[] {
 export function rememberPiece(record: CatalogRecord): void {
   const next = loadCatalog().filter((item) => item.pieceCid !== record.pieceCid);
   next.push(record);
-  localStorage.setItem(CATALOG_KEY, JSON.stringify(next.slice(-400)));
+  writeNamespacedStorage(CATALOG_KEY, JSON.stringify(next.slice(-400)));
 }
 
 export function sniffMime(name: string, bytes: Uint8Array): string {

@@ -50,6 +50,7 @@ export function saveNetworkPreference(chain: ChainChoice): void {
 }
 
 export function rpcOf(chain: ChainChoice): string {
+  assertActiveNetwork(chain, "RPC");
   return chain === "mainnet" ? MAINNET_RPC : CALIBRATION_RPC;
 }
 
@@ -135,18 +136,24 @@ export function stripeModeNote(chain: ChainChoice): string | null {
 
 /** FolderRegistry the drive uses: env override, else published v1 Calibration (migrates to v2) / v2 mainnet. */
 export function registryConfig(chain: ChainChoice): { address: Address; fromBlock: bigint } {
+  assertActiveNetwork(chain, "folder registry");
+  let out: { address: Address; fromBlock: bigint };
   if (chain === "mainnet") {
     const address = readEnv("VITE_FOLDER_REGISTRY_MAINNET") || MAINNET_REGISTRY_V2;
     const from = readEnv("VITE_REGISTRY_FROM_BLOCK_MAINNET");
-    return { address: getAddress(address), fromBlock: from ? BigInt(from) : MAINNET_REGISTRY_V2_FROM_BLOCK };
+    out = { address: getAddress(address), fromBlock: from ? BigInt(from) : MAINNET_REGISTRY_V2_FROM_BLOCK };
+  } else {
+    const address = getAddress(readEnv("VITE_FOLDER_REGISTRY") || CALIBRATION_REGISTRY_V1);
+    const from = readEnv("VITE_REGISTRY_FROM_BLOCK");
+    if (from) out = { address, fromBlock: BigInt(from) };
+    else if (address.toLowerCase() === CALIBRATION_REGISTRY_V1.toLowerCase()) {
+      out = { address, fromBlock: CALIBRATION_REGISTRY_V1_FROM_BLOCK };
+    } else {
+      throw new Error("Set VITE_REGISTRY_FROM_BLOCK to the deployment block of VITE_FOLDER_REGISTRY.");
+    }
   }
-  const address = getAddress(readEnv("VITE_FOLDER_REGISTRY") || CALIBRATION_REGISTRY_V1);
-  const from = readEnv("VITE_REGISTRY_FROM_BLOCK");
-  if (from) return { address, fromBlock: BigInt(from) };
-  if (address.toLowerCase() === CALIBRATION_REGISTRY_V1.toLowerCase()) {
-    return { address, fromBlock: CALIBRATION_REGISTRY_V1_FROM_BLOCK };
-  }
-  throw new Error("Set VITE_REGISTRY_FROM_BLOCK to the deployment block of VITE_FOLDER_REGISTRY.");
+  assertNetworkAddress(chain, out.address, "folder registry");
+  return out;
 }
 
 export interface SponsorChainConfig {
@@ -211,12 +218,58 @@ export async function fetchSponsorConfig(chain: ChainChoice = readNetworkPrefere
         registry: remote.registry ?? fallback.registry,
         allowlist: { ...fallback.allowlist, ...remote.allowlist },
       };
+      assertSponsorConfig(next, chain);
       configCache.set(chain, next);
       return next;
     }
   } catch {
     // Sponsor unreachable or old Worker without /config: use the compiled fallback.
   }
+  assertSponsorConfig(fallback, chain);
   configCache.set(chain, fallback);
   return fallback;
+}
+
+/** Refuse work for a network this build is not compiled for. */
+export function assertActiveNetwork(chain: ChainChoice, label = "network"): void {
+  const locked = configuredNetwork();
+  if (locked && locked !== chain) throw new Error(`${label} ${chain} does not match this build (${locked})`);
+}
+
+function foreignAddresses(chain: ChainChoice): Set<string> {
+  const other: ChainChoice = chain === "mainnet" ? "calibration" : "mainnet";
+  const fallback = FALLBACK_SPONSOR_CONFIG[other];
+  const published = other === "mainnet" ? [MAINNET_REGISTRY_V2] : [CALIBRATION_REGISTRY_V1];
+  return new Set(
+    [fallback.factory, fallback.legacyFactory, fallback.beacon, fallback.implementation, fallback.registry, fallback.allowlist.pay, fallback.allowlist.fwss, fallback.allowlist.token, ...published]
+      .filter((value): value is Address => Boolean(value))
+      .map((value) => value.toLowerCase()),
+  );
+}
+
+/** Dataset, provider and contract addresses must belong to this build's network, never the other one. */
+export function assertNetworkAddress(chain: ChainChoice, address: string | undefined | null, label = "address"): void {
+  assertActiveNetwork(chain, label);
+  if (!address) return;
+  let normalized: string;
+  try {
+    normalized = getAddress(address).toLowerCase();
+  } catch {
+    throw new Error(`${label} is not an address`);
+  }
+  if (foreignAddresses(chain).has(normalized)) throw new Error(`${label} ${address} belongs to the other Filecoin network`);
+}
+
+export function assertSponsorConfig(config: SponsorChainConfig, chain: ChainChoice = config.network): void {
+  assertActiveNetwork(chain, "sponsor config");
+  if (config.network !== chain) throw new Error(`sponsor config network ${config.network} does not match ${chain}`);
+  if (config.chainId !== CHAIN_IDS[chain]) throw new Error(`sponsor config chainId ${config.chainId} does not match ${CHAIN_IDS[chain]}`);
+  assertNetworkAddress(chain, config.factory, "factory");
+  assertNetworkAddress(chain, config.legacyFactory, "legacyFactory");
+  assertNetworkAddress(chain, config.beacon, "beacon");
+  assertNetworkAddress(chain, config.implementation, "implementation");
+  assertNetworkAddress(chain, config.registry, "registry");
+  assertNetworkAddress(chain, config.allowlist.pay, "payments");
+  assertNetworkAddress(chain, config.allowlist.fwss, "FWSS");
+  assertNetworkAddress(chain, config.allowlist.token, "USDFC");
 }

@@ -4,7 +4,7 @@ import { DriveApp } from "../src/drive-app.js";
 import { createMockOnboarding } from "../src/mock-onboarding.js";
 import { datasetVisibilityFor, prepareOnboarding, resumeOnboarding } from "../src/onboarding-controller.js";
 import { volumeLabel, volumeStorageName } from "../src/session.js";
-import { OPS_KEY } from "../src/ops.js";
+import { opsStorageKey } from "../src/ops.js";
 import {
   SESSION_PERMISSION_ERROR,
   SESSION_NOT_LANDED_ERROR,
@@ -358,7 +358,7 @@ function setMockExpiry(secondsFromNow: number): void {
 }
 
 function loadOpsFile(): { kind: string; status: string; name?: string }[] {
-  const parsed = JSON.parse(localStorage.getItem(OPS_KEY) || "{\"ops\":[]}") as { ops?: { kind: string; status: string; name?: string }[] };
+  const parsed = JSON.parse(localStorage.getItem(opsStorageKey()) || "{\"ops\":[]}") as { ops?: { kind: string; status: string; name?: string }[] };
   return parsed.ops ?? [];
 }
 

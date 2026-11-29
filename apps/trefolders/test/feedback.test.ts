@@ -5,7 +5,7 @@ import { sniffMime } from "../src/loose.js";
 import { appLink } from "../src/model.js";
 import { createMockOnboarding } from "../src/mock-onboarding.js";
 import { prepareOnboarding } from "../src/onboarding-controller.js";
-import { dropOp, isBlankFelContent, loadOps, newOp, OPS_KEY, upsertOp } from "../src/ops.js";
+import { dropOp, isBlankFelContent, loadOps, newOp, opsStorageKey, upsertOp } from "../src/ops.js";
 import { describeRunway, formatUsd, quoteFromLive, fallbackQuote } from "../src/pricing.js";
 import { observeRegistry, openMockSession } from "../src/session.js";
 import { loadSavedView } from "../src/volume-persist.js";
@@ -94,7 +94,7 @@ describe("editor links and save records", () => {
     expect(ids).toContain("keep");
     expect(ids).not.toContain("old");
     expect(ids).not.toContain("done");
-    expect(localStorage.getItem(OPS_KEY)).toContain("keep");
+    expect(localStorage.getItem(opsStorageKey())).toContain("keep");
     dropOp("keep");
     expect(loadOps()).toEqual([]);
   });

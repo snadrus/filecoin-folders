@@ -12,6 +12,7 @@ import {
   type Address,
   type Hex,
 } from "viem";
+import { configuredNetwork } from "@trefolders/sponsored-client";
 import mainnetCatalog from "../../../../deployments/pending-approvals-mainnet.json";
 import calibrationCatalog from "../../../../deployments/pending-approvals-calibration.json";
 
@@ -58,9 +59,18 @@ export const KNOWN_ABI = [
 ] as const;
 
 export function catalogForChain(chainId: number): ApprovalCatalog {
+  const locked = configuredNetwork();
+  const want = locked === "mainnet" ? 314 : locked === "calibration" ? 314159 : null;
+  if (want != null && chainId !== want) {
+    throw new Error(`Approvals catalog is locked to Filecoin ${locked} (chainId ${want}); cannot load chain ${chainId}.`);
+  }
   const raw = chainId === 314 ? mainnetCatalog : chainId === 314159 ? calibrationCatalog : null;
   if (!raw) return { network: `chain-${chainId}`, chainId, expectedOwner: DEFAULT_OWNER, entries: [] };
-  return raw as ApprovalCatalog;
+  const catalog = raw as ApprovalCatalog;
+  if (Number(catalog.chainId) !== chainId) {
+    throw new Error(`Approvals catalog chainId ${catalog.chainId} does not match requested chain ${chainId}.`);
+  }
+  return catalog;
 }
 
 export function expectedOwnerOf(catalog: ApprovalCatalog): Address {
@@ -225,9 +235,20 @@ export function explorerTxUrl(explorer: string | undefined, hash: string): strin
 export function validateCatalog(catalog: ApprovalCatalog): string[] {
   const errors: string[] = [];
   if (!isAddress(catalog.expectedOwner || DEFAULT_OWNER)) errors.push("expectedOwner must be an address");
+  const locked = configuredNetwork();
+  const want = locked === "mainnet" ? 314 : locked === "calibration" ? 314159 : null;
+  if (want != null && Number(catalog.chainId) !== want) {
+    errors.push(`catalog chainId ${catalog.chainId} does not match this build (${want})`);
+  }
   const ids = new Set<string>();
   for (const entry of catalog.entries) {
     const prefix = entry.id || "(missing id)";
+    if (catalog.chainId != null && Number(entry.chainId) !== Number(catalog.chainId)) {
+      errors.push(`${prefix}: entry chainId ${entry.chainId} does not match catalog ${catalog.chainId}`);
+    }
+    if (want != null && Number(entry.chainId) !== want) {
+      errors.push(`${prefix}: entry chainId ${entry.chainId} does not match this build (${want})`);
+    }
     if (!entry.id) errors.push("entry is missing id");
     else if (ids.has(entry.id)) errors.push(`duplicate id ${entry.id}`);
     else ids.add(entry.id);

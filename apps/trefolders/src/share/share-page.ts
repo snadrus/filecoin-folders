@@ -1,4 +1,6 @@
 /** TreFolders share page for guests: file name, who shared it (TrePerson), Open and Download with the real name. */
+import { configuredNetwork, type ChainChoice } from "@trefolders/sponsored-client";
+import { CAL_APP_HOST, PROD_APP_HOST, shareOrWalletRedirectUrl } from "../cal-redirect.js";
 import { gatewayPreviewLink } from "../links.js";
 
 export interface ShareParams {
@@ -52,7 +54,25 @@ export function sharePageUrl(base: string, file: { name: string; cid?: string; s
   if (file.size) url.searchParams.set("size", String(file.size));
   if (file.owner) url.searchParams.set("by", file.owner);
   url.searchParams.set("chain", chain);
+  if (chain === "calibration" && url.hostname === PROD_APP_HOST) url.hostname = CAL_APP_HOST;
+  if (chain === "mainnet" && url.hostname === CAL_APP_HOST) url.hostname = PROD_APP_HOST;
   return url.href;
+}
+
+/** True when this build is locked to one network and the link names the other. */
+export function shareChainMismatch(chain: ChainChoice, locked: ChainChoice | null = configuredNetwork()): boolean {
+  return Boolean(locked && locked !== chain);
+}
+
+export function shareMismatchHref(currentHref: string): string | null {
+  return shareOrWalletRedirectUrl(currentHref);
+}
+
+export function shareMismatchHtml(chain: ChainChoice, href: string | null): string {
+  const dest = href
+    ? `<p><a data-testid="share-network-link" href="${href.replace(/&/g, "&amp;").replace(/"/g, "&quot;")}">Open this ${chain} share on the ${chain === "mainnet" ? "mainnet" : "Calibration"} site</a>.</p>`
+    : "";
+  return `<section class="card"><p data-testid="share-network-mismatch">This share is for Filecoin ${chain === "mainnet" ? "Mainnet" : "Calibration"} and cannot be opened on this site.</p>${dest}</section>`;
 }
 
 export function fileUrl(p: ShareParams): string {

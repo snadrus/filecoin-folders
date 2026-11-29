@@ -20,7 +20,7 @@ import {
 } from "fil-folders";
 import { createPublicClient, createWalletClient, custom, getAddress, hashTypedData, http, type Address, type Hex, type PublicClient } from "viem";
 import { generatePrivateKey, privateKeyToAccount } from "viem/accounts";
-import { CHAIN_IDS, DEFAULT_VOLUME, DEFAULT_SPONSOR_LIMITS, registryConfig, rpcOf, sponsoredPurchaseUsd, type ChainChoice } from "./config.js";
+import { assertActiveNetwork, CHAIN_IDS, DEFAULT_VOLUME, DEFAULT_SPONSOR_LIMITS, registryConfig, rpcOf, sponsoredPurchaseUsd, type ChainChoice } from "./config.js";
 import { buySponsoredCredits, createSponsoredDataset, sponsorPricing, rememberedCheckoutSession, withHandoverRetry, type HandoverRetryStatus } from "./credits.js";
 import { trackSponsoredOp } from "./ops-log.js";
 import { findPasskeyAccount, findSponsoredAccount, passkeySponsorSigner, sessionSponsorSigner, walletSponsorSigner, type SponsorSigner, type SponsorTyped } from "./auth.js";
@@ -221,6 +221,7 @@ export interface PrivateVolumeParts {
 /** Build Synapse + registry + volume for a live sponsored session. Throws if the session key or dataset is missing. */
 export async function openSponsoredVolume(opts: OpenSponsoredVolumeOptions): Promise<SponsoredSession> {
   const chain = opts.chain;
+  assertActiveNetwork(chain, "dataset");
   const volumeName = opts.volumeName ?? DEFAULT_VOLUME;
   const payer = opts.payer ?? (opts.identity ? await resolvePayer(opts.identity, chain) : null);
   if (!payer) throw new Error("Add credits first: your first purchase sets up your storage account.");

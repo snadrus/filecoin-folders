@@ -424,6 +424,11 @@ describe("DriveApp polish", () => {
     document.documentElement.dataset.theme = "";
   });
 
+function stored(prefix: string, owner: string, volume = "My Drive"): string | null {
+  const rest = `${owner.toLowerCase()}:${volume}`;
+  return localStorage.getItem(`${prefix}${rest}`) ?? localStorage.getItem(`${prefix}314159:${rest}`) ?? localStorage.getItem(`${prefix}314:${rest}`);
+}
+
   it("searches paths, quotes before upload, queues downloads, and shows registry not deployed", async () => {
     const session = await openMockSession();
     const root = document.createElement("div");
@@ -499,7 +504,7 @@ describe("DriveApp polish", () => {
     const { app, root } = await mount();
     await app.uploadFiles([new File(["hello"], "note.txt", { type: "text/plain" })]);
     const scope = `${app.owner.toLowerCase()}:${app.volumeName}`;
-    const raw = localStorage.getItem(`fifolders:copies:${scope}`) ?? "";
+    const raw = localStorage.getItem(`fifolders:copies:${scope}`) ?? localStorage.getItem(`fifolders:copies:314159:${scope}`) ?? localStorage.getItem(`fifolders:copies:314:${scope}`) ?? "";
     expect(raw).not.toContain("local-a");
     expect(raw).not.toContain("local-b");
     expect(raw).not.toContain("provider-a");
@@ -535,7 +540,7 @@ describe("DriveApp polish", () => {
     await app.settled;
     root.querySelector<HTMLButtonElement>("[data-testid=save-changes]")!.click();
     await app.settled;
-    const raw = localStorage.getItem(`fifolders:removals:${app.owner.toLowerCase()}:My Drive`);
+    const raw = stored('fifolders:removals:', app.owner);
     expect(raw).toBeTruthy();
     expect(raw).toContain("101");
     expect(raw).toContain("102");
@@ -551,7 +556,8 @@ describe("DriveApp polish", () => {
     app.cwd = "/";
     await app.uploadFiles([new File(["a"], "a.txt", { type: "text/plain" })]);
     const scope = `${app.owner.toLowerCase()}:${app.volumeName}`;
-    expect(localStorage.getItem(`fifolders:copies:${scope}`) ?? "").not.toContain("58936");
+    const copiesRaw = localStorage.getItem(`fifolders:copies:${scope}`) ?? localStorage.getItem(`fifolders:copies:314159:${scope}`) ?? localStorage.getItem(`fifolders:copies:314:${scope}`) ?? "";
+    expect(copiesRaw).not.toContain("58936");
     const entry = root.querySelector<HTMLElement>('[data-testid=entry][data-path="%2Fa.txt"]')!;
     entry.dispatchEvent(new MouseEvent("contextmenu", { bubbles: true, clientX: 8, clientY: 8 }));
     root.querySelector<HTMLButtonElement>("[data-action=trash]")!.click();
@@ -563,7 +569,7 @@ describe("DriveApp polish", () => {
     await app.settled;
     root.querySelector<HTMLButtonElement>("[data-testid=save-changes]")!.click();
     await app.settled;
-    const raw = localStorage.getItem(`fifolders:removals:${app.owner.toLowerCase()}:My Drive`);
+    const raw = stored('fifolders:removals:', app.owner);
     expect(raw).toBeTruthy();
     expect(raw).toContain("58936");
     expect(app.toasts.some((row) => row.text.includes("no dataset is on record"))).toBe(false);
@@ -586,7 +592,7 @@ describe("DriveApp polish", () => {
     await app.settled;
     root.querySelector<HTMLButtonElement>("[data-testid=save-changes]")!.click();
     await app.settled;
-    expect(localStorage.getItem(`fifolders:removals:${app.owner.toLowerCase()}:My Drive`)).toBeNull();
+    expect(stored('fifolders:removals:', app.owner)).toBeNull();
     expect(app.toasts.some((row) => row.text.includes("no dataset is on record"))).toBe(true);
   });
 });

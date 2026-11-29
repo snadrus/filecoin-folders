@@ -9,6 +9,7 @@ export * from "./passkey.js";
 export * from "./limited-wallet.js";
 export * from "./wallet-frame.js";
 export * from "./persist.js";
+export * from "./storage-keys.js";
 export * from "./ops-log.js";
 export * from "./relay.js";
 export * from "./session.js";
