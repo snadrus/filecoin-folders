@@ -43,3 +43,11 @@ export function parseDatasetRequestMetadata(raw: unknown): PrivateDatasetMetadat
   if (!/^v2\.[0-9a-f]{32}$/.test(m["foc/kc"]!)) throw new DatasetMetadataError("metadata value not allowed: foc/kc");
   return { read: "restricted", "foc/enc": "1", "foc/gkid": m["foc/gkid"]!, "foc/kc": m["foc/kc"]! };
 }
+
+
+import { POOL_PLACEHOLDER_GKID, POOL_PLACEHOLDER_KC } from "../src/private/pool-placeholder.js";
+export { POOL_PLACEHOLDER_GKID, POOL_PLACEHOLDER_KC, isPoolPlaceholderMetadata } from "../src/private/pool-placeholder.js";
+
+export function poolPrivateMetadata(): PrivateDatasetMetadata {
+  return { read: "restricted", "foc/enc": "1", "foc/gkid": POOL_PLACEHOLDER_GKID, "foc/kc": POOL_PLACEHOLDER_KC };
+}

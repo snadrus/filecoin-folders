@@ -30,7 +30,7 @@ import { lockedAccountAbi, lockedFactoryAbi, type SponsorOwner } from "../src/sp
 import { AuthError, parseIdentityId, passkeyId, verifyAuth, type Identity } from "./auth.js";
 import { DEFAULT_PRICING, creditFor, poolTopUp, pricingFromEnv, type Pricing } from "./pricing.js";
 import { RateLimiter } from "./ratelimit.js";
-import { DatasetMetadataError, MAX_PRIVATE_DATASETS, parseDatasetRequestMetadata, type PrivateDatasetMetadata } from "./private-dataset.js";
+import { DatasetMetadataError, MAX_PRIVATE_DATASETS, parseDatasetRequestMetadata, poolPrivateMetadata, type PrivateDatasetMetadata } from "./private-dataset.js";
 import { SponsorWalletRelayer, chainFor, publicClient, relayRpcUrls, type Relayer } from "./relayer.js";
 import { sweepAccount, type SweepResult } from "./sweeplib.js";
 import { assertStripeMode, checkoutSessionIdForPaymentIntent, createCheckoutSession, estimateStripeFeeCents, fakeCheckoutSession, refundPayment, retrieveCheckoutSession, stripeFeeCents, verifyStripeSignature, type CheckoutSession, type Network } from "./stripe.js";
@@ -149,6 +149,8 @@ export interface UserRecord {
   via?: "pool" | "create";
   /** read=restricted data sets opened for this account (see private-dataset.ts). */
   privateDataSets?: { dataSetId: string; txHash: Hex; providerId: string; createdAt: string }[];
+  /** Off-chain session grant issued at Stripe confirmation, valid until the on-chain key lands (or expiry). */
+  grantedSession?: { key: Address; expiry: string };
 }
 
 export interface PoolEntry {
@@ -160,6 +162,8 @@ export interface PoolEntry {
   dataSetId?: string;
   dataSetTx?: Hex;
   providerId?: string;
+  /** True when dataSetId is a pre-made private (placeholder) data set. Absent/false + dataSetId = legacy public spare. */
+  privateDataset?: boolean;
   hashes: Hex[];
   assignedTo?: string;
   /** Factory that deployed this account (tagged on new builds; inferred from the chain when missing). */
@@ -229,7 +233,7 @@ export interface StoredTx {
 
 export interface SponsorState {
   users: Record<string, UserRecord>;
-  checkouts: Record<string, { identity: string; cents: number; first: boolean; at?: number }>;
+  checkouts: Record<string, { identity: string; cents: number; first: boolean; at?: number; sessionKey?: Address; sessionExpiry?: string }>;
   credits: Record<string, CreditRecord>;
   pool: Record<string, PoolEntry>;
   /** Deferred sweeps: last attempt per account. */
@@ -420,7 +424,13 @@ export function createSponsorCore(config: SponsorConfig, deps: SponsorDeps = {})
         body,
         seen,
         sessionExpiry: async (account, key) => {
-          if (!identityOfAccount(account)) return 0n;
+          const id = identityOfAccount(account);
+          if (!id) return 0n;
+          const grant = state.users[id]?.grantedSession;
+          if (grant && getAddress(grant.key) === getAddress(key)) {
+            const exp = BigInt(grant.expiry);
+            if (exp > BigInt(Math.floor(now() / 1000))) return exp;
+          }
           return (await pub.readContract({ address: account, abi: lockedAccountAbi, functionName: "sessionSigners", args: [key] })) as bigint;
         },
       });
@@ -524,8 +534,11 @@ export function createSponsorCore(config: SponsorConfig, deps: SponsorDeps = {})
   // ---------------------------------------------------------------- warm pool
 
   let refilling: Promise<void> | null = null;
-  /** Spares are built without a data set (the buyer picks public or private on first run). Older spares carry a public one. */
-  const hasSpareDataset = (entry: PoolEntry) => Boolean(entry.dataSetId);
+  /** Legacy public data set on a spare — never hand these to a buyer; retire them. */
+  const hasPublicSpareDataset = (entry: PoolEntry) => Boolean(entry.dataSetId) && !entry.privateDataset;
+  /** Pre-made private data set: these are the only spares a buyer may be assigned. */
+  const hasPrivateSpareDataset = (entry: PoolEntry) => Boolean(entry.dataSetId) && Boolean(entry.privateDataset);
+  const isAssignableSpare = (entry: PoolEntry) => entry.status === "ready" && hasPrivateSpareDataset(entry) && !assigningNow.has(entry.account);
   const poolCount = (...statuses: PoolEntry["status"][]) => Object.values(state.pool).filter((entry) => statuses.includes(entry.status)).length;
 
   async function isFactoryAccount(factory: Address, account: Address): Promise<boolean> {
@@ -561,8 +574,9 @@ export function createSponsorCore(config: SponsorConfig, deps: SponsorDeps = {})
     try {
       entry.hashes.push((await relayer.relay({ to: config.factory, label: `pool create ${account}`, data: encodeFunctionData({ abi: lockedFactoryAbi, functionName: "createPooled", args: [salt, sessionExpiry] }) })).transactionHash);
       entry.hashes.push(await deposit(account, seed, `pool seed ${account}`));
-      // No data set here: a public one would be inherited by the buyer, who should get to choose private.
-      Object.assign(entry, { providerId: config.providerId.toString(), status: "ready" });
+      // Every spare carries one private data set (placeholder metadata; the buyer adopts it and writes their key-check).
+      const opened = await openDataset(account, poolPrivateMetadata());
+      Object.assign(entry, { dataSetId: opened.dataSetId, dataSetTx: opened.txHash, providerId: config.providerId.toString(), privateDataset: true, status: "ready" });
     } catch (error) {
       entry.status = "failed";
       entry.error = error instanceof Error ? error.message : String(error);
@@ -588,7 +602,7 @@ export function createSponsorCore(config: SponsorConfig, deps: SponsorDeps = {})
           console.warn("[sponsor] pool refill paused: recent build failures");
           return;
         }
-        while ((await poolOnCurrentFactory("ready", "seeding")).filter((entry) => !hasSpareDataset(entry)).length < poolSize && built < (opts.max ?? Infinity)) {
+        while ((await poolOnCurrentFactory("ready", "seeding")).filter((entry) => entry.status === "seeding" || hasPrivateSpareDataset(entry)).length < poolSize && built < (opts.max ?? Infinity)) {
           // Keep owed credits whole: build only with USDFC to spare for the seed, and FIL above the gas reserve.
           const funds = await sponsorFunds();
           if (funds.usdfc < pendingUsdfc() + seed || funds.fil < minFil() * 2n) {
@@ -684,7 +698,10 @@ export function createSponsorCore(config: SponsorConfig, deps: SponsorDeps = {})
     if (config.stripe.secretKey) session = await createCheckoutSession(config.stripe.secretKey, input, deps.fetch);
     else if (config.stripe.fake) session = fakeCheckoutSession(input);
     else throw new HttpError(503, "Stripe not configured: card payments need STRIPE_SECRET_KEY on the sponsor");
-    state.checkouts[session.id] = { identity: id, cents, first, at: now() };
+    const sessionFromBody = typeof body.sessionKey === "string" && isAddress(body.sessionKey)
+      ? { sessionKey: getAddress(body.sessionKey), ...(body.sessionExpiry != null && /^\d+$/.test(String(body.sessionExpiry)) ? { sessionExpiry: String(body.sessionExpiry) } : {}) }
+      : {};
+    state.checkouts[session.id] = { identity: id, cents, first, at: now(), ...sessionFromBody };
     save();
     return { ...session, first };
   }
@@ -709,7 +726,7 @@ export function createSponsorCore(config: SponsorConfig, deps: SponsorDeps = {})
     // purchase) at the credit rate; a first purchase served from a ready pool account only needs what exceeds its seed.
     const ceilingCents = Math.max(pricing.minCreditCents, cents - (first ? pricing.setupCents : 0) - pricing.reserveCents);
     const creditCeiling = (parseUnits((ceilingCents / 100).toFixed(2), 18) * parseUnits(pricing.usdfcPerUsd, 18)) / 10n ** 18n;
-    const fromPool = first && Object.values(state.pool).some((entry) => entry.status === "ready");
+    const fromPool = first && Object.values(state.pool).some((entry) => isAssignableSpare(entry));
     const need = (fromPool ? poolTopUp(creditCeiling, seed) : creditCeiling) + pendingUsdfc();
     let funds: { fil: bigint; usdfc: bigint };
     try {
@@ -923,12 +940,65 @@ export function createSponsorCore(config: SponsorConfig, deps: SponsorDeps = {})
     }
   }
 
-  /** Apply one paid session, at most once. Handover txs are sent back-to-back (nonce-ordered) and marked ready as soon as prepareSession + factory.assign are broadcast. Inclusion is watched in the background with fee bumps and resubmits. */
+  /**
+   * On Stripe confirmation: instantly bind a ready private spare to the buyer, grant their session key
+   * off-chain, and mark the credit done so the drive can open. On-chain ownership (assign) and the
+   * USDFC top-up (credit minus the 1 USDFC seed) run afterwards and are retried by the server.
+   * The spare is never handed to anyone else once bound.
+   */
+  function bindReadySpare(credit: CreditRecord, credential?: string): boolean {
+    if (state.users[credit.identity]) return false;
+    const pooled = Object.values(state.pool).find((entry) => isAssignableSpare(entry) && (!entry.factory || getAddress(entry.factory) === getAddress(config.factory)));
+    if (!pooled) return false;
+    const identity = parseIdentityId(credit.identity);
+    if (!identity) return false;
+    const expiry = credit.sessionExpiry ?? pooled.sessionExpiry;
+    pooled.status = "assigned";
+    pooled.assignedTo = credit.identity;
+    assigningNow.add(pooled.account);
+    const privateRow = pooled.dataSetId
+      ? [{ dataSetId: pooled.dataSetId, txHash: (pooled.dataSetTx ?? "0x") as Hex, providerId: pooled.providerId ?? config.providerId.toString(), createdAt: new Date(now()).toISOString() }]
+      : [];
+    state.users[credit.identity] = {
+      owner: ownerOf(identity),
+      account: pooled.account,
+      sessionExpiry: expiry,
+      dataSetId: pooled.dataSetId,
+      providerId: pooled.providerId,
+      dataSetTx: pooled.dataSetTx,
+      via: "pool",
+      privateDataSets: privateRow,
+      ...(credit.sessionKey ? { grantedSession: { key: credit.sessionKey, expiry } } : {}),
+      ...(credential ? { credentialId: credential } : {}),
+    };
+    const amount = BigInt(credit.usdfc);
+    const topUp = poolTopUp(amount, seed);
+    credit.account = pooled.account;
+    credit.path = "pool";
+    credit.depositUsdfc = topUp.toString();
+    credit.usdfc = (amount > seed ? amount : seed).toString();
+    credit.status = "done";
+    credit.finality = credit.finality === "finalized" || credit.finality === "included" ? credit.finality : "sent";
+    credit.sentAtBlock = credit.sentAtBlock ?? "0";
+    delete credit.error;
+    markTiming(credit, "bound", { session: "instant", account: pooled.account, dataSetId: pooled.dataSetId });
+    save();
+    return true;
+  }
+
+  /** Apply one paid session, at most once. A ready spare is bound and the session granted immediately; prepareSession + factory.assign (owner + top-up) are sent in the background and retried. */
   function queueCredit(sessionId: string, credentialArg?: string): Promise<unknown> {
     creditQueue = creditQueue.then(async () => {
       const credit = state.credits[sessionId];
-      if (!credit || credit.status !== "pending") return;
+      if (!credit) return;
       const credential = credentialArg ?? credit.credential;
+      // Bind a ready spare (and grant the session) before any chain I/O if we have not already.
+      if (credit.status === "pending" || (credit.status === "done" && credit.path === "pool" && !(credit.hashes ?? []).length)) {
+        bindReadySpare(credit, credential);
+      }
+      const alreadyBound = credit.status === "done" && credit.path === "pool" && Boolean(credit.account);
+      const needsPoolChain = alreadyBound && !credit.hash; // assign not yet sent
+      if (credit.status !== "pending" && !needsPoolChain) return;
       let inFlight: string | undefined;
       const identity = parseIdentityId(credit.identity);
       try {
@@ -936,19 +1006,19 @@ export function createSponsorCore(config: SponsorConfig, deps: SponsorDeps = {})
         save();
         // Pre-flight: if the sponsor is short, park the credit before sending anything (so a retry is always safe).
         const amount0 = BigInt(credit.usdfc);
-        const viaPool = !state.users[credit.identity] && (await poolOnCurrentFactory("ready")).some((entry) => !hasSpareDataset(entry));
+        const viaPool = alreadyBound || Object.values(state.pool).some((entry) => isAssignableSpare(entry)) || Boolean(credit.account && credit.path === "pool");
         const needUsdfc = viaPool ? poolTopUp(amount0, seed) : amount0;
         const funds = await sponsorFunds();
         markTiming(credit, "fundsChecked", { session: sessionId, viaPool: viaPool ? 1 : 0 });
         if (funds.usdfc < needUsdfc || funds.fil < minFil()) {
-          credit.status = "awaiting-funds";
           credit.error = "sponsor wallet short of funds; will retry";
+          if (!alreadyBound) credit.status = "awaiting-funds";
           save();
           return;
         }
         let record = state.users[credit.identity];
         const amount = BigInt(credit.usdfc);
-        if (record) {
+        if (record && !alreadyBound) {
           credit.path = "topup";
           credit.account = record.account;
           if (amount > 0n) {
@@ -957,53 +1027,50 @@ export function createSponsorCore(config: SponsorConfig, deps: SponsorDeps = {})
             if (receipt) recordInclusion(credit, "deposit", receipt);
           }
           credit.depositUsdfc = amount.toString();
+        } else if (alreadyBound || (await poolOnCurrentFactory("ready")).some((entry) => isAssignableSpare(entry)) || record?.via === "pool") {
+          if (!identity) throw new Error(`bad identity ${credit.identity}`);
+          if (!alreadyBound) bindReadySpare(credit, credential);
+          record = state.users[credit.identity];
+          const pooled = Object.values(state.pool).find((entry) => entry.account === credit.account) ?? Object.values(state.pool).find((entry) => entry.assignedTo === credit.identity);
+          if (!record?.account || !pooled) throw new Error("bound spare missing");
+          inFlight = pooled.account;
+          assigningNow.add(inFlight);
+          // Background: teach the buyer's passkey as owner and top up (Stripe credit minus the 1 USDFC already on the spare).
+          const topUp = poolTopUp(amount, seed);
+          await ensureAllowance(config.factory, topUp);
+          markTiming(credit, "allowance", { session: sessionId });
+          const sessionExpiry = BigInt(credit.sessionExpiry ?? pooled.sessionExpiry);
+          if (credit.sessionKey) {
+            const prep = await relayer.send({
+              to: pooled.account,
+              label: `prepareSession ${pooled.account} (${sessionId})`,
+              data: encodeFunctionData({ abi: lockedAccountAbi, functionName: "prepareSession", args: [credit.sessionKey, sessionExpiry] }),
+              gas: PREPARE_SESSION_GAS,
+            });
+            credit.hashes.push(prep);
+            rememberTx(credit, prep);
+            markTiming(credit, "prepareSent", { session: sessionId, prepareHash: prep });
+            save();
+          }
+          const assignHash = await relayer.send({
+            to: config.factory,
+            label: `assign ${pooled.account} (${sessionId})`,
+            data: encodeFunctionData({ abi: lockedFactoryAbi, functionName: "assign", args: [pooled.account, ...ownerArgs(identity), topUp] }),
+            gas: ASSIGN_GAS,
+          });
+          credit.hashes.push((credit.hash = assignHash));
+          rememberTx(credit, assignHash);
+          markTiming(credit, "assignSent", { session: sessionId, assignHash });
+          pooled.status = "assigned";
+          credit.depositUsdfc = topUp.toString();
+          await markUsableAtSend(credit, pooled.account, "pool", sessionId);
+          void ensureHandoverLanding(credit).then(() => {
+            if (credit.account) void maybeInstallSession(credit, credit.account);
+          });
+          void refillPool();
         } else {
           if (!identity) throw new Error(`bad identity ${credit.identity}`);
-          const pooled = (await poolOnCurrentFactory("ready")).find((entry) => !hasSpareDataset(entry));
-          if (pooled) {
-            // Warm path: one tx hands the account over and deposits the credit above its seed.
-            credit.path = "pool";
-            pooled.status = "assigning";
-            pooled.assignedTo = credit.identity;
-            assigningNow.add((inFlight = pooled.account));
-            save();
-            const topUp = poolTopUp(amount, seed);
-            await ensureAllowance(config.factory, topUp);
-            markTiming(credit, "allowance", { session: sessionId });
-            const sessionExpiry = BigInt(credit.sessionExpiry ?? pooled.sessionExpiry);
-            // Same sponsor-nonce batch: prepareSession then factory.assign (owner + top-up). Ready when assign is included.
-            if (credit.sessionKey) {
-              const prep = await relayer.send({
-                to: pooled.account,
-                label: `prepareSession ${pooled.account} (${sessionId})`,
-                data: encodeFunctionData({ abi: lockedAccountAbi, functionName: "prepareSession", args: [credit.sessionKey, sessionExpiry] }),
-                gas: PREPARE_SESSION_GAS,
-              });
-              credit.hashes.push(prep);
-              rememberTx(credit, prep);
-              markTiming(credit, "prepareSent", { session: sessionId, prepareHash: prep });
-              save();
-            }
-            const assignHash = await relayer.send({
-              to: config.factory,
-              label: `assign ${pooled.account} (${sessionId})`,
-              data: encodeFunctionData({ abi: lockedFactoryAbi, functionName: "assign", args: [pooled.account, ...ownerArgs(identity), topUp] }),
-              gas: ASSIGN_GAS,
-            });
-            credit.hashes.push((credit.hash = assignHash));
-            rememberTx(credit, assignHash);
-            markTiming(credit, "assignSent", { session: sessionId, assignHash });
-            pooled.status = "assigned";
-            record = state.users[credit.identity] = { owner: ownerOf(identity), account: pooled.account, sessionExpiry: pooled.sessionExpiry, dataSetId: pooled.dataSetId, providerId: pooled.providerId, dataSetTx: pooled.dataSetTx, via: "pool", ...(credential ? { credentialId: credential } : {}) };
-            credit.depositUsdfc = topUp.toString();
-            credit.usdfc = (amount > seed ? amount : seed).toString();
-            // Usable as soon as prepareSession + factory.assign are broadcast; landing is watched in the background.
-            await markUsableAtSend(credit, pooled.account, "pool", sessionId);
-            void ensureHandoverLanding(credit).then(() => {
-              if (credit.account) void maybeInstallSession(credit, credit.account);
-            });
-            void refillPool();
-          } else {
+          {
             // Slow path: create, fund, open the dataset.
             credit.path = "create";
             const sessionExpiry = BigInt(Math.floor(Date.now() / 1000)) + ACCOUNT_TTL_SEC;
@@ -1034,8 +1101,13 @@ export function createSponsorCore(config: SponsorConfig, deps: SponsorDeps = {})
         credit.status = "done";
         delete credit.error;
       } catch (error) {
-        credit.status = "failed";
-        credit.error = error instanceof Error ? error.message : String(error);
+        const text = error instanceof Error ? error.message : String(error);
+        if (credit.status === "done" && credit.account) {
+          credit.error = text; // already handed to the buyer: keep access, retry chain work
+        } else {
+          credit.status = "failed";
+          credit.error = text;
+        }
       }
       if (inFlight) assigningNow.delete(inFlight);
       save();
@@ -1044,7 +1116,8 @@ export function createSponsorCore(config: SponsorConfig, deps: SponsorDeps = {})
   }
 
   async function attachDataset(record: UserRecord): Promise<void> {
-    if (record.dataSetId) return;
+    const privateIds = new Set((record.privateDataSets ?? []).map((row) => row.dataSetId));
+    if (record.dataSetId && !privateIds.has(record.dataSetId)) return;
     const opened = await openDataset(record.account, datasetMetadata());
     record.dataSetId = opened.dataSetId;
     record.dataSetTx = opened.txHash;
@@ -1095,9 +1168,17 @@ export function createSponsorCore(config: SponsorConfig, deps: SponsorDeps = {})
     const { creditUsdfc, ...quote } = creditFor(pricing, { chargeCents, feeCents, first });
     const paymentIntent = typeof session.payment_intent === "string" ? session.payment_intent : undefined;
     const sessionKey = sessionKeyFromMetadata(metadata);
-    state.credits[id] = { identity: identityId, ...quote, usdfc: creditUsdfc.toString(), depositUsdfc: "0", status: "pending", hashes: [], paidAt: new Date(now()).toISOString(), ...(paymentIntent ? { paymentIntent } : {}), ...(metadata.credential ? { credential: metadata.credential } : {}), ...sessionKey, timing: { ...(meta.webhookAt ? { webhookAt: meta.webhookAt } : {}), ...(meta.eventType ? { eventType: meta.eventType } : {}), feeMs, feeSource } };
+    const storedCheckout = state.checkouts[id];
+    const granted = sessionKey.sessionKey
+      ? sessionKey
+      : storedCheckout?.sessionKey
+        ? { sessionKey: storedCheckout.sessionKey, ...(storedCheckout.sessionExpiry ? { sessionExpiry: storedCheckout.sessionExpiry } : {}) }
+        : {};
+    state.credits[id] = { identity: identityId, ...quote, usdfc: creditUsdfc.toString(), depositUsdfc: "0", status: "pending", hashes: [], paidAt: new Date(now()).toISOString(), ...(paymentIntent ? { paymentIntent } : {}), ...(metadata.credential ? { credential: metadata.credential } : {}), ...granted, timing: { ...(meta.webhookAt ? { webhookAt: meta.webhookAt } : {}), ...(meta.eventType ? { eventType: meta.eventType } : {}), feeMs, feeSource } };
     markTiming(state.credits[id]!, "queued", { session: id, feeMs, feeSource, eventType: meta.eventType, webhookAt: meta.webhookAt });
     save();
+    // Instantly bind a ready private spare and grant the session so /credits is done before any chain send.
+    bindReadySpare(state.credits[id]!, metadata.credential);
     void queueCredit(id, metadata.credential);
     return { received: true, credited: creditUsdfc.toString() };
   }
@@ -1187,7 +1268,9 @@ export function createSponsorCore(config: SponsorConfig, deps: SponsorDeps = {})
     const record = recordFor(identity);
     if (!record) throw new HttpError(402, "buy storage credits first");
     if (privateMetadata) return openPrivateDataset(record, privateMetadata);
-    if (!record.dataSetId) {
+    const privateIds = new Set((record.privateDataSets ?? []).map((row) => row.dataSetId));
+    const hasPublic = Boolean(record.dataSetId) && !privateIds.has(record.dataSetId!);
+    if (!hasPublic) {
       const [funds] = (await pub.readContract({ address: PAY, abi: payAbi, functionName: "accounts", args: [USDFC, record.account] })) as readonly bigint[];
       if (!funds) throw new HttpError(402, "buy storage credits first");
       await attachDataset(record);
@@ -1474,8 +1557,8 @@ export function createSponsorCore(config: SponsorConfig, deps: SponsorDeps = {})
     const current = await poolOnCurrentFactory("ready");
     const currentSet = new Set(current.map((entry) => entry.account));
     const stale = Object.values(state.pool).filter((entry) => entry.status === "ready" && !currentSet.has(entry.account));
-    // Older spares that still carry a public data set are retired by maintainPoolSpares; they must not push new ones out.
-    const excess = current.filter((entry) => !hasSpareDataset(entry)).slice(Math.max(0, poolSize));
+    // Public leftover spares are retired by maintainPoolSpares; only private-ready accounts count toward the target.
+    const excess = current.filter((entry) => hasPrivateSpareDataset(entry)).slice(Math.max(0, poolSize));
     const victims = [...stale, ...excess].filter((entry) => entry.status === "ready" && !assigningNow.has(entry.account));
     for (const entry of victims) {
       entry.status = "trimming";
@@ -1886,8 +1969,8 @@ export function createSponsorCore(config: SponsorConfig, deps: SponsorDeps = {})
         continue;
       }
       const age = ageDays(spareCreatedAtMs(entry), now());
-      // A spare that already carries a public data set would hand it to the buyer: retire it (terminate + sweep).
-      const action = hasSpareDataset(entry) ? "retire" : decideSpareCare({ ageDays: age, runwayDays: pay.runwayDays, care: poolCare });
+      // Legacy public data set: retire (never hand to a buyer). Dataset-less (acffc9d): attach a private one. Else care.
+      const action = hasPublicSpareDataset(entry) ? "retire" : !hasPrivateSpareDataset(entry) ? "attach-private" : decideSpareCare({ ageDays: age, runwayDays: pay.runwayDays, care: poolCare });
       if (action === "ok") {
         entry.care = { at: new Date(now()).toISOString(), action: "ok" };
         save();
@@ -1902,6 +1985,28 @@ export function createSponsorCore(config: SponsorConfig, deps: SponsorDeps = {})
       }
       // M2: a purchase may have taken this spare while we awaited the chain.
       if (entry.status !== "ready" || assigningNow.has(entry.account)) continue;
+      if (action === "attach-private") {
+        const blocked = canSpendForPoolCare(funds, null);
+        if (blocked) {
+          entry.care = { at: new Date(now()).toISOString(), action: "skip", error: blocked };
+          out.skipped.push({ account: entry.account, reason: blocked });
+          save();
+          continue;
+        }
+        try {
+          const opened = await withCareGas(entry.account, () => openDataset(entry.account, poolPrivateMetadata()), { admin: true });
+          if (entry.status !== "ready" || assigningNow.has(entry.account)) continue; // purchased while we opened
+          Object.assign(entry, { dataSetId: opened.dataSetId, dataSetTx: opened.txHash, providerId: config.providerId.toString(), privateDataset: true });
+          entry.care = { at: new Date(now()).toISOString(), action: "attach-private", hash: opened.txHash };
+          save();
+        } catch (error) {
+          const message = error instanceof Error ? error.message : String(error);
+          entry.care = { at: new Date(now()).toISOString(), action: "skip", error: message };
+          out.skipped.push({ account: entry.account, reason: message });
+          save();
+        }
+        continue;
+      }
       if (action === "retire") {
         const blocked = canSpendForPoolCare(funds, null);
         if (blocked) {
@@ -1922,7 +2027,7 @@ export function createSponsorCore(config: SponsorConfig, deps: SponsorDeps = {})
           }
           state.sweeps[entry.account] = { ...result, at: new Date(now()).toISOString() };
           entry.status = "retired";
-          entry.error = hasSpareDataset(entry) ? "retired: spare with a public data set (buyers pick private or public)" : "retired: older than max pool age";
+          entry.error = hasPublicSpareDataset(entry) ? "retired: spare with a public data set (buyers get a private one)" : "retired: older than max pool age";
           entry.care = { at: new Date(now()).toISOString(), action: "retire", ...(hash ? { hash } : {}), ...(result.swept ? { amount: result.swept } : {}) };
           out.retired.push(entry.account);
         } catch (error) {
@@ -2231,7 +2336,8 @@ export function createSponsorCore(config: SponsorConfig, deps: SponsorDeps = {})
       if (req.method === "GET" && url.pathname === "/credits") {
         const id = url.searchParams.get("session") ?? "";
         const credit = state.credits[id];
-        return ok(credit ? { status: credit.status, account: credit.account ?? null, usdfc: credit.usdfc, path: credit.path ?? null, hash: credit.hash ?? null, hashes: credit.hashes, error: credit.error ?? null, finality: credit.finality ?? null, sessionKey: credit.sessionKey ?? null, inclusion: credit.inclusion ?? [], timing: credit.timing ?? null, paidAt: credit.paidAt ?? null } : { status: state.checkouts[id] ? "awaiting-payment" : "unknown" });
+        const record = credit?.identity ? state.users[credit.identity] : undefined;
+        return ok(credit ? { status: credit.status, account: credit.account ?? null, usdfc: credit.usdfc, path: credit.path ?? null, hash: credit.hash ?? null, hashes: credit.hashes, error: credit.error ?? null, finality: credit.finality ?? null, sessionKey: credit.sessionKey ?? null, dataSetId: record?.dataSetId ?? null, inclusion: credit.inclusion ?? [], timing: credit.timing ?? null, paidAt: credit.paidAt ?? null } : { status: state.checkouts[id] ? "awaiting-payment" : "unknown" });
       }
       if (req.method === "POST" && url.pathname === "/stripe/webhook") return ok(await onStripeEvent(req.body, req.header("stripe-signature")));
       if (req.method === "POST" && url.pathname === "/checkout") {

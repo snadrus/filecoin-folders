@@ -5,6 +5,7 @@ import type { Address, Hex } from "viem";
 import { createSynapseStorage, type Storage, type SynapseStorageOptions, type Volume } from "fil-folders";
 import { installPrivateShares, privateCredential, privateCreateMetadata, privateVolumeName, privateVolumeParts, type WalletSigner } from "./private-volume.js";
 import { knownVisibility, rememberVisibility, visibilityOf, type Visibility } from "./visibility.js";
+import { isPoolPlaceholderMetadata } from "./pool-placeholder.js";
 import { setPrivateShareMaker } from "./share-hook.js";
 
 type Prompt = <T>(intent: object, run: () => Promise<T>) => Promise<T>;
@@ -91,11 +92,13 @@ export async function privateEnter(input: {
   if (!input.session) throw new Error("Authorize the session key first.");
   const providers = [context?.provider?.pdp?.serviceURL].filter((u): u is string => Boolean(u));
   console.info("TreFolders private dataset", datasetId, "providers", providers.join(",") || "(none)");
+  // Pool placeholder metadata is not a user key: adopt the data set and derive the buyer's own group key (written on first use).
+  const commitment = metadata && !isPoolPlaceholderMetadata(metadata) ? metadata["foc/kc"] : undefined;
   const credential = await privateCredential({
     chainId: input.chainId,
     wallet,
     session: { privateKey: input.session.privateKey, expiry: Number(input.session.expiry) },
-    ...(metadata?.["foc/kc"] ? { commitment: metadata["foc/kc"] } : {}),
+    ...(commitment ? { commitment } : {}),
     prompt: input.prompt,
   });
   // One copy: Curio cannot replicate a private piece to a second provider yet.

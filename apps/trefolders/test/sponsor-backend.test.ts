@@ -9,6 +9,7 @@ import { RateLimiter } from "../sponsor/ratelimit.js";
 import { createSponsor, type SponsorConfig } from "../sponsor/server.js";
 import { type AlertThresholds } from "../sponsor/balance-alerts.js";
 import { DEFAULT_PRICING, creditFor, minChargeCents, poolTopUp, pricingFromEnv, stripeFeeModelCents, usdfcForCents } from "../sponsor/pricing.js";
+import { isPoolPlaceholderMetadata, parseDatasetRequestMetadata, poolPrivateMetadata } from "../sponsor/private-dataset.js";
 import { lockedFactoryAbi } from "../src/sponsored-abi.js";
 import { assertStripeMode, stripeSignatureHeader, verifyStripeSignature } from "../sponsor/stripe.js";
 import { derToRS, encodeContractAssertion } from "../src/passkey.js";
@@ -332,6 +333,13 @@ describe("sponsor server (fake chain)", () => {
     expect((await pay("cs_x", user.id, 500)).status).toBe(503);
   });
 
+  it("pool placeholder metadata is a valid private request and is recognized as a placeholder", async () => {
+    const meta = poolPrivateMetadata();
+    expect(parseDatasetRequestMetadata(meta)).toEqual(meta);
+    expect(isPoolPlaceholderMetadata(meta)).toBe(true);
+    expect(isPoolPlaceholderMetadata({ ...meta, "foc/gkid": `0x${"ab".repeat(16)}` })).toBe(false);
+  });
+
   it("refuses card payments the sponsor wallet could not honor", async () => {
     const { as, sponsorUsdfc, sponsor } = await start({ pool: 0 });
     const user = newUser();
@@ -346,9 +354,9 @@ describe("sponsor server (fake chain)", () => {
     const { sponsor, sends, post, get, as, pay, opened } = await start({ pool: 1 });
     await sponsor.refillPool();
     const [pooled] = Object.values(sponsor.state.pool);
-    expect(pooled).toMatchObject({ status: "ready" });
-    expect(pooled!.dataSetId).toBeUndefined(); // spares carry no data set: the buyer picks public or private
-    expect(sends.map((s) => s.label.split(" ")[0])).toEqual(["pool", "USDFC", "pool"]); // createPooled, approve, seed
+    expect(pooled).toMatchObject({ status: "ready", privateDataset: true });
+    expect(pooled!.dataSetId).toBe("1001");
+    expect(sends.map((s) => s.label.split(" ")[0])).toEqual(["pool", "USDFC", "pool"]); // createPooled, approve, seed (openDataset is mocked)
 
     const user = newUser();
     expect((await post("/checkout", checkoutBody(5))).status).toBe(401);
@@ -368,13 +376,13 @@ describe("sponsor server (fake chain)", () => {
     const decoded = decodeFunctionData({ abi: lockedFactoryAbi, data: assigns[0]!.data });
     expect(decoded.args).toEqual([pooled!.account, user.key.address, `0x${"0".repeat(64)}`, `0x${"0".repeat(64)}`, 105n * E]);
     expect(sponsor.state.credits[sessionId]).toMatchObject({ status: "done", path: "pool", depositUsdfc: (105n * E).toString(), feeCents: 45, setupCents: 150, reserveCents: 100 });
-    expect(sponsor.state.users[user.id]).toMatchObject({ account: pooled!.account, via: "pool" });
-    expect(sponsor.state.users[user.id]!.dataSetId).toBeUndefined();
+    expect(sponsor.state.users[user.id]).toMatchObject({ account: pooled!.account, via: "pool", dataSetId: "1001" });
+    expect(sponsor.state.users[user.id]!.privateDataSets).toEqual([expect.objectContaining({ dataSetId: "1001" })]);
     expect(sponsor.state.pool[pooled!.account]!.status).toBe("assigned");
 
     await sponsor.refillPool(); // refilled in the background after the handover
     expect(Object.values(sponsor.state.pool).filter((e) => e.status === "ready")).toHaveLength(1);
-    expect(opened).toHaveLength(0); // neither spares nor the buyer got a data set yet
+    expect(opened).toHaveLength(2); // spare at build + the replacement spare
 
     // Top-up: no creation fee, minimum $2.37, plain deposit.
     expect((await as(user.signed)("checkout", checkoutBody(2.36))).status).toBe(400);
@@ -402,6 +410,31 @@ describe("sponsor server (fake chain)", () => {
     expect(Object.values(sponsor.state.pool).filter((e) => e.status === "ready")).toHaveLength(1);
   });
 
+  it("Stripe confirmation instantly binds a private spare, grants the session, and /credits is done before assign is sent", async () => {
+    const { sponsor, sends, as, pay, get } = await start({ pool: 1 });
+    await sponsor.refillPool();
+    const sessionKey = generatePrivateKey();
+    const session = privateKeyToAccount(sessionKey);
+    const user = newUser();
+    const checkout = await as(user.signed)("checkout", { ...checkoutBody(5), sessionKey: session.address, sessionExpiry: String(now() + 86_400) });
+    const sessionId = String(checkout.json.id);
+    // The webhook returns without waiting for chain work; bind + session grant must already be done.
+    const paid = await pay(sessionId, user.id, 500);
+    expect(paid.json).toMatchObject({ credited: expect.any(String) });
+    expect(sponsor.state.users[user.id]).toMatchObject({ via: "pool", dataSetId: "1001" });
+    expect(sponsor.state.credits[sessionId]).toMatchObject({ status: "done", path: "pool", account: sponsor.state.users[user.id]!.account });
+    expect(["sent", "included", "finalized"]).toContain(sponsor.state.credits[sessionId]!.finality);
+    expect((await get(`/credits?session=${sessionId}`)).json).toMatchObject({ status: "done", dataSetId: "1001", account: sponsor.state.users[user.id]!.account });
+    // Session token works immediately, even though sessionSigners on the fake chain still returns 0.
+    const sess = sessionSponsorSigner(sponsor.state.users[user.id]!.account, sessionKey);
+    const ping = await as(sess)("dataset", { metadata: { app: "fifolders", volume: "x", created: "instant" } });
+    expect(ping.status).toBe(200);
+    expect(ping.json.dataSetId).toBeTruthy();
+    expect(ping.json.dataSetId).not.toBe("1001"); // a new public data set, not the pre-made private one
+    await sponsor.settled();
+    expect(sends.some((s) => s.label.startsWith("assign"))).toBe(true);
+  });
+
   it("a spare built before this change (public data set already on it) is never handed to a buyer", async () => {
     const { sponsor, sends, as, pay } = await start({ pool: 0 });
     const legacy = "0x00000000000000000000000000000000000000A1" as Address;
@@ -423,19 +456,24 @@ describe("sponsor server (fake chain)", () => {
     const checkout = await as(user.signed)("checkout", checkoutBody(5));
     await pay(String(checkout.json.id), user.id, 500);
     await sponsor.settled();
-    expect(opened).toHaveLength(0);
+    const preMade = sponsor.state.users[user.id]!.dataSetId;
+    expect(preMade).toBeTruthy();
+    expect(sponsor.state.users[user.id]!.privateDataSets).toHaveLength(1);
     const privateMeta = { app: "fifolders", volume: "My Folders", created: "2026-11-28T00:00:01Z", read: "restricted", "foc/enc": "1", "foc/gkid": `0x${"ab".repeat(16)}`, "foc/kc": `v2.${"cd".repeat(16)}` };
-    // First run: private (the default).
-    expect((await as(user.signed)("dataset", { metadata: privateMeta })).json).toMatchObject({ dataSetId: "1001" });
+    // A further private request opens another private data set (the pre-made one counts toward the cap).
+    const second = await as(user.signed)("dataset", { metadata: privateMeta });
+    expect(second.status).toBe(200);
+    expect(second.json.dataSetId).not.toBe(preMade);
     expect(openedMetadata.at(-1)).toMatchObject({ read: "restricted" });
     // Settings: a public data set is still creatable afterwards, and carries no private keys.
     const pub = await as(user.signed)("dataset", { metadata: { app: "fifolders", volume: "x", created: "2026-11-28T00:00:02Z" } });
-    expect(pub).toMatchObject({ status: 200, json: { dataSetId: "1002" } });
+    expect(pub.status).toBe(200);
+    expect(pub.json.dataSetId).not.toBe(preMade);
+    expect(pub.json.dataSetId).not.toBe(second.json.dataSetId);
     expect(openedMetadata.at(-1)).not.toHaveProperty("read");
     expect(Object.keys(openedMetadata.at(-1)!).sort()).toEqual(["app", "created", "volume"]);
-    expect(sponsor.state.users[user.id]).toMatchObject({ dataSetId: "1002" });
-    expect(sponsor.state.users[user.id]!.privateDataSets).toHaveLength(1);
-    expect(opened).toHaveLength(2);
+    expect(sponsor.state.users[user.id]).toMatchObject({ dataSetId: pub.json.dataSetId });
+    expect(sponsor.state.users[user.id]!.privateDataSets).toHaveLength(2);
   });
 
   it("empty pool: slow path creates, funds, and opens a dataset", async () => {
