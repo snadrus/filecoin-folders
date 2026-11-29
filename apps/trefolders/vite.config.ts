@@ -1,8 +1,28 @@
+import { mkdirSync, writeFileSync } from "node:fs";
 import { resolve } from "node:path";
-import { defineConfig } from "vite";
+import { defineConfig, type Plugin } from "vite";
+
+function networkSitePlugin(): Plugin {
+  const network = process.env.VITE_NETWORK;
+  return {
+    name: "trefolders-network-site",
+    transformIndexHtml(html) {
+      if (network !== "calibration") return html;
+      if (html.includes('name="robots"')) return html;
+      return html.replace(/<head>/i, '<head>\n    <meta name="robots" content="noindex, nofollow" />');
+    },
+    closeBundle() {
+      if (network !== "calibration") return;
+      const outDir = resolve(__dirname, "dist");
+      mkdirSync(outDir, { recursive: true });
+      writeFileSync(resolve(outDir, "robots.txt"), "User-agent: *\nDisallow: /\n");
+    },
+  };
+}
 
 export default defineConfig({
   base: "./",
+  plugins: [networkSitePlugin()],
   server: { host: "127.0.0.1", port: 4173 },
   build: {
     target: "es2022",

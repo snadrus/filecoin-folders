@@ -31,7 +31,8 @@ test("costs open from the storage view, the new button is prominent, and a docum
   expect(box?.height ?? 0).toBeGreaterThanOrEqual(56);
 
   await page.getByTestId("account").click();
-  await expect(page.getByTestId("chain-mainnet")).toBeVisible();
+  await expect(page.getByTestId("chain-mainnet")).toHaveCount(0);
+  await expect(page.getByTestId("chain-calibration")).toHaveCount(0);
   await expect(page.getByTestId("advanced-editors")).not.toHaveAttribute("open", "");
   await page.keyboard.press("Escape");
   await expect(page.getByTestId("account-menu")).toHaveCount(0);

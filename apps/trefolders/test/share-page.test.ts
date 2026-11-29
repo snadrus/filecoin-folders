@@ -5,6 +5,7 @@ describe("guest share page (Andy decision 4)", () => {
   it("round-trips name, size and owner and shows Open/Download", () => {
     const url = sharePageUrl("https://fifolders.scionbase.ai/", { name: "Trip plan.pdf", cid: "bafybeigdyrzt5sfp7udm7hu76uh7y26nf3efuylqabf3oclgtqy55fbzdi", size: 2048, owner: "0x2d63000000000000000000000000000000000001", chain: "calibration" });
     expect(url).toMatch(/^https:\/\/fifolders\.scionbase\.ai\/share\/\?cid=/);
+    expect(url).toContain("chain=calibration");
     const p = parseShare(new URL(url).search)!;
     expect(p.name).toBe("Trip plan.pdf");
     const html = sharePageHtml(p, { name: "Andy", avatar: "", hasIdentity: true });

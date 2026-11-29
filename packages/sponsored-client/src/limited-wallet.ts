@@ -7,13 +7,37 @@
  * will issue and accept passkeys with RP ID scionbase.ai in that document.
  */
 import type { Hex } from "viem";
+import { configuredNetwork } from "./config.js";
 import type { DiscoverableAssertion, PasskeyAssertion, PasskeyHost, PasskeyPublicKey } from "./passkey.js";
 
 export const LIMITED_WALLET_CHANNEL = "limited-wallet" as const;
 export const LIMITED_WALLET_PROTOCOL = 1 as const;
 
-/** Production wallet page, shipped with the TreFolders Pages deploy. */
+/** @deprecated Use {@link defaultLimitedWalletUrl}. Kept as the historic production URL. */
 export const DEFAULT_LIMITED_WALLET_URL = "https://fifolders.scionbase.ai/wallet/";
+
+/** Wallet page for this build's network. Same-origin on *.scionbase.ai; mainnet sets ?chain=mainnet so the cal redirect is skipped. */
+export function defaultLimitedWalletUrl(): string {
+  const chain = configuredNetwork() ?? "calibration";
+  const here = globalThis.location?.href;
+  let url: URL;
+  try {
+    const host = globalThis.location?.hostname ?? "";
+    if (here && (host === "scionbase.ai" || host.endsWith(".scionbase.ai"))) {
+      url = new URL("/wallet/", here);
+    } else if (chain === "mainnet") {
+      url = new URL("https://fifolders.scionbase.ai/wallet/");
+    } else {
+      url = new URL("https://cal.scionbase.ai/wallet/");
+    }
+  } catch {
+    url = new URL(chain === "mainnet" ? "https://fifolders.scionbase.ai/wallet/" : "https://cal.scionbase.ai/wallet/");
+  }
+  if (!url.pathname.endsWith("/")) url.pathname += "/";
+  if (chain === "mainnet") url.searchParams.set("chain", "mainnet");
+  else url.searchParams.delete("chain");
+  return url.href;
+}
 
 /**
  * Permissions Policy tokens the embedding page must grant the iframe. The connector sets these on the
@@ -93,11 +117,11 @@ export function isLimitedWalletMessage(data: unknown): data is LimitedWalletMess
 
 /** Canonical origin of the wallet page (scheme + host + port, no path). */
 export function limitedWalletOrigin(walletUrl: string): string {
-  return new URL(walletUrl, globalThis.location?.href ?? "https://fifolders.scionbase.ai/").origin;
+  return new URL(walletUrl, globalThis.location?.href ?? defaultLimitedWalletUrl()).origin;
 }
 
 export function normalizeWalletUrl(walletUrl: string): string {
-  const url = new URL(walletUrl, globalThis.location?.href ?? "https://fifolders.scionbase.ai/");
+  const url = new URL(walletUrl, globalThis.location?.href ?? defaultLimitedWalletUrl());
   if (!url.pathname.endsWith("/")) url.pathname += "/";
   return url.href;
 }
@@ -178,7 +202,7 @@ type Inflight = {
  * in-app webview, or a need-popup response from the wallet).
  */
 export function connectLimitedWallet(options: LimitedWalletOptions = {}): LimitedWalletClient {
-  const walletUrl = normalizeWalletUrl(options.walletUrl ?? DEFAULT_LIMITED_WALLET_URL);
+  const walletUrl = normalizeWalletUrl(options.walletUrl ?? defaultLimitedWalletUrl());
   const walletOrigin = limitedWalletOrigin(walletUrl);
   const timeoutMs = options.timeoutMs ?? 180_000;
   let iframe: HTMLIFrameElement | null = null;

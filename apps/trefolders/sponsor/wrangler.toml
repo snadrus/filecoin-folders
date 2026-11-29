@@ -1,4 +1,5 @@
-# Sponsor backend on Cloudflare (Calibration / Stripe test mode only).
+# Sponsor backend on Cloudflare. Calibration at fast.scionbase.ai/ and Host fast-cal.scionbase.ai (Stripe test);
+# mainnet at fast.scionbase.ai/mainnet (Stripe live). Durable Object class names must not be renamed.
 #   cd apps/trefolders/sponsor && npx wrangler deploy
 # Secrets: wrangler secret put SPONSOR_KEY | STRIPE_WEBHOOK_SECRET | STRIPE_SECRET_KEY (test key, when it exists)
 name = "fifolders-sponsor"
@@ -7,7 +8,10 @@ compatibility_date = "2025-09-01"
 compatibility_flags = ["nodejs_compat"]
 account_id = "b10ebe4ff9e05d7cca47b48a805b828f"
 workers_dev = true
-routes = [{ pattern = "fast.scionbase.ai", custom_domain = true }]
+routes = [
+  { pattern = "fast.scionbase.ai", custom_domain = true },
+  { pattern = "fast-cal.scionbase.ai", custom_domain = true },
+]
 
 [vars]
 SPONSOR_NETWORK = "calibration"
@@ -29,7 +33,7 @@ SPONSOR_ALERT_MIN_RUNWAY_DAYS = "45"
 SPONSOR_ALERT_CRITICAL_RUNWAY_DAYS = "7"
 SPONSOR_ALERT_REMINDER_HOURS = "24"
 SPONSOR_SWEEP_ACCOUNTS = "0x2CcbFfB44b410BDa7Fcb7708d1649bA2887370d2"
-SPONSOR_ALLOWED_ORIGINS = "https://fifolders.scionbase.ai/,http://localhost"
+SPONSOR_ALLOWED_ORIGINS = "https://cal.scionbase.ai/,http://localhost"
 # v2 beacon factory (Calibration, 2026-11-26). Beacon owner is Andy's Ledger 0xD62bD538bcEaB1284950E513f6Da796dD790642a after recover.ts --hand-beacon (never the f1 masked-ID). Upgrades: docs/beacon-upgrade.md.
 SPONSOR_FACTORY_LEGACY = "0xCBb99E41C173B06D15212A135ba9F46AAB19DEE5"
 SPONSOR_REGISTRY = "0x9C06335D7DE588Caa104ee4FC3bb7cd8Aba62443"

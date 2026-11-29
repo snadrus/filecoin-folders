@@ -2,7 +2,7 @@ import { walletWithPublicReads } from "../split-transport.js";
 /** TreClub on chain via viem. Address from VITE_TRECLUB_ADDRESS_CALIBRATION (or a local anvil via VITE_TRECLUB_RPC + VITE_TRECLUB_CHAIN_ID). */
 import { withTransientRetry } from "fil-folders";
 import { createPublicClient, createWalletClient, custom, defineChain, getAddress, http, parseEventLogs, type Address, type Chain, type Hex } from "viem";
-import { filecoinCalibration } from "viem/chains";
+import { filecoin, filecoinCalibration } from "viem/chains";
 import { withWalletIntent } from "../wallet-prompts.js";
 import { TRECLUB_ABI } from "./abi.js";
 import type { ClubView, RemovalBlob } from "./core.js";
@@ -15,13 +15,16 @@ const PAGE = 200n;
 export function createLiveClubIO(address: Address, rpc?: string, chainId?: number): ClubIO {
   const chain: Chain = rpc
     ? defineChain({ id: chainId ?? 31337, name: "Local", nativeCurrency: { name: "FIL", symbol: "FIL", decimals: 18 }, rpcUrls: { default: { http: [rpc] } } })
-    : (filecoinCalibration as Chain);
-  const client = createPublicClient({ chain, transport: withTransientRetry(http(rpc ?? "https://api.calibration.node.glif.io/rpc/v1")) });
+    : chainId === 314
+      ? (filecoin as Chain)
+      : (filecoinCalibration as Chain);
+  const rpcUrl = rpc ?? (chainId === 314 ? "https://api.node.glif.io/rpc/v1" : "https://api.calibration.node.glif.io/rpc/v1");
+  const client = createPublicClient({ chain, transport: withTransientRetry(http(rpcUrl)) });
   let me: Address | null = null;
 
   async function wallet() {
     const p = await getProvider();
-    return createWalletClient({ account: me!, chain, transport: walletWithPublicReads(p, rpc ?? "https://api.calibration.node.glif.io/rpc/v1") });
+    return createWalletClient({ account: me!, chain, transport: walletWithPublicReads(p, rpcUrl) });
   }
   async function write(intent: (typeof CLUB_INTENTS)[keyof typeof CLUB_INTENTS], functionName: string, args: unknown[]): Promise<Hex> {
     const { request } = await client.simulateContract({ address, abi: TRECLUB_ABI, functionName: functionName as never, args: args as never, account: me! });

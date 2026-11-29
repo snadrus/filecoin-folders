@@ -299,6 +299,11 @@ export class IdentityPage {
            <p class="note" data-testid="identity-coworkers">${c.coworkers.length} club-mate${c.coworkers.length === 1 ? "" : "s"} will be suggested when you type @ in TrePen.${c.coworkers.length ? " " + c.coworkers.slice(0, 12).map((a) => `<a href="${esc(personUrl(a))}">${esc(a.slice(0, 8))}…</a>`).join(" ") : ""}</p>`
         : `<p class="note" data-testid="identity-coworkers">This wallet is not in any TreClub yet. <a href="../treclub/">Create or join a club</a>.</p>`
       : "";
+    const clubsReady = this.io.clubsAvailable?.() !== false;
+    if (!clubsReady) {
+      return `<section class="card" id="clubs" data-testid="identity-clubs"><h2>Your clubs</h2>
+      <p class="note" data-testid="identity-clubs-coming-soon">TreClub is coming soon on Filecoin mainnet.</p></section>`;
+    }
     return `<section class="card" id="clubs" data-testid="identity-clubs"><h2>Your clubs</h2>
       <p class="note">Find the TreClubs this wallet is a member or admin of. Their members become your @-mention suggestions in TrePen. Reading is free (no wallet prompt).</p>
       <button type="button" class="primary" data-action="find-clubs" data-testid="identity-find-clubs" ${s.clubsBusy ? "disabled" : ""}>${s.clubsBusy ? "Searching TreClub…" : c ? "Find all my Clubs again" : "Find all my Clubs"}</button>

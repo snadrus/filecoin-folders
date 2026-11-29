@@ -26,7 +26,7 @@ export function walletConnectConfig(origin: string, network: ChainChoice, projec
   return {
     projectId,
     chains: [CHAIN_ID[network]] as [number],
-    optionalChains: [CHAIN_ID.mainnet, CHAIN_ID.calibration] as [number, number],
+    optionalChains: [CHAIN_ID[network]] as [number],
     showQrModal: true,
     metadata: {
       name: "TreFolders",
@@ -56,7 +56,7 @@ export async function connectWalletConnect(input: {
   if (!live) {
     await provider.connect?.({
       chains: [CHAIN_ID[input.network]],
-      optionalChains: [CHAIN_ID[input.network === "mainnet" ? "calibration" : "mainnet"]],
+      optionalChains: [CHAIN_ID[input.network]],
     });
   }
   const accounts =

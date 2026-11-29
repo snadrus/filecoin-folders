@@ -1,6 +1,7 @@
 /// <reference types="vite/client" />
 
 interface ImportMetaEnv {
+  readonly VITE_NETWORK?: string;
   readonly VITE_E2E?: string;
   readonly VITE_TREPEN_URL?: string;
   readonly VITE_TREGRID_URL?: string;

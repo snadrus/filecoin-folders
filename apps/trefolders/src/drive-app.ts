@@ -21,7 +21,7 @@ import { DEFAULT_STORAGE_COPIES, defaultLocalCopies, loadCheckpoint, loadCopyCat
 import { DownloadQueue } from "./downloads.js";
 import { indexingLabel, localIndexStore, runIndexingCheck } from "./indexing.js";
 import { canPreviewName, fileShareLink, folderShareLink } from "./links.js";
-import { REGISTRY_NOT_DEPLOYED, registryReady, saveNetworkPreference } from "./network.js";
+import { REGISTRY_NOT_DEPLOYED, registryReady } from "./network.js";
 import { qrSvg } from "./qr.js";
 import { loadRemovals, versionsEligibleForRemoval, saveRemovals, schedulePieceRemovals, type RemovalAdapters } from "./removal.js";
 import { SPONSORED_DATASET_NOTE, SPONSORED_DEPOSIT_NOTE, isSponsored } from "./sponsored.js";
@@ -1749,11 +1749,7 @@ export class DriveApp {
       return;
     }
     if (action === "chain") {
-      const chain = actionEl?.dataset.chain === "mainnet" ? "mainnet" : "calibration";
-      this.chain = chain;
-      saveNetworkPreference(chain);
-      this.mainnetBlocked = chain === "mainnet" && !registryReady("mainnet");
-      this.render();
+      // Network is fixed at build time (VITE_NETWORK); the toggle has been removed.
       return;
     }
     if (action === "nav") {

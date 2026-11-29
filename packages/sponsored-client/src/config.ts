@@ -14,8 +14,24 @@ export const DEFAULT_VOLUME = "My Drive";
 export const CALIBRATION_RPC = "https://api.calibration.node.glif.io/rpc/v1";
 export const MAINNET_RPC = "https://api.node.glif.io/rpc/v1";
 export const CHAIN_IDS: Record<ChainChoice, number> = { calibration: 314159, mainnet: 314 };
+export const PROD_APP_ORIGIN = "https://fifolders.scionbase.ai";
+export const CAL_APP_ORIGIN = "https://cal.scionbase.ai";
+export const PROD_SPONSOR_ORIGIN = "https://fast.scionbase.ai";
+export const CAL_SPONSOR_ORIGIN = "https://fast-cal.scionbase.ai";
+
+/** Build-time network (`VITE_NETWORK`). Production builds always set this; local/dev may omit it. */
+export function configuredNetwork(): ChainChoice | null {
+  const raw = readEnv("VITE_NETWORK");
+  return raw === "mainnet" || raw === "calibration" ? raw : null;
+}
+
+export function defaultAppOrigin(chain: ChainChoice = configuredNetwork() ?? "calibration"): string {
+  return chain === "mainnet" ? `${PROD_APP_ORIGIN}/` : `${CAL_APP_ORIGIN}/`;
+}
 
 export function readNetworkPreference(): ChainChoice {
+  const locked = configuredNetwork();
+  if (locked) return locked;
   try {
     const saved = localStorage.getItem(NETWORK_KEY);
     return saved === "mainnet" || saved === "calibration" ? saved : "calibration";
@@ -25,6 +41,7 @@ export function readNetworkPreference(): ChainChoice {
 }
 
 export function saveNetworkPreference(chain: ChainChoice): void {
+  if (configuredNetwork()) return;
   try {
     localStorage.setItem(NETWORK_KEY, chain);
   } catch {
@@ -44,8 +61,10 @@ export function chainOf(chain: ChainChoice): ChainChoice {
   return chain;
 }
 
-/** Networks with a sponsor (VITE_SPONSOR_NETWORKS, comma-separated; default "calibration"). */
+/** Networks with a sponsor. A baked `VITE_NETWORK` locks this to that one network. */
 export function sponsorNetworks(): ChainChoice[] {
+  const locked = configuredNetwork();
+  if (locked) return readEnv("VITE_SPONSOR_URL") ? [locked] : [];
   const raw = readEnv("VITE_SPONSOR_NETWORKS") || "calibration";
   return raw.split(",").map((value) => value.trim()).filter((value): value is ChainChoice => value === "calibration" || value === "mainnet");
 }
@@ -53,7 +72,12 @@ export function sponsorNetworks(): ChainChoice[] {
 export function sponsorUrl(chain: ChainChoice = readNetworkPreference()): string {
   const base = readEnv("VITE_SPONSOR_URL").replace(/\/+$/, "");
   if (!base || !sponsorNetworks().includes(chain)) return "";
-  return chain === "mainnet" ? `${base}/mainnet` : base;
+  // Mainnet still uses the /mainnet path alias on fast.scionbase.ai so existing Stripe live webhooks keep working.
+  // Calibration on its own host (fast-cal.scionbase.ai) has no prefix.
+  if (chain === "mainnet") {
+    return base.endsWith("/mainnet") ? base : `${base}/mainnet`;
+  }
+  return base.replace(/\/mainnet$/, "");
 }
 
 /** Stripe publishable key for a network: test (pk_test_) on Calibration, live (pk_live_) on mainnet. */

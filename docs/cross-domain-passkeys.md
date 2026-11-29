@@ -6,7 +6,7 @@ Re-enrollment is expected: there are no production users yet, and earlier passke
 
 ## Binding behavior
 
-`packages/sponsored-client/src/passkey.ts` now sets `rp.id` to `scionbase.ai` whenever the page itself is on `scionbase.ai` or a subdomain. That is a valid RP ID for `fifolders.scionbase.ai`, `wallet.scionbase.ai`, and any future scionbase.ai host. Localhost and other dev hosts omit `rp.id` (using `scionbase.ai` there would throw a `SecurityError`).
+`packages/sponsored-client/src/passkey.ts` now sets `rp.id` to `scionbase.ai` whenever the page itself is on `scionbase.ai` or a subdomain. That is a valid RP ID for `fifolders.scionbase.ai`, `cal.scionbase.ai`, `wallet.scionbase.ai`, and any future scionbase.ai host. Localhost and other dev hosts omit `rp.id` (using `scionbase.ai` there would throw a `SecurityError`).
 
 The sponsor (`apps/trefolders/sponsor/auth.ts`) and `LockedSignerAccount` still check only the WebAuthn type, the challenge, the user-present flag, and the P-256 signature. They do not check `origin` or `rpIdHash`. A signature produced on any origin would verify on chain. The browser, not the contract, is what stops a foreign page from minting that signature: it will only offer a passkey whose RP ID matches the current document.
 
@@ -81,7 +81,7 @@ import {
 
 // Third-party dApp (any origin):
 const passkeys = connectLimitedWallet({
-  walletUrl: "https://fifolders.scionbase.ai/wallet/",
+  walletUrl: "https://fifolders.scionbase.ai/wallet/?chain=mainnet", // or https://cal.scionbase.ai/wallet/ on Calibration
   onPopupBlocked: (retry) => showOpenWalletButton(retry),
 });
 const key = await passkeys.create("Ada");
@@ -100,7 +100,7 @@ The postMessage protocol (`limited-wallet`, `v: 1`) is in `packages/sponsored-cl
 - Requests carry a random `requestId`. Results with the wrong origin or id are ignored.
 - The wallet replies `need-popup` without prompting if Permissions Policy would reject `create` / `get` in the iframe.
 
-The wallet page ships with the existing GitHub Pages deploy at `https://fifolders.scionbase.ai/wallet/` (`apps/trefolders/wallet/`). No new DNS is required for that URL. A later dedicated host such as `wallet.scionbase.ai` can serve the same page without re-enrollment, because the RP ID is already `scionbase.ai`. That hostname needs a Cloudflare DNS record and a route or Pages/Worker target; it is not wired in this change.
+The mainnet wallet page ships at `https://fifolders.scionbase.ai/wallet/?chain=mainnet`. Calibration uses `https://cal.scionbase.ai/wallet/`. Legacy fifolders share and wallet links with no `chain` param (or `chain=calibration`) redirect to cal.scionbase.ai, keeping path, query and hash. A later dedicated host such as `wallet.scionbase.ai` can serve the same page without re-enrollment, because the RP ID is already `scionbase.ai`.
 
 ## Tests
 

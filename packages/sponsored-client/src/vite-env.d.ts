@@ -1,4 +1,5 @@
 interface ImportMetaEnv {
+  readonly VITE_NETWORK?: string;
   readonly VITE_SPONSOR_URL?: string;
   readonly VITE_SPONSOR_NETWORKS?: string;
   readonly VITE_SPONSOR_CREDIT_USD?: string;

@@ -6,15 +6,17 @@
 //   • long work (pool builds ~4 min, credits) → DO alarms (re-armed until the pool is full and credits are settled)
 //   • Cron Trigger → pool refill + retry of deferred sweeps (SPONSOR_SWEEP_ACCOUNTS)
 //
-// Networks: Calibration (Stripe test mode) at the root; mainnet (Stripe live mode) under /mainnet, in its own Durable
-// Object with its own wallet, factory and Stripe keys. Mainnet answers 503 until SPONSOR_FACTORY_MAINNET and a funded
-// SPONSOR_KEY_MAINNET are set.
+// Networks: Calibration (Stripe test mode) at the root of fast.scionbase.ai and on Host fast-cal.scionbase.ai;
+// mainnet (Stripe live mode) under /mainnet (kept as an alias for the live Stripe webhook) and in its own Durable
+// Object with its own wallet, factory and Stripe keys. Do not rename SponsorMainnetDO — it holds existing state.
+// Mainnet answers 503 until SPONSOR_FACTORY_MAINNET and a funded SPONSOR_KEY_MAINNET are set.
 // Secrets (set by .github/workflows/sponsor-worker.yml from GitHub Actions secrets; never in the repo):
 //   Calibration: SPONSOR_KEY, STRIPE_SECRET_KEY (sk_test_/rk_test_), STRIPE_WEBHOOK_SECRET
 //   Mainnet:     SPONSOR_KEY_MAINNET, STRIPE_LIVE_SECRET_KEY (rk_live_/sk_live_), STRIPE_LIVE_WEBHOOK_SECRET
 import { DurableObject } from "cloudflare:workers";
 import { getAddress, type Hex } from "viem";
 import { CORS_HEADERS, configFromEnv, createSponsorCore, type SponsorCore, type SponsorState } from "./core.js";
+import { sponsorNetworkForRequest, sponsorPathForRequest } from "./network-route.js";
 import { deliverAlertEmail, mailerConfigured } from "./mailer.js";
 
 export interface Env {
@@ -211,11 +213,10 @@ export default {
       console.error(`[sponsor] ${request.method} ${url.pathname}: ${error instanceof Error ? `${error.name}: ${error.message}` : String(error)}`.slice(0, 400));
       return new Response(JSON.stringify({ error: "sponsor is restarting; retry in a moment" }), { status: 503, headers: { ...CORS_HEADERS, "Retry-After": "2" } });
     };
-    if (url.pathname === "/mainnet" || url.pathname.startsWith("/mainnet/")) {
-      url.pathname = url.pathname.slice("/mainnet".length) || "/";
-      return stub(env, "mainnet").fetch(new Request(url, request)).catch(retryable);
-    }
-    return stub(env).fetch(request).catch(retryable);
+    const network = sponsorNetworkForRequest(url);
+    const pathname = sponsorPathForRequest(url);
+    if (pathname !== url.pathname) url.pathname = pathname;
+    return stub(env, network).fetch(new Request(url, request)).catch(retryable);
   },
   async scheduled(_event: ScheduledController, env: Env, ctx: ExecutionContext): Promise<void> {
     for (const network of ["calibration", "mainnet"] as const) {

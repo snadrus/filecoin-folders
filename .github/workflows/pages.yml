@@ -47,17 +47,6 @@ jobs:
       - run: pnpm --filter fil-folders build
       - run: pnpm --filter treperson build
       - run: pnpm --filter @trefolders/sponsored-client build
-      - run: pnpm --filter trefolders build
-        env:
-          # Gasless mode on Calibration: sponsor Worker (apps/trefolders/sponsor/worker.ts) + Stripe test mode.
-          VITE_SPONSOR_URL: https://fast.scionbase.ai
-          # Mainnet sponsor (served at /mainnet) is deployed; add it here once its wallet holds USDFC.
-          VITE_SPONSOR_NETWORKS: calibration
-          # Mainnet FolderRegistryV2 (deployments/mainnet-v2.json).
-          VITE_FOLDER_REGISTRY_MAINNET: "0x0ADf3E4fc709EAC4973Ca5D17FCfEB10eB7b01EB"
-          VITE_REGISTRY_FROM_BLOCK_MAINNET: "6580537"
-          VITE_STRIPE_PUBLISHABLE_KEY_MAINNET: pk_live_51Ug71bAQKJpucjVchcZvlNbOViSWgtgYn98cVWpw7EudZ7rZQLgUJty5pb1NoWXF2jkuBv9Mwrzby3UDKBzyqaaB00UrydX8lE
-          VITE_STRIPE_PUBLISHABLE_KEY: pk_test_51Ug4s1AFTWNVBowWWqiKGCzkvif6rJKZQmzCHfLHobIBYyb82eWvIUg1jmLlk3A6k83AYGPd7BomXHwvGyFlqnGS00Pz8paxAS
       - name: Build TrePen and TreGrid
         working-directory: collab-edit
         run: |
@@ -83,12 +72,44 @@ jobs:
           cp ../packages/sponsored-client/package.json node_modules/@trefolders/sponsored-client/
           cp -R ../packages/sponsored-client/dist node_modules/@trefolders/sponsored-client/dist
           BUILD_ONLY=1 node --disable-warning=ExperimentalWarning --experimental-strip-types p2p/serve.ts
-      - run: node scripts/stage-editors.mjs collab-edit/p2p/dist
-      - run: printf '%s\n' 'fifolders.scionbase.ai' > apps/trefolders/dist/CNAME
-      - run: node scripts/verify-pages-dist.mjs apps/trefolders/dist
+      - name: Build mainnet site
+        env:
+          VITE_NETWORK: mainnet
+          VITE_SPONSOR_URL: https://fast.scionbase.ai
+          VITE_SPONSOR_NETWORKS: mainnet
+          VITE_FOLDER_REGISTRY_MAINNET: "0x0ADf3E4fc709EAC4973Ca5D17FCfEB10eB7b01EB"
+          VITE_REGISTRY_FROM_BLOCK_MAINNET: "6580537"
+          VITE_STRIPE_PUBLISHABLE_KEY_MAINNET: pk_live_51Ug71bAQKJpucjVchcZvlNbOViSWgtgYn98cVWpw7EudZ7rZQLgUJty5pb1NoWXF2jkuBv9Mwrzby3UDKBzyqaaB00UrydX8lE
+        run: |
+          pnpm --filter trefolders build
+          node scripts/stage-editors.mjs collab-edit/p2p/dist
+          printf '%s\n' 'fifolders.scionbase.ai' > apps/trefolders/dist/CNAME
+          node scripts/verify-pages-dist.mjs apps/trefolders/dist
+          rm -rf "$RUNNER_TEMP/trefolders-mainnet-dist"
+          cp -a apps/trefolders/dist "$RUNNER_TEMP/trefolders-mainnet-dist"
+      - name: Build calibration site
+        env:
+          VITE_NETWORK: calibration
+          VITE_SPONSOR_URL: https://fast-cal.scionbase.ai
+          VITE_SPONSOR_NETWORKS: calibration
+          VITE_STRIPE_PUBLISHABLE_KEY: pk_test_51Ug4s1AFTWNVBowWWqiKGCzkvif6rJKZQmzCHfLHobIBYyb82eWvIUg1jmLlk3A6k83AYGPd7BomXHwvGyFlqnGS00Pz8paxAS
+        run: |
+          pnpm --filter trefolders build
+          node scripts/stage-editors.mjs collab-edit/p2p/dist
+          node scripts/verify-pages-dist.mjs apps/trefolders/dist
+          test -f apps/trefolders/dist/robots.txt
+          grep -q 'noindex' apps/trefolders/dist/index.html
+          rm -rf "$RUNNER_TEMP/trefolders-calibration-dist"
+          cp -a apps/trefolders/dist "$RUNNER_TEMP/trefolders-calibration-dist"
+          rm -rf apps/trefolders/dist
+          cp -a "$RUNNER_TEMP/trefolders-mainnet-dist" apps/trefolders/dist
       - uses: actions/upload-pages-artifact@56afc609e74202658d3ffba0e8f6dda462b719fa # v3
         with:
           path: apps/trefolders/dist
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        with:
+          name: trefolders-calibration
+          path: ${{ runner.temp }}/trefolders-calibration-dist
 
   deploy:
     needs: build
@@ -99,3 +120,24 @@ jobs:
     steps:
       - id: deployment
         uses: actions/deploy-pages@d6db90164ac5ed86f2b6aed7e0febac5b3c0c03e # v4
+
+  deploy-calibration:
+    needs: build
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a41df1ac2192ed8d11c1 # v4
+        with:
+          name: trefolders-calibration
+          path: cal-site
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
+        with:
+          node-version: 22
+      - name: Deploy cal.scionbase.ai
+        env:
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          CLOUDFLARE_ACCOUNT_ID: b10ebe4ff9e05d7cca47b48a805b828f
+        run: |
+          npx wrangler@4 pages deploy cal-site --project-name trefolders-calibration --branch main --commit-dirty=true
+          npx wrangler@4 pages domain add cal.scionbase.ai --project-name trefolders-calibration || echo "::warning::Could not attach cal.scionbase.ai. Add a CNAME to trefolders-calibration.pages.dev and grant the token Account.Cloudflare Pages (Edit) plus Zone.DNS (Edit)."

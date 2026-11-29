@@ -275,10 +275,6 @@ function renderConnect(model: ViewModel): string {
       ${logoSvg(56)}
       <h1>TreFolders</h1>
       <p class="lede">A folder volume on Filecoin. Files live in pieces. The registry head is the current snapshot.</p>
-      <div class="chain-toggle" role="group" aria-label="Network">
-        ${chainButton("calibration", "Calibration", model.chain)}
-        ${chainButton("mainnet", "Mainnet", model.chain)}
-      </div>
       <label class="field">Volume name
         <input data-testid="volume-name" name="volume" value="${escapeHtml(volumeLabel(model.volumeName))}" autocomplete="off" />
       </label>
@@ -461,11 +457,6 @@ function renderActivityItem(item: ActivityRow): string {
 /** Pending work behind the single Transaction log entry (ops, wallet prompts, session renewal). */
 export function txlogPending(model: ViewModel): number {
   return model.activity.filter((item) => item.status === "pending" || item.status === "sent" || item.status === "retrying").length + (model.sessionPrompt ? 1 : 0);
-}
-
-function chainButton(chain: "calibration" | "mainnet", label: string, current: string): string {
-  const pressed = chain === current ? "true" : "false";
-  return `<button type="button" class="chip ${chain === current ? "on" : ""}" data-action="chain" data-chain="${chain}" data-testid="chain-${chain}" aria-pressed="${pressed}">${label}</button>`;
 }
 
 function readKey(store: () => Storage, key: string): string | null {
@@ -998,10 +989,6 @@ function renderAccount(model: ViewModel): string {
       <button type="button" data-action="create-dataset" data-testid="create-dataset">Create dataset</button>
       <p class="note">${escapeHtml(model.costs.datasetNote)}</p>
       ${privateFallbackBanner(model)}
-      <div class="chain-toggle" role="group" aria-label="Network">
-        ${chainButton("calibration", "Calibration", model.chain)}
-        ${chainButton("mainnet", "Mainnet", model.chain)}
-      </div>
       <p class="account-line">Volume ${escapeHtml(volumeLabel(model.volumeName))} · encryption ${model.encrypted ? "on" : "off"}</p>
       ${(() => {
         const d = panel.datasets.find((x) => x.id === panel.selectedDatasetId);
@@ -1013,10 +1000,7 @@ function renderAccount(model: ViewModel): string {
         return badge + terminate;
       })()}
     </section>`
-    : `<div class="chain-toggle" role="group" aria-label="Network">
-        ${chainButton("calibration", "Calibration", model.chain)}
-        ${chainButton("mainnet", "Mainnet", model.chain)}
-      </div>`;
+    : "";
   return `<div class="menu account-menu" data-menu="account" data-testid="account-menu">
     <p class="account-line">${escapeHtml(panel?.ens || model.owner)}</p>
     ${renderIdentity(model.owner)}

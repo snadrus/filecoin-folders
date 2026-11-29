@@ -18,4 +18,6 @@ export interface IdentityIO {
   save(address: string, identity: IdentityV1, onStep: (step: string) => void): Promise<IdentitySaved>;
   /** UI hints for the connect card and save copy. */
   authMode?(): { sponsored: boolean; passkeyAvailable: boolean; hasSavedPasskey: boolean };
+  /** False when this network has no TreClub deployment yet. */
+  clubsAvailable?(): boolean;
 }

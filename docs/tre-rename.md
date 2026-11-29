@@ -2,7 +2,7 @@
 
 The product prefix `Fi` became `Tre` (FiFolders → TreFolders, FiPen → TrePen, FiGrid → TreGrid, FiPerson → TrePerson,
 FiClub → TreClub, FiDeploy → TreDeploy, FiClubVault → TreClubVault). Lower-case and upper-case variants follow
-(`trefolders`, `TREPEN_DIR`, `VITE_TRECLUB_RPC`). Repo names, the `fifolders.scionbase.ai` domain and the `fil-folders`
+(`trefolders`, `TREPEN_DIR`, `VITE_TRECLUB_RPC`). Repo names, the `fifolders.scionbase.ai` (mainnet) and `cal.scionbase.ai` (Calibration) domains and the `fil-folders`
 package did not change.
 
 Run `scripts`-style check: `git grep -niP '(?<![a-z])fi(pen|grid|folders|person|club|deploy)'` lists exactly the strings below.

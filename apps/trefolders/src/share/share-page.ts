@@ -38,19 +38,20 @@ export function parseShare(search: string): ShareParams | null {
 
 /** Link the drive hands out: points at this page, not a raw storage URL. */
 export function sharePageUrl(base: string, file: { name: string; cid?: string; size?: number; owner?: string; chain?: string; direct?: string }): string {
+  const chain = file.chain === "mainnet" ? "mainnet" : "calibration";
   let url: URL;
   try {
     url = new URL("share/", base);
     if (!/^https?:$/.test(url.protocol)) throw new Error("not http");
   } catch {
-    url = new URL("https://fifolders.scionbase.ai/share/");
+    url = new URL(chain === "mainnet" ? "https://fifolders.scionbase.ai/share/" : "https://cal.scionbase.ai/share/");
   }
   if (file.cid) url.searchParams.set("cid", file.cid);
   if (file.direct) url.searchParams.set("src", file.direct);
   url.searchParams.set("name", file.name);
   if (file.size) url.searchParams.set("size", String(file.size));
   if (file.owner) url.searchParams.set("by", file.owner);
-  if (file.chain === "mainnet") url.searchParams.set("chain", "mainnet");
+  url.searchParams.set("chain", chain);
   return url.href;
 }
 

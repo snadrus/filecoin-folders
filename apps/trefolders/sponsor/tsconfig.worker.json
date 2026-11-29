@@ -9,5 +9,5 @@
     "noEmit": true,
     "skipLibCheck": true
   },
-  "include": ["worker.ts", "email.d.ts"]
+  "include": ["worker.ts", "network-route.ts", "email.d.ts"]
 }

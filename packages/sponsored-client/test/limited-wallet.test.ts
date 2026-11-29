@@ -7,17 +7,29 @@ import {
   LIMITED_WALLET_CHANNEL,
   LIMITED_WALLET_IFRAME_ALLOW,
   LIMITED_WALLET_PROTOCOL,
+  defaultLimitedWalletUrl,
   normalizeWalletUrl,
   shouldPreferPopup,
   type LimitedWalletMessage,
 } from "../src/limited-wallet.js";
 import { describeLimitedWalletAction, webauthnPolicyAllows } from "../src/wallet-frame.js";
 
+afterEach(() => {
+  vi.unstubAllEnvs();
+});
+
 describe("protocol helpers", () => {
   it("normalizes the wallet URL and origin", () => {
     expect(normalizeWalletUrl("https://fifolders.scionbase.ai/wallet")).toBe("https://fifolders.scionbase.ai/wallet/");
     expect(limitedWalletOrigin("https://fifolders.scionbase.ai/wallet/")).toBe("https://fifolders.scionbase.ai");
     expect(limitedWalletOrigin("http://127.0.0.1:4177/wallet/")).toBe("http://127.0.0.1:4177");
+  });
+
+  it("points the default wallet URL at this build's network", () => {
+    vi.stubEnv("VITE_NETWORK", "mainnet");
+    expect(defaultLimitedWalletUrl()).toBe("https://fifolders.scionbase.ai/wallet/?chain=mainnet");
+    vi.stubEnv("VITE_NETWORK", "calibration");
+    expect(defaultLimitedWalletUrl()).toBe("https://cal.scionbase.ai/wallet/");
   });
 
   it("accepts only same-channel, versioned messages", () => {

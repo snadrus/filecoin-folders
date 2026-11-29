@@ -376,7 +376,9 @@ describe("wallet transactions, indexing, downloads, theme, network, wallets", ()
     expect(config.metadata.name).toBe("TreFolders");
     expect(config.metadata.icons.join(" ")).not.toMatch(/filecoin-mark/);
     expect(config.showQrModal).toBe(true);
-    expect(config.optionalChains).toEqual([314, 314159]);
+    expect(config.chains).toEqual([314159]);
+    expect(config.optionalChains).toEqual([314159]);
+    expect(walletConnectConfig("https://fidrive.example", "mainnet", "project").optionalChains).toEqual([314]);
     let paired = 0;
     const restored = await connectWalletConnect({
       network: "calibration",
@@ -448,10 +450,8 @@ describe("DriveApp polish", () => {
     expect(root.textContent).toMatch(/Deposit at least 1 more USDFC/);
 
     root.querySelector<HTMLButtonElement>("[data-testid=account]")!.click();
-    root.querySelector<HTMLButtonElement>("[data-testid=chain-mainnet]")!.click();
-    expect(root.querySelector("[data-testid=mainnet-banner]")?.textContent).toBe("Registry not deployed");
+    expect(root.querySelector("[data-testid=chain-mainnet]")).toBeNull();
     expect(connects).toBe(0);
-    expect(readNetworkPreference()).toBe("mainnet");
   });
 
   it("queues a download and checks indexing without failing the file", async () => {

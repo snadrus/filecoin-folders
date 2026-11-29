@@ -2,14 +2,15 @@
 import type { Storage, Volume } from "fil-folders";
 import { Keysmith, encodeShareFragment, makeFileShare, makeGroupShare, volumeGroup, readLabels, type OpenedCredential } from "fil-folders/private";
 
-export function sharePageBase(base: string): URL {
+export function sharePageBase(base: string, chain?: "calibration" | "mainnet"): URL {
   try {
     const url = new URL("share/", base);
     if (/^https?:$/.test(url.protocol)) return url;
   } catch {
     /* fall through */
   }
-  return new URL("https://fifolders.scionbase.ai/share/");
+  const origin = chain === "mainnet" ? "https://fifolders.scionbase.ai/share/" : "https://cal.scionbase.ai/share/";
+  return new URL(origin);
 }
 
 export async function makeVolumeFileShare(input: {
@@ -45,12 +46,12 @@ export async function makeVolumeFileShare(input: {
   const editor = /\.(fipen|trepen|felarumi)$/i.test(name) ? "trepen/" : /\.(figrid|tregrid|felanumio)$/i.test(name) ? "tregrid/" : "";
   if (editor) {
     // TrePen / TreGrid open the saved version straight from the fragment (`fp=`), next to any room secret.
-    const url = new URL("../" + editor, sharePageBase(input.base));
+    const url = new URL("../" + editor, sharePageBase(input.base, input.chain));
     url.searchParams.set("name", name);
     url.hash = "fp=" + encodeURIComponent(encodeShareFragment(share));
     return url.href;
   }
-  const url = sharePageBase(input.base);
+  const url = sharePageBase(input.base, input.chain);
   url.hash = encodeShareFragment(share);
   return url.href;
 }
@@ -75,7 +76,7 @@ export async function makeVolumeGroupShare(input: {
     providers: input.providers,
     group: volumeGroup(input.volumeName),
   });
-  const url = sharePageBase(input.base);
+  const url = sharePageBase(input.base, input.chain);
   if (input.path && input.path !== "/") url.searchParams.set("path", input.path);
   url.hash = encodeShareFragment(share);
   return url.href;

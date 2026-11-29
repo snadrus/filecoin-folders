@@ -2,6 +2,7 @@ import { withTransientRetry } from "fil-folders";
 import { createPublicClient, custom, getAddress, http, type Address, type Hex, type PublicClient } from "viem";
 import { onWalletPrompts, watchWalletPrompts, withWalletIntent, INTENTS, type WalletPrompt } from "../wallet-prompts.js";
 import { discoverWallets, safeOn } from "../eip6963.js";
+import { configuredNetwork } from "@trefolders/sponsored-client";
 import { ARTIFACTS, chainInfo, codeStatus, deployData, deploymentsJson, formatCost, loadPrivate, savePrivate, type ChainInfo, type CodeStatus, type ContractName, type DeploymentRecord } from "./core.js";
 
 type Provider = { request(args: { method: string; params?: unknown }): Promise<unknown>; on?: (e: string, f: (...a: unknown[]) => void) => void };
@@ -22,7 +23,7 @@ export interface DeployPageOptions { walletConnect?: () => Promise<Provider> }
 export class DeployPage {
   private provider: Provider | null = null;
   private me: Address | null = null;
-  private chainId = 314159;
+  private chainId = configuredNetwork() === "mainnet" ? 314 : 314159;
   private customRpc = "";
   private rows: Row[] = [];
   private records: DeploymentRecord[] = [];
@@ -159,6 +160,7 @@ export class DeployPage {
         a.download = `deployments-${this.chainId}.json`;
         a.click();
       } else if (action === "switch") {
+        if (configuredNetwork()) return;
         const id = Number(el.dataset.chain);
         if (this.provider) await this.provider.request({ method: "wallet_switchEthereumChain", params: [{ chainId: `0x${id.toString(16)}` }] });
         this.chainId = id;
@@ -210,7 +212,10 @@ export class DeployPage {
     const wallet = this.me
       ? `<p data-testid="tredeploy-account">Connected <strong>${short(this.me)}</strong> on <strong>${esc(c.name)}</strong> (chain ${c.id})</p>`
       : `<div class="inline"><button class="primary" data-action="connect" data-testid="tredeploy-connect">Connect wallet</button>${this.opts.walletConnect ? `<button data-action="walletconnect" data-testid="tredeploy-wc">WalletConnect</button>` : ""}</div><p class="note">MetaMask, Ledger through MetaMask, or a mobile wallet via WalletConnect. Nothing is sent until you press Deploy.</p>`;
-    const switcher = `<div class="inline chains">${[314159, 314].map((id) => `<button data-action="switch" data-chain="${id}" class="${id === c.id && !this.customRpc ? "on" : ""}" data-testid="tredeploy-chain-${id}">${chainInfo(id).name}</button>`).join("")}<input data-testid="tredeploy-rpc" placeholder="Custom RPC (devnet)" value="${esc(this.customRpc)}" /></div>`;
+    const locked = configuredNetwork();
+    const switcher = locked
+      ? `<p class="note" data-testid="tredeploy-network">Network: ${esc(c.name)}${locked === "mainnet" ? " (this site is mainnet-only)" : ""}</p>${locked === "calibration" ? `<input data-testid="tredeploy-rpc" placeholder="Custom RPC (devnet)" value="${esc(this.customRpc)}" />` : ""}`
+      : `<div class="inline chains">${[314159, 314].map((id) => `<button data-action="switch" data-chain="${id}" class="${id === c.id && !this.customRpc ? "on" : ""}" data-testid="tredeploy-chain-${id}">${chainInfo(id).name}</button>`).join("")}<input data-testid="tredeploy-rpc" placeholder="Custom RPC (devnet)" value="${esc(this.customRpc)}" /></div>`;
     const extras = c.testnet
       ? `<p class="note">Testnet: deploy a private instance to test against${c.faucet ? ` · <a href="${c.faucet}" target="_blank" rel="noopener" data-testid="tredeploy-faucet">get test FIL</a>` : ""}.</p>`
       : `<label class="ack"><input type="checkbox" data-testid="tredeploy-mainnet-ack" ${this.mainnetAck ? "checked" : ""}/> I understand this deploys on mainnet and spends real FIL from my wallet.</label>`;

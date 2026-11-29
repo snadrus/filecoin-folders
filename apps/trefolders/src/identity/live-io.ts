@@ -35,7 +35,7 @@ function chainOf(choice: ChainChoice): Chain {
 function registryOf(choice: ChainChoice): { address: Address; fromBlock: bigint } {
   if (choice === "mainnet") {
     const address = import.meta.env.VITE_FOLDER_REGISTRY_MAINNET;
-    if (!address) throw new IdentityBlocked("FolderRegistry is not deployed on mainnet yet. Switch TreFolders to Calibration.");
+    if (!address) throw new IdentityBlocked("FolderRegistry is coming soon on Filecoin mainnet.");
     return { address: getAddress(address), fromBlock: BigInt(import.meta.env.VITE_REGISTRY_FROM_BLOCK_MAINNET || "0") };
   }
   return { address: CALIBRATION_REGISTRY, fromBlock: CALIBRATION_FROM_BLOCK };
@@ -129,9 +129,16 @@ export function createLiveIdentityIO(choice: ChainChoice = readNetworkPreference
       return address.toLowerCase();
     },
     load: (address) => resolvePerson(address, choice, true),
+    clubsAvailable: () => choice !== "mainnet" || Boolean(import.meta.env.VITE_TRECLUB_ADDRESS_MAINNET),
     async findClubs(address) {
-      if (choice === "mainnet") throw new IdentityBlocked("TreClub is on Calibration only for now. Switch TreFolders to Calibration.");
-      const found = await findMyClubs(address, { call: rpcEthCall(CALIBRATION_RPC), contract: import.meta.env.VITE_TRECLUB_ADDRESS_CALIBRATION || CALIBRATION_TRECLUB });
+      if (choice === "mainnet" && !import.meta.env.VITE_TRECLUB_ADDRESS_MAINNET) {
+        throw new IdentityBlocked("TreClub is coming soon on Filecoin mainnet.");
+      }
+      const contract = choice === "mainnet"
+        ? import.meta.env.VITE_TRECLUB_ADDRESS_MAINNET
+        : (import.meta.env.VITE_TRECLUB_ADDRESS_CALIBRATION || CALIBRATION_TRECLUB);
+      const rpc = choice === "mainnet" ? MAINNET_RPC : CALIBRATION_RPC;
+      const found = await findMyClubs(address, { call: rpcEthCall(rpc), contract });
       await Promise.all(found.coworkers.map((a) => resolvePerson(a, choice).catch(() => null)));
       return found;
     },

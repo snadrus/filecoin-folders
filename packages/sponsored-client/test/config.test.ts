@@ -1,12 +1,15 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
 import {
   CALIBRATION_RPC,
+  configuredNetwork,
   DEFAULT_VOLUME,
   FALLBACK_SPONSOR_CONFIG,
   fetchSponsorConfig,
   isSponsored,
   MAINNET_RPC,
+  readNetworkPreference,
   registryConfig,
+  saveNetworkPreference,
   sponsorUrl,
 } from "../src/config.js";
 import { SponsorRateLimitError } from "../src/http.js";
@@ -31,6 +34,28 @@ describe("sponsor config", () => {
     vi.stubEnv("VITE_SPONSOR_NETWORKS", "calibration,mainnet");
     expect(sponsorUrl("calibration")).toBe("https://fast.example");
     expect(sponsorUrl("mainnet")).toBe("https://fast.example/mainnet");
+  });
+});
+
+
+describe("configuredNetwork", () => {
+  it("locks the preference and sponsor URL to VITE_NETWORK", () => {
+    vi.stubEnv("VITE_NETWORK", "mainnet");
+    vi.stubEnv("VITE_SPONSOR_URL", "https://fast.scionbase.ai");
+    vi.stubEnv("VITE_SPONSOR_NETWORKS", "calibration");
+    expect(configuredNetwork()).toBe("mainnet");
+    expect(readNetworkPreference()).toBe("mainnet");
+    saveNetworkPreference("calibration");
+    expect(readNetworkPreference()).toBe("mainnet");
+    expect(sponsorUrl()).toBe("https://fast.scionbase.ai/mainnet");
+    expect(isSponsored()).toBe(true);
+  });
+
+  it("uses the Calibration sponsor host as-is, with no /mainnet prefix", () => {
+    vi.stubEnv("VITE_NETWORK", "calibration");
+    vi.stubEnv("VITE_SPONSOR_URL", "https://fast-cal.scionbase.ai/");
+    expect(sponsorUrl("calibration")).toBe("https://fast-cal.scionbase.ai");
+    expect(sponsorUrl("mainnet")).toBe("");
   });
 });
 
