@@ -6,7 +6,7 @@
  *
  *   plaintext (a TreFolders commit CAR, or any bytes)
  *     └─ FEE scheme 2 (chunked AES-256-GCM STREAM, 256 KiB), content type application/vnd.ipld.car,
- *        appMetadata = Keysmith pieceMetadata { foc/v: 2, foc/own, foc/gkid, foc/group?, foc/salt }
+ *        appMetadata = Keysmith pieceMetadata { foc/v: 2, foc/own, foc/gkid, foc/kc, foc/group?, foc/salt }
  *          └─ outer CAR: UnixFS directory { "encrypted.fee" }  ← the uploaded piece
  */
 import * as Keysmith from "@filoz/keysmith";
@@ -45,20 +45,20 @@ export function datasetVisibility(metadata: Readonly<Record<string, string | und
 }
 
 /**
- * Data-set metadata for a new private data set (FWSS allows 10 keys). The Keysmith keys follow
- * filecoin-pin `add --private`, so the CLI and Drive recognise the group key.
+ * Data-set metadata for a new private data set. Only `read=restricted` and `foc/enc=1` are written
+ * (Andy 2026-11-28 t133u): the group key id and key-check live in each piece's FEE header, not here.
+ * `owner` / `groupKeyId` / `commitment` are accepted for call-site compatibility and ignored.
  */
 export function privateDataSetMetadata(input: {
-  owner: Address;
-  groupKeyId: Hex;
-  commitment: string;
+  owner?: Address;
+  groupKeyId?: Hex;
+  commitment?: string;
   extra?: Record<string, string>;
-}): Record<string, string> {
+} = {}): Record<string, string> {
   return {
     ...(input.extra ?? {}),
     [READ_KEY]: READ_RESTRICTED,
     [ENCRYPTION_VERSION_KEY]: ENCRYPTION_VERSION,
-    ...Keysmith.dataSetMetadata({ owner: input.owner, groupKeyId: input.groupKeyId }, input.commitment),
   };
 }
 
@@ -77,17 +77,51 @@ export function volumeGroup(volumeName: string): string {
 }
 
 export interface SealedPiece extends FeeCar {
-  /** Keysmith envelope labels (also the FEE appMetadata). */
-  labels: Keysmith.PieceMetadata;
+  /** Keysmith envelope labels, plus `foc/kc` when a group-key commitment was provided. */
+  labels: Keysmith.PieceMetadata & { "foc/kc"?: string };
   salt: Hex;
+  /** Group-key commitment written as `foc/kc`, if any. Always the root group key, never a walked group node. */
+  commitment?: string;
+}
+
+/** Group-key id and optional key-check taken from FEE appMetadata (no decrypt). Placeholder values are returned as-is; the app must ignore them. */
+export function keyInfoFromMetadata(appMetadata: Readonly<Record<string, unknown>> | null | undefined): { gkid?: string; commitment?: string } {
+  if (!appMetadata || typeof appMetadata !== "object") return {};
+  const gkid = typeof appMetadata[GROUP_KEY_ID_KEY] === "string" ? appMetadata[GROUP_KEY_ID_KEY] : undefined;
+  const commitment = typeof appMetadata[GROUP_KEY_COMMITMENT_KEY] === "string" ? appMetadata[GROUP_KEY_COMMITMENT_KEY] : undefined;
+  return { ...(gkid ? { gkid } : {}), ...(commitment ? { commitment } : {}) };
+}
+
+/** Parse an outer CAR's FEE header (no decrypt) and return the group-key id / key-check if present. */
+export async function readEnvelopeKey(outerCar: Uint8Array): Promise<{ gkid?: string; commitment?: string; labels: Keysmith.PieceLabels }> {
+  const labels = await readLabels(outerCar);
+  return { ...keyInfoFromMetadata(labels as unknown as Record<string, unknown>), labels };
 }
 
 /**
  * Encrypt `plaintext` as one private piece under `target` (from `Keysmith.writeTarget`), with a fresh salt.
  */
-export async function sealPiece(target: Keysmith.WriteTarget, plaintext: Uint8Array): Promise<SealedPiece> {
+export async function sealPiece(
+  target: Keysmith.WriteTarget,
+  plaintext: Uint8Array,
+  opts: {
+    /** Include `foc/kc` in the FEE header when a group-key commitment is known (default: yes, if `groupKey` or `commitment` is passed). Pass false to build a pre-t133u piece. */
+    keyCheck?: boolean;
+    /** The root group key. `foc/kc` is `Keysmith.commitment(groupKey)`, never `commitment(target.key)` (that key is walked down the volume group). */
+    groupKey?: Uint8Array;
+    /** Already-computed group-key commitment (`v2.`+hex). Used when the writer does not hold the root group key. */
+    commitment?: string;
+  } = {},
+): Promise<SealedPiece> {
   const salt = Keysmith.newSalt();
-  const labels = Keysmith.pieceMetadata(target.ref, { salt, ...(target.group ? { group: target.group } : {}) });
+  const base = Keysmith.pieceMetadata(target.ref, { salt, ...(target.group ? { group: target.group } : {}) });
+  const commitment =
+    opts.keyCheck === false
+      ? undefined
+      : opts.commitment ?? (opts.groupKey ? Keysmith.commitment(opts.groupKey) : undefined);
+  const labels = commitment
+    ? ({ ...base, [GROUP_KEY_COMMITMENT_KEY]: commitment } as SealedPiece["labels"])
+    : (base as SealedPiece["labels"]);
   const cek = Keysmith.pieceKey(target.key, salt);
   try {
     const envelope = await collect(
@@ -96,7 +130,7 @@ export async function sealPiece(target: Keysmith.WriteTarget, plaintext: Uint8Ar
       ),
     );
     const packed = await packFeeCar(envelope);
-    return { ...packed, labels, salt };
+    return { ...packed, labels, salt, commitment };
   } finally {
     cek.fill(0);
   }
@@ -125,8 +159,25 @@ export async function openPiece(
     throw new Error("This private piece does not hold a CAR.");
   }
   const labels = Keysmith.readPieceMetadata(info.appMetadata as never);
+  const check = keyInfoFromMetadata(info.appMetadata as unknown as Record<string, unknown>);
+  // `foc/kc` is the root group key's commitment. Only check it when the caller is presenting that
+  // key; a group-share or folder-member key is a walked child and will not match, but can still decrypt.
+  if (check.commitment && holdsRootGroupKey(holding) && !Keysmith.matchesCommitment(nodeKey, check.commitment)) {
+    throw new Error("This credential does not match the group key commitment in the piece header.");
+  }
   const plaintext = await collect(streamOf(envelope).pipeThrough(fee.decrypt(Keysmith.keyResolver(nodeKey, holding))));
   return { plaintext, labels, raw: info.appMetadata as unknown as Keysmith.PieceLabels };
+}
+
+function holdsRootGroupKey(holding: Keysmith.Holding | Keysmith.GrantDescriptor): boolean {
+  if (holding === "groupKey") return true;
+  if (typeof holding !== "object" || holding == null) return false;
+  if ("group" in holding || "piece" in holding) return false;
+  try {
+    return Keysmith.holdingOf(holding as Keysmith.GrantDescriptor) === "groupKey";
+  } catch {
+    return false;
+  }
 }
 
 export function streamOf(bytes: Uint8Array): ReadableStream<Uint8Array> {

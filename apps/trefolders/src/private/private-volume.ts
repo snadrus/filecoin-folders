@@ -45,12 +45,12 @@ export function privateVolumeName(volumeName: string): string {
   return `${volumeName} (private)`;
 }
 
-/** Metadata for a new private data set. Asks the wallet for the GroupKey signature (twice for a new key). */
+/** Metadata for a new private data set: only read=restricted and foc/enc=1 (key id / check go in the piece FEE header). */
 export async function privateCreateMetadata(wallet: WalletSigner, chainId: number, base: Record<string, string>, prompt: <T>(intent: object, run: () => Promise<T>) => Promise<T>) {
-  const groupKeyId = defaultGroupKeyId(wallet.address);
-  const derived = await prompt(PRIVATE_INTENTS.groupKey, () => Keysmith.deriveGroupKey(wallet as never, { owner: wallet.address, groupKeyId }));
+  void wallet;
   void chainId;
-  return { ...base, ...privateDataSetMetadata({ owner: wallet.address, groupKeyId, commitment: derived.commitment }) };
+  void prompt;
+  return { ...base, ...privateDataSetMetadata() };
 }
 
 /** The stored (or a new) read credential for this session key. */
@@ -101,45 +101,16 @@ export function storedPrivateKey(chainId: number, owner: string): { gkid: string
 }
 
 
-/** Write the real foc/gkid and foc/kc on first-use pieces. Dataset metadata cannot be updated after create. */
-export function withAdoptedPieceMetadata(inner: Storage, key: { gkid: string; commitment: string }): Storage {
-  if (isPoolPlaceholderGkid(key.gkid) || isPoolPlaceholderKc(key.commitment)) {
-    throw new Error("Refusing to write the pool placeholder as a real group key.");
-  }
-  return {
-    ...inner,
-    async put(data, options) {
-      const metadata: Record<string, string> = { ...(options?.metadata ?? {}), "foc/gkid": key.gkid, "foc/kc": key.commitment };
-      // Calibration FWSS v1.6.0 (proxy 0x0292…17CA0, VERSION() = "1.6.0", 2026-11-28) has MAX_KEYS_PER_PIECE = 3
-      // (FilOzone/filecoin-services v1.6.0 FWSSConstants.sol). The envelope already uses label + ipfsRootCID, so
-      // adding gkid/kc would be 4 keys and revert TooManyMetadataKeys — breaking every private first save on an
-      // adopted pool-placeholder dataset. Keep label (marks encrypted.fee) and the two key fields; drop
-      // ipfsRootCID (it is already inside the CAR).
-      if (Object.keys(metadata).length > 3 && "ipfsRootCID" in metadata) delete metadata.ipfsRootCID;
-      return inner.put(data, { ...options, metadata });
-    },
-  };
-}
-
 /** Wrap a data set's Synapse storage for a private volume, and the matching volume encryption options. */
 export async function privateVolumeParts(input: {
   inner: Storage;
   providers: string[];
   credential: Awaited<ReturnType<typeof openCredential>>;
   volumeName: string;
-  /**
-   * Write the real foc/gkid + foc/kc into each piece's metadata (#105: an adopted pool-placeholder dataset's own
-   * metadata is immutable). Default true. FWSS caps piece metadata at 3 keys on newer deployments (devnet v1.5): the
-   * envelope already uses label + ipfsRootCID, so a dataset created with its real key can pass false.
-   */
-  adopt?: boolean;
 }) {
   const { credential } = input;
-  const gkid = credential.ref.groupKeyId;
-  const commitment = Keysmith.commitment(credential.groupKey);
-  const inner = input.adopt === false ? input.inner : withAdoptedPieceMetadata(input.inner, { gkid, commitment });
   const target = Keysmith.writeTarget(Keysmith.grantDescriptor(credential.ref, "groupKey"), credential.groupKey, volumeGroup(input.volumeName));
-  const storage = createPrivateStorage(inner, {
+  const storage = createPrivateStorage(input.inner, {
     target,
     readKey: credential.groupKey,
     fetchPiece: async (cid) => {

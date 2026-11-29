@@ -1,49 +1,56 @@
-// R-PERF-08 / R-PERF-01 (A 2026-11-28, #105): under batching, an adopted pool-placeholder folder's first save writes the
-// real gkid/kc into the ONE combined piece's metadata, and the placeholder is never used as a key.
+// R-PERF-08 / R-PERF-01 (A 2026-11-28 t133u, t134u): under batching, a private save is ONE envelope piece;
+// FWSS piece metadata is only label + ipfsRootCID; gkid/kc live in the FEE header; the plaintext reads back.
 import { describe, expect, it } from "vitest";
+import { generatePrivateKey, privateKeyToAccount } from "viem/accounts";
 import { MemoryRegistry, MemoryStorage, openVolume } from "fil-folders";
-import { POOL_PLACEHOLDER_GKID, POOL_PLACEHOLDER_KC } from "../src/private/pool-placeholder.js";
-import { withAdoptedPieceMetadata } from "../src/private/private-volume.js";
+import {
+  Keysmith,
+  createPrivateStorage,
+  defaultGroupKeyId,
+  openPiece,
+  readEnvelopeKey,
+  volumeGroup,
+  volumeKeyFromGroupKey,
+} from "fil-folders/private";
 
-const owner = "0x00000000000000000000000000000000000000a1" as const;
-const real = { gkid: `0x${"ab".repeat(16)}`, commitment: `v2.${"cd".repeat(16)}` };
+const OWNER = privateKeyToAccount(generatePrivateKey());
 
-describe("batched saves on an adopted pool-placeholder folder", () => {
-  it("R-PERF-08: a batch of edits is one piece whose metadata carries the real gkid/kc", async () => {
+describe("batched private saves (envelope header)", () => {
+  it("R-PERF-08 R-PERF-01: one piece, only label+ipfsRootCID on chain, gkid/kc in the FEE header, bytes match", async () => {
+    const groupKeyId = defaultGroupKeyId(OWNER.address);
+    const derived = await Keysmith.deriveGroupKey(OWNER, { owner: OWNER.address, groupKeyId });
     const memory = new MemoryStorage();
-    const puts: Record<string, string>[] = [];
+    const puts: { cid: string; metadata?: Record<string, string> }[] = [];
     const recorded = {
       ...memory,
       get: (c: string) => memory.get(c),
       list: () => memory.list(),
       put: async (d: Uint8Array, o?: { metadata?: Record<string, string> }) => {
-        puts.push({ ...(o?.metadata ?? {}) });
-        return memory.put(d, o);
+        const stored = await memory.put(d, o);
+        puts.push({ cid: stored.pieceCid, metadata: o?.metadata });
+        return stored;
       },
     };
-    // Same wrap order as privateVolumeParts: envelope keys first, then adoption (which must drop ipfsRootCID).
-    const adopted = withAdoptedPieceMetadata(recorded as never, real);
-    const storage = {
-      ...adopted,
-      put: (d: Uint8Array, o?: { metadata?: Record<string, string> }) =>
-        adopted.put(d, { ...o, metadata: { label: "encrypted.fee", ipfsRootCID: "bafkroot" } }),
-    };
-    const volume = await openVolume({ storage, registry: new MemoryRegistry(owner), owner, name: "Private" });
-    await Promise.all([volume.put("/a.txt", new TextEncoder().encode("a")), volume.mkdir("/Docs"), volume.put("/b.txt", new TextEncoder().encode("b"))]);
+    const target = Keysmith.writeTarget(Keysmith.grantDescriptor({ owner: OWNER.address, groupKeyId }, "groupKey"), derived.groupKey, volumeGroup("Private"));
+    const storage = createPrivateStorage(recorded as never, { target, readKey: derived.groupKey });
+    const volume = await openVolume({
+      storage,
+      registry: new MemoryRegistry(OWNER.address),
+      owner: OWNER.address,
+      name: "Private",
+      encryption: { key: await volumeKeyFromGroupKey(derived.groupKey), perFileKeys: true },
+    });
+    const body = new TextEncoder().encode("batch-secret");
+    await Promise.all([volume.put("/a.txt", body), volume.mkdir("/Docs"), volume.put("/b.txt", new TextEncoder().encode("b"))]);
     expect(puts).toHaveLength(1);
-    // FWSS v1.6.0 caps piece metadata at 3 keys: label + real gkid/kc; ipfsRootCID is dropped when adopting.
-    expect(puts[0]!["foc/gkid"]).toBe(real.gkid);
-    expect(puts[0]!["foc/kc"]).toBe(real.commitment);
-    expect(puts[0]).toEqual({ label: "encrypted.fee", "foc/gkid": real.gkid, "foc/kc": real.commitment });
-
-    for (const value of Object.values(puts[0]!)) {
-      expect(value).not.toBe(POOL_PLACEHOLDER_GKID);
-      expect(value).not.toBe(POOL_PLACEHOLDER_KC);
-    }
-    expect((await volume.ls("/")).map((e) => e.name).sort()).toEqual(["Docs", "a.txt", "b.txt"]);
-  });
-
-  it("R-PERF-08: the placeholder is refused as a key", () => {
-    expect(() => withAdoptedPieceMetadata(new MemoryStorage() as never, { gkid: POOL_PLACEHOLDER_GKID, commitment: real.commitment })).toThrow(/placeholder/);
+    expect(puts[0]!.metadata).toMatchObject({ label: "encrypted.fee", ipfsRootCID: expect.any(String) });
+    expect(Object.keys(puts[0]!.metadata!)).toHaveLength(2);
+    const car = await memory.get(puts[0]!.cid);
+    const header = await readEnvelopeKey(car);
+    expect(header.gkid).toBe(groupKeyId.toLowerCase());
+    expect(header.commitment).toBe(derived.commitment);
+    const opened = await openPiece(car, derived.groupKey);
+    expect(opened.plaintext.includes(body[0]!)).toBe(true);
+    expect(new TextDecoder().decode(await volume.get("/a.txt"))).toBe("batch-secret");
   });
 });

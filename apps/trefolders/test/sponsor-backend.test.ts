@@ -340,9 +340,9 @@ describe("sponsor server (fake chain)", () => {
 
   it("pool placeholder metadata is a valid private request and is recognized as a placeholder", async () => {
     const meta = poolPrivateMetadata();
-    expect(parseDatasetRequestMetadata(meta)).toEqual(meta);
-    expect(isPoolPlaceholderMetadata(meta)).toBe(true);
-    expect(isPoolPlaceholderMetadata({ ...meta, "foc/gkid": `0x${"ab".repeat(16)}` })).toBe(false);
+    expect(parseDatasetRequestMetadata(meta)).toEqual({ read: "restricted", "foc/enc": "1" });
+    expect(isPoolPlaceholderMetadata(meta)).toBe(false);
+    expect(isPoolPlaceholderMetadata({ ...meta, "foc/gkid": "0x706f6f6c2d706c616365686f6c646572", "foc/kc": "v2.706f6f6c2d706c616365686f6c646572" })).toBe(true);
   });
 
   it("refuses card payments the sponsor wallet could not honor", async () => {
@@ -514,13 +514,14 @@ describe("sponsor server (fake chain)", () => {
     expect(await as(user.signed)("dataset", { metadata: { app: "fifolders", volume: "x", created: "y" } })).toMatchObject({ status: 200, json: { dataSetId: "1001" } });
     expect(opened).toHaveLength(1);
 
-    // Private request: one new data set, sponsor's own descriptive keys plus exactly the four private keys.
+    // Private request (legacy clients may still send gkid/kc): those keys are not written.
     const made = await as(user.signed)("dataset", { metadata: priv() });
     expect(made).toMatchObject({ status: 200, json: { dataSetId: "1002" } });
     expect(opened.at(-1)).toBe(account);
     const meta = openedMetadata.at(-1)!;
-    expect(Object.keys(meta).sort()).toEqual(["app", "created", "foc/enc", "foc/gkid", "foc/kc", "read", "volume"]);
-    expect(meta).toMatchObject({ app: "fifolders", volume: "FiFolders", read: "restricted", "foc/enc": "1", "foc/gkid": gkid, "foc/kc": kc });
+    expect(meta).toMatchObject({ app: "fifolders", volume: "FiFolders", read: "restricted", "foc/enc": "1" });
+    expect(meta["foc/gkid"]).toBeUndefined();
+    expect(meta["foc/kc"]).toBeUndefined();
     expect(sponsor.state.users[user.id]!.privateDataSets).toEqual([expect.objectContaining({ dataSetId: "1002" })]);
 
     // Everything else is still refused: other keys, other values, partial private sets, non-strings, arrays.

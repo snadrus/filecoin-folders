@@ -32,7 +32,12 @@ export function createPrivateStorage(inner: Storage, options: PrivateStorageOpti
     ...(inner.list ? { list: () => inner.list!() } : {}),
     async put(data, putOptions) {
       const plain = isByteStream(data) ? await readStream(data) : data;
-      const sealed = await sealPiece(options.target, plain);
+      const holding = options.holding ?? "groupKey";
+      const sealed = await sealPiece(
+        options.target,
+        plain,
+        holding === "groupKey" ? { groupKey: options.readKey } : { keyCheck: false },
+      );
       const stored = await inner.put(sealed.car, { metadata: { label: "encrypted.fee", ipfsRootCID: sealed.rootCid }, ...(putOptions?.early ? { early: true } : {}), ...(putOptions?.beforeAdd ? { beforeAdd: putOptions.beforeAdd } : {}) });
       const raw = sealed.labels as unknown as Keysmith.PieceLabels;
       labels.set(stored.pieceCid, raw);

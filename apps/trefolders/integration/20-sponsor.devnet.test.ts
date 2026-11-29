@@ -4,7 +4,6 @@ import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { encodeFunctionData, getAddress, parseUnits, type Address, type Hex } from "viem";
 import { CreateDataSetPermission } from "@filoz/synapse-core/session-key";
 import { devnetAvailable, freshKey, loadDevnet, payAbi, payFunds, settleChain } from "./lib/devnet.js";
-import { POOL_PLACEHOLDER_GKID, POOL_PLACEHOLDER_KC } from "../src/private/pool-placeholder.js";
 import { readState } from "./lib/deploy.js";
 import { accountAbi, addSessionKeyData, createAccount, skrAbi } from "./lib/account.js";
 import { eoaIdentity, passkeyIdentity, sessionIdentity } from "./lib/identity.js";
@@ -45,12 +44,10 @@ describe.skipIf(!run)("sponsor on devnet", () => {
       expect(ids).toHaveLength(1);
       expect(spare.dataSetId).toBeTruthy();
       const [keys, values] = (await dn.pub.readContract({ address: fwssView.address, abi: fwssView.abi as never, functionName: "getAllDataSetMetadata", args: [BigInt(spare.dataSetId!)] })) as [string[], string[]];
-      expect(Object.fromEntries(keys.map((k, i) => [k, values[i]]))).toMatchObject({
-        read: "restricted",
-        "foc/enc": "1",
-        "foc/gkid": POOL_PLACEHOLDER_GKID,
-        "foc/kc": POOL_PLACEHOLDER_KC,
-      });
+      const meta = Object.fromEntries(keys.map((k, i) => [k, values[i]]));
+      expect(meta).toMatchObject({ read: "restricted", "foc/enc": "1" });
+      expect(meta["foc/gkid"]).toBeUndefined();
+      expect(meta["foc/kc"]).toBeUndefined();
     }
   });
 
@@ -172,12 +169,12 @@ describe.skipIf(!run)("sponsor on devnet", () => {
     expect(await dn.pub.getBalance({ address: fresh.address })).toBe(0n);
   });
 
-  it("R-DS-04: POST /dataset refuses any metadata other than exactly read=restricted, foc/enc=1, foc/gkid, foc/kc", async () => {
+  it("R-DS-04: POST /dataset refuses any metadata other than read=restricted and foc/enc=1 (legacy gkid/kc accepted, not written)", async () => {
     const bad: Record<string, string>[] = [
       { ...privateMeta(), extra: "1" },
       { ...privateMeta(), read: "public" },
       { ...privateMeta(), "foc/enc": "0" },
-      { read: "restricted", "foc/enc": "1" },
+      { read: "restricted" },
       { ...privateMeta(), "foc/gkid": "0xNOTHEX" },
       { ...privateMeta(), withCDN: "true" },
       { source: "attacker" },

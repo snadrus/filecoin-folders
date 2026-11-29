@@ -55,13 +55,14 @@ describe("private-folder key from a passkey (PRF)", () => {
     await expect(unlockPasskeyOwner({ credentialId, get: fakeGet(prf(8)) })).rejects.toThrow(/different private-folder key/);
   });
 
-  it("makes metadata the sponsor accepts: exactly read=restricted and the three fixed private keys", async () => {
+  it("makes metadata the sponsor accepts: exactly read=restricted and foc/enc=1", async () => {
     const signer = await passkeyPrivateSigner({ credentialId, get: fakeGet(prf(9)) });
     const base = { app: "fifolders", volume: "My Folders", created: new Date().toISOString() };
     const metadata = await privateCreateMetadata(signer, 314159, base, (_intent, run) => run());
-    expect(Object.keys(metadata).sort()).toEqual(["app", "created", "foc/enc", "foc/gkid", "foc/kc", "read", "volume"]);
-    expect(metadata["foc/gkid"]).toBe(defaultGroupKeyId(signer.address).toLowerCase());
-    expect(parseDatasetRequestMetadata(metadata)).toEqual({ read: "restricted", "foc/enc": "1", "foc/gkid": metadata["foc/gkid"], "foc/kc": metadata["foc/kc"] });
+    expect(metadata).toMatchObject({ ...base, read: "restricted", "foc/enc": "1" });
+    expect(metadata["foc/gkid"]).toBeUndefined();
+    expect(metadata["foc/kc"]).toBeUndefined();
+    expect(parseDatasetRequestMetadata(metadata)).toEqual({ read: "restricted", "foc/enc": "1" });
     // Same passkey, same group key (another device derives the same one).
     const derived = await Keysmith.deriveGroupKey(signer as never, { owner: signer.address, groupKeyId: defaultGroupKeyId(signer.address) });
     expect(derived.commitment.toString()).toBeTruthy();

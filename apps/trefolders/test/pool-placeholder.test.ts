@@ -10,7 +10,6 @@ import {
   rememberAdoptedKey,
   resolvePrivateCommitment,
 } from "../src/private/pool-placeholder.js";
-import { withAdoptedPieceMetadata } from "../src/private/private-volume.js";
 import type { Storage } from "fil-folders";
 
 const placeholder = {
@@ -80,22 +79,9 @@ describe("pool placeholder", () => {
     expect(datasetIdFromCredit({})).toBeUndefined();
   });
 
-  it("writes the real foc/gkid and foc/kc on first-use pieces, never the placeholder", async () => {
-    const written: Record<string, string>[] = [];
-    const inner: Storage = {
-      async put(_data, options) {
-        written.push({ ...(options?.metadata ?? {}) });
-        return { pieceCid: "bafk", size: 1 };
-      },
-      async get() {
-        return new Uint8Array();
-      },
-    };
-    const wrapped = withAdoptedPieceMetadata(inner, { gkid: real["foc/gkid"], commitment: real["foc/kc"] });
-    await wrapped.put(new Uint8Array([1]), { metadata: { label: "encrypted.fee", ipfsRootCID: "bafkroot" } });
-    expect(written[0]).toEqual({ label: "encrypted.fee", "foc/gkid": real["foc/gkid"], "foc/kc": real["foc/kc"] });
-    expect(Object.keys(written[0]!)).toHaveLength(3);
-    expect(written[0]["foc/kc"]).not.toBe(POOL_PLACEHOLDER_KC);
-    expect(() => withAdoptedPieceMetadata(inner, { gkid: POOL_PLACEHOLDER_GKID, commitment: POOL_PLACEHOLDER_KC })).toThrow(/placeholder/);
+  it("adoption is client-only: a real key is remembered locally and the placeholder is never stored as a key", () => {
+    rememberAdoptedKey(314159, "7", { gkid: real["foc/gkid"], commitment: real["foc/kc"] });
+    expect(loadAdoptedKey(314159, "7")).toEqual({ gkid: real["foc/gkid"], commitment: real["foc/kc"] });
+    expect(() => rememberAdoptedKey(314159, "8", { gkid: POOL_PLACEHOLDER_GKID, commitment: POOL_PLACEHOLDER_KC })).toThrow(/placeholder/);
   });
 });

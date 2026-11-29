@@ -81,7 +81,7 @@ against FOC devnet; `unit:`/`e2e:`/`forge:` = existing suites (`apps/trefolders/
 | R-DS-01 | Private folders are the default for sponsored users: a `read=restricted` encrypted dataset. | A 2026-11-28 (#92) | devnet:20-sponsor, 40-private; unit:private-folders; e2e-stories:onboarding-private |
 | R-DS-02 | The user picks their dataset (picker), and can open more than one. | A 2026-11-28 | unit:dataset-picker; e2e:dataset-picker |
 | R-DS-03 | A public dataset can still be created alongside private ones. | A 2026-11-28 | devnet:20-sponsor |
-| R-DS-04 | `POST /dataset` accepts only exactly read=restricted, foc/enc=1, foc/gkid, foc/kc (no arbitrary metadata). | audit; commit 2026-11-28 | devnet:20-sponsor; unit:sponsor-backend |
+| R-DS-04 | `POST /dataset` accepts only exactly read=restricted and foc/enc=1 for a new private data set (no arbitrary metadata). Legacy foc/gkid/foc/kc on the request are accepted but not written; the key id and key-check live in each piece FEE header. | audit; A 2026-11-28 (t133u) | devnet:20-sponsor; unit:sponsor-backend |
 | R-DS-05 | At most 3 private datasets per account. | commit 2026-11-28 | devnet:20-sponsor |
 | R-DS-06 | Datasets open only at an approved provider, paid by the user's own account. | commit V3 2026-11-27 | devnet:20-sponsor; forge:LockedSignerAccountV3 |
 | R-DS-07 | Private data is encrypted client-side; the provider refuses reads without a grant; no plaintext leaks. | A 2026-11-28; docs/private-datasets.md | devnet:40-private (no-plaintext; the grant gate SKIPs: foc-devnet ships Curio v1.29.3 without /download); e2e-stories:live-private; unit:private-folders |
@@ -130,7 +130,7 @@ against FOC devnet; `unit:`/`e2e:`/`forge:` = existing suites (`apps/trefolders/
 | R-PERF-05 | No eth_estimateGas in the save path: the sponsor sizes registry commits with a fixed/derived gas limit and POST /execute answers at broadcast with {hash, txHash, status:'sent'}; receipt accounting runs in the background (a mined revert is seen by the client's receipt and handled by retry/rollback). | A 2026-11-28 (t131u) | unit:sponsor-backend; devnet:50-perf |
 | R-PERF-06 | A save confirms within about one epoch after the upload (devnet measurement reported; Calibration epoch is ~30 s). | A 2026-11-28 (t131u) | devnet:50-perf |
 | R-PERF-07 | The upload to the provider proceeds in parallel with a fresh session key landing on chain; only the addPieces request waits for the key. | A 2026-11-28 | unit:fil-folders save-batch; UI: NONE |
-| R-PERF-08 | Under the batched path: a pool-placeholder private folder's first save writes the real gkid/kc into the combined piece's metadata (never the placeholder); every private piece including the folder JSON is inside the encryption envelope. | A 2026-11-28; #105 | unit:trefolders private-batch; devnet:40-private (envelope, one piece) |
+| R-PERF-08 | Every private piece (including the folder JSON) is one encryption envelope; piece metadata is only label + ipfsRootCID; gkid/kc live in the FEE header (legacy pieces/datasets that still have gkid/kc metadata still decrypt). Adoption is client-only. | A 2026-11-28 (t133u, t134u) | unit:trefolders private-batch, fil-folders private; devnet:40-private |
 
 ## Collaborative editing (Collab-Edit owns code)
 

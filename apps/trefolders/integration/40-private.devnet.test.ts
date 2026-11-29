@@ -4,11 +4,12 @@
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { randomBytes } from "node:crypto";
 import { privateKeyToAccount } from "viem/accounts";
-import { parseShareFragment, openFileShare, type FileShare } from "fil-folders/private";
+import { parseShareFragment, openFileShare, openPiece, readEnvelopeKey, sealPiece, Keysmith, volumeGroup, type FileShare } from "fil-folders/private";
 import { devnetAvailable, loadDevnet } from "./lib/devnet.js";
 import { createDataset, onboard, type Onboarded } from "./lib/onboard.js";
 import { startSponsor, type Sponsor } from "./lib/sponsor.js";
 import { openDevnetVolume, type DevnetVolume } from "./lib/volume.js";
+import { unpadPiece } from "fil-folders";
 import { ownerKeyFromPrf } from "../src/private/key-source.js";
 import { privateCreateMetadata, privateCredential, privateVolumeName, privateVolumeParts } from "../src/private/private-volume.js";
 import { makeVolumeFileShare } from "../src/private/share-link.js";
@@ -30,6 +31,7 @@ describe.skipIf(!run)("private dataset (devnet)", () => {
   let dataSetId: string;
   let v: DevnetVolume;
   let parts: Awaited<ReturnType<typeof privateVolumeParts>>;
+  let rawStorage: Parameters<typeof privateVolumeParts>[0]["inner"];
   let credential: Awaited<ReturnType<typeof privateCredential>>;
   /** Every piece put at the provider layer (below the envelope), with the metadata it was added with. */
   const providerPuts: { metadata?: Record<string, string> }[] = [];
@@ -46,8 +48,9 @@ describe.skipIf(!run)("private dataset (devnet)", () => {
     v = await openDevnetVolume(sp, user, dataSetId, {
       name: privateVolumeName("My Drive"),
       wrapStorage: async (inner) => {
+        rawStorage = inner;
         const recording = { ...inner, put: async (data: Parameters<typeof inner.put>[0], o?: Parameters<typeof inner.put>[1]) => { providerPuts.push({ metadata: o?.metadata }); return inner.put(data, o); } };
-        parts = await privateVolumeParts({ adopt: false, inner: recording, providers: dn.providers.map((p) => p.serviceURL), credential, volumeName: "My Drive" });
+        parts = await privateVolumeParts({ inner: recording, providers: dn.providers.map((p) => p.serviceURL), credential, volumeName: "My Drive" });
         return parts.storage;
       },
       encryption: undefined,
@@ -109,18 +112,42 @@ describe.skipIf(!run)("private dataset (devnet)", () => {
     expect(added).toHaveLength(1);
     const meta = added[0]!.metadata!;
     expect(meta.label).toBe("encrypted.fee");
-    // This dataset was created with its real key (devnet FWSS caps piece metadata at 3 keys, so no adoption keys here);
-    // the #105 adoption metadata under batching is asserted in test/private-batch.test.ts.
+    expect(meta.ipfsRootCID).toBeTruthy();
+    expect(meta["foc/gkid"]).toBeUndefined();
+    expect(meta["foc/kc"]).toBeUndefined();
     for (const value of Object.values(meta)) expect(String(value)).not.toContain("706f6f6c2d706c616365686f6c646572");
-    // The piece the registry head points at is that one piece: names and content are not readable in it.
     const head = (await pv.volume.history()).at(-1)!.pieceCid;
-    const raw = await fetch(`${pv.providers[0]!.replace(/\/+$/, "")}/piece/${head}`).catch(() => undefined);
-    if (raw?.ok) {
-      const bytes = Buffer.from(await raw.arrayBuffer());
-      expect(bytes.includes(Buffer.from(marker))).toBe(false);
-    }
+    const carRes = await fetch(`${pv.providers[0]!.replace(/\/+$/, "")}/piece/${head}`);
+    expect(carRes.ok).toBe(true);
+    const car = unpadPiece(new Uint8Array(await carRes.arrayBuffer()));
+    expect(Buffer.from(car).includes(Buffer.from(marker))).toBe(false);
+    const header = await readEnvelopeKey(car);
+    expect(header.gkid).toBe(credential.ref.groupKeyId.toLowerCase());
+    expect(header.commitment).toBe(Keysmith.commitment(credential.groupKey));
+    await openPiece(car, credential.groupKey); // decrypts the envelope
     const fresh = await openDevnetVolume(sp, user, dataSetId, { name: privateVolumeName("My Drive"), wrapStorage: () => parts.storage, encryption: parts.encryption });
+    expect(read(await fresh.volume.get(`/${marker}.txt`))).toBe(`${marker} body`);
     expect((await fresh.volume.ls("/")).map((e) => e.name)).toEqual(expect.arrayContaining([`${marker}.txt`, `${marker}-dir`, `${marker}-plan.trepen`]));
     void dn;
   });
+
+  it("R-PERF-08: a legacy private piece (gkid/kc in piece metadata, no foc/kc in the FEE header) downloads and decrypts to the original bytes", async () => {
+    const plain = text(`legacy-secret-${randomBytes(8).toString("hex")}`);
+    const target = Keysmith.writeTarget(Keysmith.grantDescriptor(credential.ref, "groupKey"), credential.groupKey, volumeGroup("My Drive"));
+    const sealed = await sealPiece(target, plain, { keyCheck: false });
+    const header = await readEnvelopeKey(sealed.car);
+    expect(header.gkid).toBe(credential.ref.groupKeyId.toLowerCase());
+    expect(header.commitment).toBeUndefined();
+    // Devnet FWSS caps piece metadata at 3 keys; a pre-t133u piece carried gkid/kc (and often dropped ipfsRootCID to fit).
+    const stored = await rawStorage.put(sealed.car, {
+      metadata: { label: "encrypted.fee", "foc/gkid": credential.ref.groupKeyId, "foc/kc": Keysmith.commitment(credential.groupKey) },
+    });
+    const carRes = await fetch(`${v.providers[0]!.replace(/\/+$/, "")}/piece/${stored.pieceCid}`);
+    expect(carRes.ok).toBe(true);
+    const car = unpadPiece(new Uint8Array(await carRes.arrayBuffer()));
+    expect(Buffer.from(car).includes(Buffer.from(plain))).toBe(false);
+    const opened = await openPiece(car, credential.groupKey);
+    expect(read(opened.plaintext)).toBe(read(plain));
+  });
+
 });

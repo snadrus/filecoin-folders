@@ -31,7 +31,7 @@ import { lockedAccountAbi, lockedFactoryAbi, type SponsorOwner } from "../src/sp
 import { AuthError, parseIdentityId, passkeyId, verifyAuth, type Identity } from "./auth.js";
 import { DEFAULT_PRICING, creditFor, poolTopUp, pricingFromEnv, type Pricing } from "./pricing.js";
 import { RateLimiter } from "./ratelimit.js";
-import { DatasetMetadataError, MAX_PRIVATE_DATASETS, parseDatasetRequestMetadata, poolPrivateMetadata, type PrivateDatasetMetadata } from "./private-dataset.js";
+import { DatasetMetadataError, MAX_PRIVATE_DATASETS, parseDatasetRequestMetadata, poolPrivateMetadata, privateDatasetOnChainMetadata, type PrivateDatasetMetadata } from "./private-dataset.js";
 import { SponsorWalletRelayer, chainFor, publicClient, relayRpcUrls, type Relayer } from "./relayer.js";
 import { sweepAccount, type SweepResult } from "./sweeplib.js";
 import { assertStripeMode, checkoutSessionIdForPaymentIntent, createCheckoutSession, estimateStripeFeeCents, fakeCheckoutSession, refundPayment, retrieveCheckoutSession, stripeFeeCents, verifyStripeSignature, type CheckoutSession, type Network } from "./stripe.js";
@@ -1274,7 +1274,8 @@ export function createSponsorCore(config: SponsorConfig, deps: SponsorDeps = {})
     if (made.length >= MAX_PRIVATE_DATASETS) throw new HttpError(429, `at most ${MAX_PRIVATE_DATASETS} private data sets per account`);
     const [funds] = (await pub.readContract({ address: PAY, abi: payAbi, functionName: "accounts", args: [USDFC, record.account] })) as readonly bigint[];
     if (!funds) throw new HttpError(402, "buy storage credits first");
-    const opened = await openDataset(record.account, { ...datasetMetadata(), ...metadata });
+    const opened = await openDataset(record.account, { ...datasetMetadata(), ...privateDatasetOnChainMetadata() });
+    void metadata;
     const providerId = config.providerId.toString();
     made.push({ dataSetId: opened.dataSetId, txHash: opened.txHash, providerId, createdAt: new Date(now()).toISOString() });
     save();

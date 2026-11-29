@@ -22,6 +22,7 @@ import {
   privateDataSetMetadata,
   readLabels,
   sealPiece,
+  readEnvelopeKey,
   unpackFeeCar,
   volumeGroup,
   volumeKeyFromGroupKey,
@@ -99,7 +100,7 @@ describe("private data sets", () => {
     const key = await groupKey();
     const target = Keysmith.writeTarget(Keysmith.grantDescriptor(descriptor, "groupKey"), key, volumeGroup("demo"));
     const plain = text("hello private world ".repeat(1000));
-    const sealed = await sealPiece(target, plain);
+    const sealed = await sealPiece(target, plain, { groupKey: key });
     expect(isFeeCar(sealed.car)).toBe(true);
     expect(contains(sealed.car, "hello private")).toBe(false);
     const envelope = unpackFeeCar(sealed.car);
@@ -107,10 +108,30 @@ describe("private data sets", () => {
     const opened = await openPiece(sealed.car, key);
     expect(decode(opened.plaintext)).toBe(decode(plain));
     expect(opened.labels.groupKeyId).toBe(descriptor.groupKeyId);
+    const header = await readEnvelopeKey(sealed.car);
+    expect(header.gkid).toBe(descriptor.groupKeyId);
+    expect(header.commitment).toBe(Keysmith.commitment(key));
+    expect(sealed.labels["foc/kc"]).toBe(header.commitment);
     // A different owner's key does not open it.
     const other = privateKeyToAccount(generatePrivateKey());
     const otherKey = (await Keysmith.deriveGroupKey(other, { owner: other.address, groupKeyId: defaultGroupKeyId(other.address) })).groupKey;
-    await expect(openPiece(sealed.car, otherKey)).rejects.toThrow();
+    await expect(openPiece(sealed.car, otherKey)).rejects.toThrow(/does not match the group key commitment/);
+  });
+
+  it("R-PERF-08: a legacy piece (gkid/kc only in piece metadata, no foc/kc in the FEE header) still decrypts to the original bytes", async () => {
+    const key = await groupKey();
+    const target = Keysmith.writeTarget(Keysmith.grantDescriptor(descriptor, "groupKey"), key, volumeGroup("demo"));
+    const plain = text("legacy secret from before the envelope header change");
+    const sealed = await sealPiece(target, plain, { keyCheck: false });
+    const header = await readEnvelopeKey(sealed.car);
+    expect(header.gkid).toBe(descriptor.groupKeyId);
+    expect(header.commitment).toBeUndefined();
+    const inner = new CidStorage();
+    await inner.put(sealed.car, { metadata: { label: "encrypted.fee", ipfsRootCID: sealed.rootCid, "foc/gkid": descriptor.groupKeyId, "foc/kc": Keysmith.commitment(key) } });
+    const cid = [...inner.pieces.keys()][0]!;
+    expect(inner.metadata.get(cid)).toMatchObject({ "foc/gkid": descriptor.groupKeyId, "foc/kc": Keysmith.commitment(key) });
+    const opened = await openPiece(await inner.get(cid), key);
+    expect(decode(opened.plaintext)).toBe(decode(plain));
   });
 
   it("packs multi-leaf envelopes", async () => {
@@ -118,7 +139,7 @@ describe("private data sets", () => {
     const target = Keysmith.writeTarget(Keysmith.grantDescriptor(descriptor, "groupKey"), key);
     const plain = new Uint8Array(2_500_000);
     for (let i = 0; i < plain.length; i++) plain[i] = i % 251;
-    const sealed = await sealPiece(target, plain);
+    const sealed = await sealPiece(target, plain, { groupKey: key });
     const opened = await openPiece(sealed.car, key);
     expect(opened.plaintext).toEqual(plain);
   });
