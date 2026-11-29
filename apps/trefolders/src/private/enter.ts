@@ -6,7 +6,7 @@ import { createSynapseStorage, type Storage, type SynapseStorageOptions, type Vo
 import { installPrivateShares, privateCredential, privateCreateMetadata, privateVolumeName, privateVolumeParts, storedPrivateKey, type WalletSigner } from "./private-volume.js";
 import { knownVisibility, rememberVisibility, visibilityOf, type Visibility } from "./visibility.js";
 import { isPoolPlaceholderMetadata, rememberAdoptedKey, resolvePrivateCommitment } from "./pool-placeholder.js";
-import { setPrivateShareMaker } from "./share-hook.js";
+import { setPrivateFolderShareMaker, setPrivateShareMaker } from "./share-hook.js";
 
 type Prompt = <T>(intent: object, run: () => Promise<T>) => Promise<T>;
 
@@ -71,6 +71,7 @@ export async function privateEnter(input: {
   prompt: Prompt;
 }): Promise<{ storage: Storage; encryption: { key: Uint8Array; perFileKeys: true }; name: string; opened(volume: Volume): void } | null> {
   setPrivateShareMaker(null);
+  setPrivateFolderShareMaker(null);
   const { datasetId } = input;
   let metadata: Record<string, string> | null = null;
   let context: ContextLike | null = null;
@@ -118,7 +119,7 @@ export async function privateEnter(input: {
     encryption: parts.encryption,
     name: privateVolumeName(input.volumeName),
     opened(volume) {
-      installPrivateShares({ volume, credential, labels: parts.labels, storage: parts.storage, providers, chain: input.chain, chainId: input.chainId });
+      installPrivateShares({ volume, credential, labels: parts.labels, storage: parts.storage, providers, chain: input.chain, chainId: input.chainId, volumeName: input.volumeName });
     },
   };
 }

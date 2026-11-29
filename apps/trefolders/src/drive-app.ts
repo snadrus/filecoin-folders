@@ -83,7 +83,7 @@ import {
 import { loadSavedView, persistMemoryVolume, saveView } from "./volume-persist.js";
 import { COPIES_KEY, copyTarget, dropCopy, loadCopies } from "./participant-copies.js";
 import { sharePageUrl } from "./share/share-page.js";
-import { privateShareMaker } from "./private/share-hook.js";
+import { privateFolderShareMaker, privateShareMaker } from "./private/share-hook.js";
 import { renderApp, setDatasetVisibilityChoice, type ActivityRow, type DialogState, type UploadRow, type ViewModel } from "./view.js";
 
 export interface DriveAppOptions {
@@ -1447,14 +1447,45 @@ export class DriveApp {
         })
       : undefined;
     // Private folders: a link whose key lives only in the URL fragment (no wallet prompt).
-    const privateUrl = stat.type === "file" && privateShareMaker() ? await privateShareMaker()!(path, location.href).catch(() => undefined) : undefined;
+    const privateUrl =
+      stat.type === "file" && privateShareMaker()
+        ? await privateShareMaker()!(path, location.href).catch(() => undefined)
+        : stat.type === "dir" && privateFolderShareMaker()
+          ? await privateFolderShareMaker()!(location.href, path).catch(() => undefined)
+          : undefined;
+    const publicFolderUrl =
+      !privateUrl && stat.type === "dir"
+        ? folderShareLink({
+            name: stat.name,
+            cid: stat.ipfs,
+            pieceCid: stat.located || pieceCid || stat.pieceCid,
+            serviceURLs,
+            removalScheduled: this.removalScheduled(stat),
+            uploadComplete: true,
+            encrypted: this.encrypted,
+          })
+        : undefined;
+    const folderPageUrl = publicFolderUrl
+      ? sharePageUrl(location.href, {
+          name: stat.name,
+          ...(stat.ipfs ? { cid: stat.ipfs } : { direct: publicFolderUrl }),
+          owner: this.owner,
+          chain: this.chain,
+        })
+      : undefined;
     const indexing = stat.ipfs ? indexingLabel(localIndexStore(this.scopeKey()).read()[stat.ipfs]) : undefined;
     this.details = {
       stat,
       history,
       version: head.version,
       pieceCid,
-      ...(privateUrl ? { shareUrl: privateUrl, qr: qrSvg(privateUrl) } : pageUrl && shareUrl ? { shareUrl: pageUrl, directUrl: shareUrl, qr: qrSvg(pageUrl) } : {}),
+      ...(privateUrl
+        ? { shareUrl: privateUrl, qr: qrSvg(privateUrl) }
+        : folderPageUrl && publicFolderUrl
+          ? { shareUrl: folderPageUrl, directUrl: publicFolderUrl, qr: qrSvg(folderPageUrl) }
+          : pageUrl && shareUrl
+            ? { shareUrl: pageUrl, directUrl: shareUrl, qr: qrSvg(pageUrl) }
+            : {}),
       copies: catalog.length || (stat.type === "file" ? DEFAULT_STORAGE_COPIES : 0),
       providers: catalog.map((copy) => copy.providerId),
       ...(indexing ? { indexing } : {}),
@@ -1878,6 +1909,10 @@ export class DriveApp {
     }
     if (action === "copy-cid" && this.details?.pieceCid) {
       void this.enqueue(() => this.copyText(this.details!.pieceCid));
+      return;
+    }
+    if (action === "copy-share" && this.details?.shareUrl) {
+      void this.enqueue(() => this.copyText(this.details!.shareUrl!));
       return;
     }
     if (this.context && action) {

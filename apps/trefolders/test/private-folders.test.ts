@@ -3,7 +3,7 @@ import { MemoryRegistry, openVolume, type Storage } from "fil-folders";
 import { Keysmith, createCredential, createPrivateStorage, defaultGroupKeyId, openCredential, readLabels, volumeGroup, volumeKeyFromGroupKey } from "fil-folders/private";
 import { generatePrivateKey, privateKeyToAccount } from "viem/accounts";
 import { visibilityBadge, visibilityOf } from "../src/private/visibility.js";
-import { makeVolumeFileShare } from "../src/private/share-link.js";
+import { makeVolumeFileShare, makeVolumeGroupShare } from "../src/private/share-link.js";
 import { mountPrivateShare } from "../src/private/share-page.js";
 
 const owner = privateKeyToAccount(generatePrivateKey());
@@ -90,5 +90,26 @@ describe("private folders (app)", () => {
     expect(link.pathname).toBe("/trepen/");
     expect(link.hash.startsWith("#fp=")).toBe(true);
     expect(decodeURIComponent(link.hash.slice(4))).toContain("v=pf1");
+  });
+
+  it("makes a fragment-only group link for a private folder", async () => {
+    const sessionKey = generatePrivateKey();
+    const groupKeyId = defaultGroupKeyId(owner.address);
+    const { credential } = await createCredential({ wallet: owner, sessionPrivateKey: sessionKey, chainId: 314159, groupKeyId, expires: Math.floor(Date.now() / 1000) + 3600 });
+    const cred = await openCredential(sessionKey, credential);
+    const link = await makeVolumeGroupShare({
+      credential: cred,
+      providers: ["https://sp.example"],
+      chain: "calibration",
+      chainId: 314159,
+      volumeName: "My Folders",
+      base: "https://app.example/",
+      path: "/Photos",
+    });
+    const url = new URL(link);
+    expect(url.pathname).toBe("/share/");
+    expect(url.searchParams.get("path")).toBe("/Photos");
+    expect(url.hash).toContain("v=pg1");
+    expect(url.hash).not.toContain(sessionKey.slice(2));
   });
 });
