@@ -17,7 +17,7 @@ import {
   type Stat,
   type Volume,
 } from "fil-folders";
-import { DEFAULT_STORAGE_COPIES, loadCheckpoint, loadCopyCatalog, recordConfirmedCopies, recoverReplication, saveCheckpoint, saveCopyCatalog } from "./copies.js";
+import { DEFAULT_STORAGE_COPIES, datasetIdsForRemoval, loadCheckpoint, loadCopyCatalog, rememberConfirmedCopies, recoverReplication, saveCheckpoint } from "./copies.js";
 import { DownloadQueue } from "./downloads.js";
 import { indexingLabel, localIndexStore, runIndexingCheck } from "./indexing.js";
 import { canPreviewName, fileShareLink, folderShareLink } from "./links.js";
@@ -3248,9 +3248,7 @@ export class DriveApp {
     // The event log can lag our own commit: the volume's head never does.
     const head = (await this.volume.headPiece?.().catch(() => "")) || (await this.volume.history()).at(-1)?.pieceCid;
     if (!head) return;
-    const scope = this.scopeKey();
-    const next = recordConfirmedCopies(loadCopyCatalog(scope), head, loadCheckpoint(scope)?.providers);
-    saveCopyCatalog(scope, next);
+    rememberConfirmedCopies(this.scopeKey(), head);
   }
 
   /**
@@ -3266,12 +3264,22 @@ export class DriveApp {
     const eligible = [...new Set([...released, ...versionsEligibleForRemoval(history, live)])];
     const scope = this.scopeKey();
     const catalog = loadCopyCatalog(scope);
+    const checkpoint = loadCheckpoint(scope);
     const records = loadRemovals(scope);
     const adapters = this.removalAdapters ?? localRemovalAdapters();
+    const unresolved: string[] = [];
     for (const piece of eligible) {
-      const copies = catalog[piece] ?? [];
-      if (!copies.length) continue;
-      const file = { pieceCid: piece, datasetIds: copies.map((copy) => copy.datasetId), checkpoints: { ...(records[piece] ?? {}) } };
+      const datasetIds = datasetIdsForRemoval({
+        copies: catalog[piece],
+        pieceCid: piece,
+        checkpoint,
+        openDatasetId: this.openDatasetId,
+      });
+      if (!datasetIds.length) {
+        unresolved.push(piece);
+        continue;
+      }
+      const file = { pieceCid: piece, datasetIds, checkpoints: { ...(records[piece] ?? {}) } };
       await schedulePieceRemovals(file, async (datasetId, next) => {
         const current = { ...(records[piece] ?? {}) };
         if (next) current[datasetId] = next;
@@ -3279,6 +3287,13 @@ export class DriveApp {
         records[piece] = current;
         saveRemovals(scope, records);
       }, adapters);
+    }
+    if (unresolved.length) {
+      this.toast(
+        unresolved.length === 1
+          ? "Couldn't schedule storage removal for a deleted file — no dataset is on record."
+          : `Couldn't schedule storage removal for ${unresolved.length} deleted files — no dataset is on record.`,
+      );
     }
   }
 
