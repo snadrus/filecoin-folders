@@ -320,17 +320,17 @@ async function openDrive(
   }
   let session: Session;
   try {
-    try {
-      await app.ensureSession();
-      session = await io.enter(input);
-    } catch (error) {
-      if (!isSessionPermissionError(error)) throw error;
-      await app.waitForRenewal();
-      session = await io.enter(input);
-    }
+    // Opening and reading must not wait for a live save session or a reconnect
+    // signature (r5p). If this browser still has a usable local session key,
+    // enter proceeds. If the session is truly required and missing, prompt the
+    // one reconnect signature instead of spinning on "Finding your folders…".
+    session = await io.enter(input);
   } catch (error) {
-    // Never wait silently: a failed open shows a plain error with Retry instead of a spinner.
-    app.notePublicReadError(error instanceof Error ? error.message : String(error));
+    if (isSessionPermissionError(error)) {
+      app.promptExpiredSession();
+    } else {
+      app.notePublicReadError(error instanceof Error ? error.message : String(error));
+    }
     throw error;
   }
   if (app.openGeneration !== openGeneration) return;

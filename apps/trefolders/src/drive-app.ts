@@ -368,6 +368,19 @@ export class DriveApp {
     this.loadError = message;
     this.render();
   }
+
+  /**
+   * A lapsed save session must not leave "Finding your folders…" spinning.
+   * Show the reconnect row (one signature) and an error with Retry.
+   */
+  promptExpiredSession(message = "Wallet session ended — reconnect from the Transaction log (1 signature)."): void {
+    if (!this.sessionPrompt) this.txlogOpen = true;
+    this.sessionPrompt = "expired";
+    this.loadStep = "";
+    this.loadState = "error";
+    if (!this.volume) this.loadError = message;
+    if (this.root) this.render();
+  }
   #saveWanted = false;
   /** Writes that waited for the lazy session key (e.g. Add to drive); run once the writable volume is in. */
   #afterUpgrade: (() => Promise<void>)[] = [];

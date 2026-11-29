@@ -163,6 +163,32 @@ describe("mocked wallet and SessionKeyRegistry", () => {
     expect(await resumeOnboarding(app, io)).toBe(false);
     expect(app.volume).toBeNull();
   });
+
+  it("opens after reload when the on-chain session gate looks expired (r5p)", async () => {
+    // A usable local session + payments/dataset, but ensureSession reports expired
+    // the way a reload does when confirmedLogins is gone and the RPC still reads 0.
+    // openDrive must enter anyway, not await Reconnect forever.
+    const io = createMockOnboarding(new URLSearchParams("pay=ready&datasets=1&wallet-permitted=1"));
+    await io.connect({ rdns: "mock.wallet", chain: "calibration" });
+    await io.authorize("calibration");
+    const app = new DriveApp({
+      volume: null,
+      owner: "",
+      chain: "calibration",
+      encrypted: false,
+      volumeName: "My Drive",
+      cas: { takeMerged: () => false },
+      felarumiUrl: "https://felarumi.example",
+      felanumioUrl: "https://felanumio.example",
+    });
+    app.onEnsureSession = async () => "expired";
+    const opened = resumeOnboarding(app, io);
+    const hung = new Promise<never>((_, reject) => {
+      setTimeout(() => reject(new Error("hung waiting for reconnect")), 2000);
+    });
+    expect(await Promise.race([opened, hung])).toBe(true);
+    expect(app.volume).toBeTruthy();
+  });
 });
 
 describe("lazy session key (Andy decision 1-3)", () => {

@@ -1,6 +1,15 @@
 import { folderCommitPermission } from "fil-folders";
 import { AddPiecesPermission, DefaultFwssPermissions, SchedulePieceRemovalsPermission } from "@filoz/synapse-core/session-key";
 import type { Address, Hex } from "viem";
+import {
+  clearFreshLogin,
+  isFreshLogin,
+  markFreshLogin,
+  FRESH_LOGIN_MS,
+  sessionLoginStorageKey,
+} from "@trefolders/sponsored-client";
+
+export { clearFreshLogin, isFreshLogin, markFreshLogin, FRESH_LOGIN_MS, sessionLoginStorageKey };
 
 /**
  * A TreFolders volume is one FolderRegistry head:
@@ -159,6 +168,7 @@ export function saveSession(session: StoredSession): void {
 
 export function clearSession(chainId: number, root: string): void {
   localStorage.removeItem(sessionStorageKey(chainId, root));
+  clearFreshLogin(chainId, root);
 }
 
 export function pendingSessionStorageKey(chainId: number): string {
