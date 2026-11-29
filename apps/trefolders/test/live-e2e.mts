@@ -38,6 +38,9 @@ const { authenticatorId } = await cdp.send("WebAuthn.addVirtualAuthenticator", {
     isUserVerified: true,
     automaticPresenceSimulation: true,
     // Synced platform passkeys support PRF; private folders derive their key from it.
+    // Chromium virtual authenticators honor hasPrf only for credentials created in this
+    // authenticator. Reloading a saved cred with WebAuthn.addCredential does not restore PRF.
+    // That is a test-harness limit, not a product bug: do not weaken the app's PRF refusal.
     hasPrf: true,
   },
 } as never);
@@ -94,6 +97,7 @@ async function loadSavedPasskey(authenticatorId: string, cdp: { send: (method: n
   if (!existsSync(CRED_FILE)) return 0;
   const saved = JSON.parse(readFileSync(CRED_FILE, "utf8")) as { rpId?: string; credentials?: Array<Record<string, unknown>> };
   const list = saved.credentials ?? [];
+  // addCredential does not carry PRF even when the authenticator was created with hasPrf: true.
   for (const credential of list) {
     await cdp.send(...(["WebAuthn.addCredential", {
       authenticatorId,
@@ -383,7 +387,9 @@ try {
   await waitUntil(20 * 60_000, "drive ready for upload", async () => {
     if (await driveReadyForUpload()) return true;
     // The first-run setup dialog offers Create dataset when the account has none (Private selected by default).
-    if (await visible(page, "create-dataset") && !clickedCreate && ((await visible(page, "setup")) || (!(await visible(page, "file-input")) && !(await page.getByText("This folder is empty").count())))) {
+    const hasDataset = (await page.getByTestId("dataset-choice").count().catch(() => 0)) > 0;
+    // After Stripe, the pool placeholder is already the first private folder. Do not POST /dataset again.
+    if (await visible(page, "create-dataset") && !clickedCreate && !hasDataset && !(await visible(page, "open-drive")) && ((await visible(page, "setup")) || (!(await visible(page, "file-input")) && !(await page.getByText("This folder is empty").count())))) {
       clickedCreate = true;
       say("clicking create-dataset");
       await page.getByTestId("create-dataset").first().click();
@@ -496,7 +502,11 @@ try {
     const credentials = ((await cdp.send("WebAuthn.getCredentials", { authenticatorId })) as { credentials: unknown[] }).credentials;
     const io = { page, browser, say, snap, steps, payer, credentials, site: SITE };
     await runPrivateStory(io);
-    await runNoPrfRefusal(io);
+    if (process.env.LIVE_E2E_SKIP_NOPRF === "1") {
+      say("skipping no-PRF check (LIVE_E2E_SKIP_NOPRF=1); resumed virtual creds lack PRF anyway");
+    } else {
+      await runNoPrfRefusal(io);
+    }
     log.ok = true;
     throw Object.assign(new Error("private story done"), { done: true });
   }

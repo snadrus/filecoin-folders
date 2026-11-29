@@ -41,34 +41,49 @@ async function datasetsOnChain(payer: string) {
   return (await synapse.storage.findDataSets({ address: payer as `0x${string}` })) as Array<{ dataSetId: bigint; pdpEndEpoch: bigint; isLive: boolean; metadata?: Record<string, string>; activePieceCount?: bigint }>;
 }
 
+type ListedDataset = { dataSetId: bigint; pdpEndEpoch?: bigint; isLive?: boolean; metadata?: Record<string, string> };
+
+/** Live private data set already bound to the account (pool placeholder after Stripe). */
+export function pickAdoptedPrivateDataset(datasets: ListedDataset[]): string | undefined {
+  const live = datasets.filter((d) => d.isLive !== false && !((d.pdpEndEpoch ?? 0n) > 0n));
+  const priv = live.find((d) => d.metadata?.read === "restricted");
+  return priv?.dataSetId.toString();
+}
+
 export async function runPrivateStory(io: StoryIO): Promise<void> {
   const { page, say, snap, steps } = io;
   page.on("dialog", (d) => void d.accept());
-  const before = new Set((await datasetsOnChain(io.payer)).map((d) => d.dataSetId.toString()));
+  const listed = await datasetsOnChain(io.payer);
+  const before = new Set(listed.map((d) => d.dataSetId.toString()));
 
-  // 1. Create a private dataset (passkey PRF → Keysmith group key; sponsor opens it with read=restricted).
-  await openMenu(page);
-  await page.getByTestId("create-dataset").first().click();
-  say("clicked create-dataset (private is the default)");
-  let id = "";
-  let lastTry = Date.now();
-  const secCreate = await waitFor(page, 12 * 60_000, "private dataset on chain", async () => {
-    const text = (await page.locator("body").innerText().catch(() => "")).replace(/\s+/g, " ");
-    if (/can't make an encryption key|Dataset was not created|not allowed/.test(text)) throw new Error(`create refused: ${text.slice(0, 300)}`);
-    if (/session key not authorized|internal error/.test(text) && Date.now() - lastTry > 45_000) {
-      lastTry = Date.now();
-      say(`create failed transiently (${/internal error/.test(text) ? "internal error" : "session key race"}); clicking again`);
-      await openMenu(page);
-      await page.getByTestId("create-dataset").first().click().catch(() => undefined);
-    }
-    const now = await datasetsOnChain(io.payer).catch(() => []);
-    const made = now.find((d) => !before.has(d.dataSetId.toString()) && d.metadata?.read === "restricted");
-    if (made) id = made.dataSetId.toString();
-    return Boolean(made);
-  }, 10_000);
+  // 1. Use the pool's pre-made private data set when present. A second POST /dataset can 402 on ~1 USDFC.
+  let id = pickAdoptedPrivateDataset(listed) ?? "";
+  let secCreate = 0;
+  if (id) {
+    say(`adopting existing private dataset #${id} (no second create)`);
+  } else {
+    await openMenu(page);
+    await page.getByTestId("create-dataset").first().click();
+    say("clicked create-dataset (private is the default)");
+    let lastTry = Date.now();
+    secCreate = await waitFor(page, 12 * 60_000, "private dataset on chain", async () => {
+      const text = (await page.locator("body").innerText().catch(() => "")).replace(/\s+/g, " ");
+      if (/can't make an encryption key|Dataset was not created|not allowed|Out of storage credit/.test(text)) throw new Error(`create refused: ${text.slice(0, 300)}`);
+      if (/session key not authorized|internal error/.test(text) && Date.now() - lastTry > 45_000) {
+        lastTry = Date.now();
+        say(`create failed transiently (${/internal error/.test(text) ? "internal error" : "session key race"}); clicking again`);
+        await openMenu(page);
+        await page.getByTestId("create-dataset").first().click().catch(() => undefined);
+      }
+      const now = await datasetsOnChain(io.payer).catch(() => []);
+      const made = now.find((d) => !before.has(d.dataSetId.toString()) && d.metadata?.read === "restricted");
+      if (made) id = made.dataSetId.toString();
+      return Boolean(made);
+    }, 10_000);
+  }
   const meta = (await datasetsOnChain(io.payer)).find((d) => d.dataSetId.toString() === id)?.metadata ?? {};
-  steps.privateCreate = { ok: true, datasetId: id, seconds: secCreate, metadataKeys: Object.keys(meta).sort(), read: meta.read };
-  say(`private dataset #${id} created in ${secCreate}s; keys ${Object.keys(meta).sort().join(",")}`);
+  steps.privateCreate = { ok: true, adopted: Boolean(pickAdoptedPrivateDataset(listed)), datasetId: id, seconds: secCreate, metadataKeys: Object.keys(meta).sort(), read: meta.read };
+  say(`private dataset #${id} ${pickAdoptedPrivateDataset(listed) ? "adopted" : "created"} in ${secCreate}s; keys ${Object.keys(meta).sort().join(",")}`);
 
   // 2. Open it (selecting it opens the drive through the gate).
   await page.reload({ waitUntil: "networkidle" });
