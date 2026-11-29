@@ -5,7 +5,8 @@ import type { Address, Hex } from "viem";
 import { createSynapseStorage, type Storage, type SynapseStorageOptions, type Volume } from "fil-folders";
 import { installPrivateShares, privateCredential, privateCreateMetadata, privateVolumeName, privateVolumeParts, storedPrivateKey, type WalletSigner } from "./private-volume.js";
 import { knownVisibility, rememberVisibility, visibilityOf, type Visibility } from "./visibility.js";
-import { isPoolPlaceholderMetadata, rememberAdoptedKey, resolvePrivateCommitment } from "./pool-placeholder.js";
+import { needsClientAdoption, rememberAdoptedKey, resolvePrivateCommitment } from "./pool-placeholder.js";
+import { readEnvelopeKey } from "fil-folders/private";
 import { setPrivateFolderShareMaker, setPrivateShareMaker } from "./share-hook.js";
 
 type Prompt = <T>(intent: object, run: () => Promise<T>) => Promise<T>;
@@ -13,6 +14,58 @@ type Prompt = <T>(intent: object, run: () => Promise<T>) => Promise<T>;
 interface ContextLike {
   dataSetMetadata?: Record<string, string>;
   provider?: { pdp?: { serviceURL?: string }; id?: bigint };
+  getPieces?: () => AsyncIterable<{ pieceId: bigint; pieceCid: { toString(): string }; metadata?: Record<string, string> }>;
+}
+
+const HINT_TIMEOUT_MS = 2000;
+const HINT_PIECE_CAP = 3;
+
+/** Best-effort: first pieces' FEE headers, then any piece metadata already on the context. Never blocks open. */
+export async function collectOpenKeyHints(
+  context: ContextLike | null | undefined,
+  opts: { fetch?: typeof fetch } = {},
+): Promise<{
+  envelopeMetadata: Record<string, string>[];
+  pieceMetadata: Record<string, string>[];
+}> {
+  const envelopeMetadata: Record<string, string>[] = [];
+  const pieceMetadata: Record<string, string>[] = [];
+  if (!context?.getPieces) return { envelopeMetadata, pieceMetadata };
+  const get = opts.fetch ?? fetch;
+  const base = context.provider?.pdp?.serviceURL?.replace(/\/+$/, "") ?? "";
+  let pieces: Array<{ pieceId: bigint; pieceCid: { toString(): string }; metadata?: Record<string, string> }> = [];
+  try {
+    let n = 0;
+    for await (const piece of context.getPieces()) {
+      if (++n > HINT_PIECE_CAP) break;
+      pieces.push(piece);
+    }
+  } catch {
+    /* Listing is optional. */
+  }
+  for (const piece of pieces) {
+    if (piece.metadata) pieceMetadata.push(piece.metadata);
+    const cid = piece.pieceCid?.toString();
+    if (!base || !cid) continue;
+    try {
+      const ctrl = new AbortController();
+      const timer = setTimeout(() => ctrl.abort(), HINT_TIMEOUT_MS);
+      const res = await get(`${base}/piece/${encodeURIComponent(cid)}`, { signal: ctrl.signal });
+      clearTimeout(timer);
+      if (!res.ok) continue;
+      const raw = new Uint8Array(await res.arrayBuffer());
+      const header = await readEnvelopeKey(raw.slice());
+      if (header.commitment || header.gkid) {
+        envelopeMetadata.push({
+          ...(header.gkid ? { "foc/gkid": header.gkid } : {}),
+          ...(header.commitment ? { "foc/kc": header.commitment } : {}),
+        });
+      }
+    } catch {
+      /* Public /piece may be gated; openPiece still checks the header after the credential is opened. */
+    }
+  }
+  return { envelopeMetadata, pieceMetadata };
 }
 
 interface SynapseLike {
@@ -93,9 +146,16 @@ export async function privateEnter(input: {
   if (!input.session) throw new Error("Authorize the session key first.");
   const providers = [context?.provider?.pdp?.serviceURL].filter((u): u is string => Boolean(u));
   console.info("TreFolders private dataset", datasetId, "providers", providers.join(",") || "(none)");
-  // Pool placeholder metadata is not a user key, and FWSS cannot change data-set metadata after create.
-  // Adopt the data set, derive the buyer's own group key, and remember the real commitment locally.
-  const commitment = resolvePrivateCommitment({ datasetMetadata: metadata, chainId: input.chainId, datasetId });
+  // Key resolution: FEE envelope header, then legacy piece metadata, then legacy data-set metadata.
+  // Never the pool placeholder. New data sets have no on-chain gkid/kc; remember the real key locally.
+  const hints = await collectOpenKeyHints(context);
+  const commitment = resolvePrivateCommitment({
+    envelopeMetadata: hints.envelopeMetadata,
+    pieceMetadata: hints.pieceMetadata,
+    datasetMetadata: metadata,
+    chainId: input.chainId,
+    datasetId,
+  });
   const credential = await privateCredential({
     chainId: input.chainId,
     wallet,
@@ -103,7 +163,7 @@ export async function privateEnter(input: {
     ...(commitment ? { commitment } : {}),
     prompt: input.prompt,
   });
-  if (isPoolPlaceholderMetadata(metadata) && /^\d+$/.test(datasetId)) {
+  if (needsClientAdoption(metadata) && /^\d+$/.test(datasetId)) {
     const adopted = storedPrivateKey(input.chainId, wallet.address);
     if (adopted) rememberAdoptedKey(input.chainId, datasetId, adopted);
   }

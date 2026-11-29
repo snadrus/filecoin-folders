@@ -111,6 +111,10 @@ describe("private data sets", () => {
     const header = await readEnvelopeKey(sealed.car);
     expect(header.gkid).toBe(descriptor.groupKeyId);
     expect(header.commitment).toBe(Keysmith.commitment(key));
+    expect(Keysmith.matchesCommitment(key, header.commitment!)).toBe(true);
+    // foc/kc is always the ROOT group key, never the walked volume-group node (target.key).
+    expect(Keysmith.commitment(target.key)).not.toBe(header.commitment);
+    expect(Keysmith.matchesCommitment(target.key, header.commitment!)).toBe(false);
     expect(sealed.labels["foc/kc"]).toBe(header.commitment);
     // A different owner's key does not open it.
     const other = privateKeyToAccount(generatePrivateKey());
