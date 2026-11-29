@@ -21,8 +21,10 @@ import {LockedSignerAccountBeaconFactory} from "./LockedSignerAccountV2.sol";
 ///      datasets (owner or session key) go through requestDataSet, which only authorizes FWSS-approved providers, so
 ///      an attacker-registered SP can never open a rail billed to this account.
 ///  H3  sweep pays a TREASURY fixed in this implementation (changing it needs a new implementation and the beacon
-///      owner's upgradeTo, i.e. the Ledger), and only for spare (unassigned) or retired (owner == factory admin)
-///      accounts. adminAddSessionKey works only before the new owner's first execute (nonce == 0).
+///      owner's upgradeTo, i.e. the Ledger). Only the factory admin (sponsor) or the beacon owner (Ledger) may
+///      call it. Pre-launch (t142u/t143u): spare, retired, and assigned accounts are all sweepable so USDFC is
+///      not stranded. The passkey owner and session keys still cannot withdraw or redirect funds via execute().
+///      adminAddSessionKey works only before the new owner's first execute (nonce == 0).
 contract LockedSignerAccountV3 {
     error AlreadyInitialized();
     error NotFactory();
@@ -41,7 +43,6 @@ contract LockedSignerAccountV3 {
     error BadAllowanceTarget();
     error InitialSessionSet();
     error BadSession();
-    error NotSweepable();
     error AccountInUse();
 
     event Executed(uint256 indexed nonce, address indexed target, bytes4 selector, bool ownerSigned);
@@ -387,12 +388,18 @@ contract LockedSignerAccountV3 {
         return ecrecover(keccak256(abi.encodePacked("\x19\x01", domain, structHash)), NICK_V, NICK_R, NICK_S);
     }
 
-    /// @notice Return unspent Filecoin Pay funds of a spare or retired account to TREASURY. Admin only.
+    /// @notice Return Filecoin Pay funds and any TOKEN sitting on this account to TREASURY.
+    ///         Factory admin or beacon owner only; destination is fixed. Pre-launch: allowed on spare,
+    ///         retired, and assigned accounts. Passkey owners and session keys cannot call this.
     function sweep(uint256 amount) external {
-        address admin = FACTORY.admin();
-        if (msg.sender != admin) revert NotAdmin();
-        if (!unassigned && owner != admin) revert NotSweepable();
-        IFilecoinPayL(FACTORY.PAY()).withdrawTo(FACTORY.TOKEN(), TREASURY, amount);
-        emit Swept(TREASURY, amount);
+        if (msg.sender != FACTORY.admin() && msg.sender != FACTORY.beacon().owner()) revert NotAdmin();
+        address token = FACTORY.TOKEN();
+        if (amount > 0) IFilecoinPayL(FACTORY.PAY()).withdrawTo(token, TREASURY, amount);
+        uint256 bag = IERC20L(token).balanceOf(address(this));
+        if (bag > 0) {
+            bool ok = IERC20L(token).transfer(TREASURY, bag);
+            if (!ok) revert CallFailed("");
+        }
+        emit Swept(TREASURY, amount + bag);
     }
 }

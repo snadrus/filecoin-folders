@@ -22,7 +22,16 @@ contract LPay {
 contract LToken {
     event Transfer(address to, uint256 amount);
     event Approval(address spender, uint256 amount);
-    function transfer(address to, uint256 amount) external returns (bool) { emit Transfer(to, amount); return true; }
+    mapping(address => uint256) public bal;
+    function credit(address who, uint256 a) external { bal[who] += a; }
+    function balanceOf(address who) external view returns (uint256) { return bal[who]; }
+    function transfer(address to, uint256 amount) external returns (bool) {
+        require(bal[msg.sender] >= amount, "bal");
+        bal[msg.sender] -= amount;
+        bal[to] += amount;
+        emit Transfer(to, amount);
+        return true;
+    }
     function approve(address spender, uint256 amount) external returns (bool) { emit Approval(spender, amount); return true; }
     function transferFrom(address, address to, uint256 amount) external returns (bool) { emit Transfer(to, amount); return true; }
     function increaseAllowance(address spender, uint256 amount) external returns (bool) { emit Approval(spender, amount); return true; }
@@ -172,6 +181,7 @@ contract LockedSignerAccountV2Test is Test {
         _execAs(userPk, address(pay), abi.encodeCall(LPay.setOperatorApproval, (address(tok), address(fwss), true, 1, 1, 1)));
         assertEq(pay.op(), address(fwss));
         _execAs(userPk, address(fwss), abi.encodeCall(LFWSS.topUpCDNPaymentRails, (1, 1, 1)));
+        tok.credit(address(acct), 1);
         _execAs(userPk, address(tok), abi.encodeCall(LToken.transfer, (address(pay), 1)));
     }
 

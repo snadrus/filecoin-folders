@@ -40,6 +40,21 @@ describe("tredeploy approvals", () => {
     expect(toFunctionSelector(abiForCall(entry))).toBe("0x3659cfe6");
   });
 
+  it("loads the checked-in calibration catalog and decodes upgradeTo of the reclaim-enabled V3", () => {
+    const catalog = catalogForChain(314159);
+    expect(validateCatalog(catalog)).toEqual([]);
+    expect(expectedOwnerOf(catalog)).toBe(getAddress(OWNER));
+    expect(catalog.entries).toHaveLength(1);
+    const entry = catalog.entries[0]!;
+    expect(entry.target).toBe("0xbF8D1Ff1c632E953c52Cc4a7CdFD81E17374D9fA");
+    expect(entry.status).toBe("pending");
+    const impl = "0x42bEba4e9e4c1C1aa43135577B93FF3fe9Fc2852";
+    const decoded = decodeApprovalCall(entry);
+    expect(decoded.name).toBe("upgradeTo");
+    expect(decoded.args).toEqual([{ name: "newImplementation", type: "address", value: impl }]);
+    expect(entry.check.equals).toBe(impl);
+  });
+
   it("decodes a reclaim call from the entry abi so later owner reclaim approvals need only a JSON edit", () => {
     const token = "0x80B98d3aa09ffff255c3ba4A241111Ff1262F045";
     const data = encodeFunctionData({
@@ -87,7 +102,6 @@ describe("tredeploy approvals", () => {
     expect(canSign({ entry: catalogForChain(314).entries[0]!, holds: false, account: OWNER, walletChainId: 314, expectedOwner: OWNER })).toBe(false);
     expect(valueWei("0")).toBe(0n);
     expect(explorerTxUrl("https://filfox.info/en/address/", "0xabc")).toBe("https://filfox.info/en/message/0xabc");
-    expect(catalogForChain(314159).entries).toEqual([]);
     expect(validateCatalog(catalogForChain(314159))).toEqual([]);
   });
 });

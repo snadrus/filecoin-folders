@@ -8,8 +8,11 @@ const pub = publicClient();
 const relayer = new SponsorWalletRelayer(process.env.SPONSOR_KEY as Hex);
 const USDFC = (CHAIN.contracts as unknown as Record<string, { address: Address }>).usdfc!.address;
 
-for (const account of process.argv.slice(2) as Address[]) {
-  const r = await sweepAccount(pub, relayer, account, NETWORK);
+const argv = process.argv.slice(2);
+const includeAssigned = argv.includes("--assigned");
+const accounts = argv.filter((a) => a !== "--assigned") as Address[];
+for (const account of accounts) {
+  const r = await sweepAccount(pub, relayer, account, NETWORK, { includeAssigned });
   const line = `${account} funds ${r.funds} lockup ${r.lockup}`;
   console.log(r.hash ? `${line} swept ${r.swept} ${explorerTx(NETWORK, r.hash)}` : `${line} ${r.outcome}`);
 }

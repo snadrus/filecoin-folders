@@ -87,23 +87,76 @@ contract LockedSignerAccountV3Test is Test {
         this.exec(sessPk, address(acct), data);
     }
 
-    function test_sweepOnlySpareOrRetiredToFixedTreasury() public {
-        vm.prank(admin);
-        vm.expectRevert(LockedSignerAccountV3.NotSweepable.selector);
-        acct.sweep(10);
-        // Changing the factory treasury no longer redirects sweeps.
+    function test_sweepAdminAnyAccountToFixedTreasury() public {
+        // Pre-launch (t142u): admin may reclaim assigned accounts too; destination stays TREASURY.
+        // setUp already credited this assigned account with 100.
+        vm.prank(user);
+        vm.expectRevert(LockedSignerAccountV3.NotAdmin.selector);
+        acct.sweep(100);
         vm.prank(admin); f.setTreasury(address(0xEE));
+        vm.prank(admin); acct.sweep(100);
+        assertEq(pay.bal(ledgerTreasury), 100);
+        assertEq(pay.bal(address(0xEE)), 0);
+        assertEq(pay.bal(address(acct)), 0);
+
         vm.prank(admin); LockedSignerAccountV2 spare = f.createPooled(1, EXP);
         pay.credit(address(spare), 50);
+        tok.credit(address(spare), 7);
         vm.prank(admin); LockedSignerAccountV3(address(spare)).sweep(50);
-        assertEq(pay.bal(ledgerTreasury), 50);
-        assertEq(pay.bal(address(0xEE)), 0);
-        // Retired: assigned to the admin itself.
+        assertEq(pay.bal(ledgerTreasury), 150);
+        assertEq(tok.bal(ledgerTreasury), 7);
+        assertEq(tok.bal(address(spare)), 0);
+
         vm.prank(admin); LockedSignerAccountV2 retired = f.createPooled(2, EXP);
         vm.prank(admin); f.assign(retired, admin, 0, 0, 0);
         pay.credit(address(retired), 5);
         vm.prank(admin); LockedSignerAccountV3(address(retired)).sweep(5);
-        assertEq(pay.bal(ledgerTreasury), 55);
+        assertEq(pay.bal(ledgerTreasury), 155);
+    }
+
+    function test_userAndSessionCannotSweepOrRedirect() public {
+        _addSession();
+        pay.credit(address(acct), 20);
+        vm.prank(user);
+        vm.expectRevert(LockedSignerAccountV3.NotAdmin.selector);
+        acct.sweep(20);
+        vm.prank(sess);
+        vm.expectRevert(LockedSignerAccountV3.NotAdmin.selector);
+        acct.sweep(20);
+        vm.expectRevert(abi.encodeWithSelector(LockedSignerAccountV3.CallNotAllowed.selector, address(pay), LPay.withdrawTo.selector));
+        this.exec(userPk, address(pay), abi.encodeCall(LPay.withdrawTo, (address(tok), user, 1)));
+        vm.expectRevert(abi.encodeWithSelector(LockedSignerAccountV3.CallNotAllowed.selector, address(pay), LPay.withdrawTo.selector));
+        this.exec(sessPk, address(pay), abi.encodeCall(LPay.withdrawTo, (address(tok), user, 1)));
+        vm.expectRevert(abi.encodeWithSelector(LockedSignerAccountV3.CallNotAllowed.selector, address(tok), LToken.transfer.selector));
+        this.exec(userPk, address(tok), abi.encodeCall(LToken.transfer, (user, 1)));
+        vm.expectRevert(abi.encodeWithSelector(LockedSignerAccountV3.CallNotAllowed.selector, address(tok), LToken.transfer.selector));
+        this.exec(sessPk, address(tok), abi.encodeCall(LToken.transfer, (sess, 1)));
+        assertEq(pay.bal(user), 0);
+        assertEq(pay.bal(sess), 0);
+    }
+
+    function test_beaconOwnerCanSweepToFixedTreasury() public {
+        address ledger = address(0xD62B);
+        // setUp already credited this assigned account with 100.
+        UpgradeableBeacon beacon = f.beacon();
+        vm.prank(admin);
+        beacon.transferOwnership(ledger);
+        // Compromised or rotated factory admin still cannot redirect: TREASURY is immutable.
+        vm.prank(admin);
+        f.setTreasury(address(0xEE));
+        vm.prank(ledger);
+        acct.sweep(60);
+        assertEq(pay.bal(ledgerTreasury), 60);
+        assertEq(pay.bal(address(0xEE)), 0);
+        assertEq(pay.bal(ledger), 0);
+        // Factory admin can still sweep the remainder after ownership moved to the Ledger.
+        vm.prank(admin);
+        acct.sweep(40);
+        assertEq(pay.bal(ledgerTreasury), 100);
+        assertEq(pay.bal(address(acct)), 0);
+        vm.prank(user);
+        vm.expectRevert(LockedSignerAccountV3.NotAdmin.selector);
+        acct.sweep(1);
     }
 
     function test_adminAddSessionKeyOnlyBeforeFirstExecute() public {

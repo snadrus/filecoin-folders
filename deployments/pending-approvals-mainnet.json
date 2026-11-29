@@ -6,7 +6,7 @@
     {
       "id": "mainnet-beacon-v3-9aaa",
       "title": "Upgrade account beacon to LockedSignerAccountV3",
-      "description": "Point the mainnet UpgradeableBeacon at the V3 implementation deployed 28 Nov 2026. Do not sign this one: a reclaim-enabled V3 is coming (GEL-16) and will replace this implementation address.",
+      "description": "Point the mainnet UpgradeableBeacon at the V3 implementation deployed 28 Nov 2026. Do not sign this one: its TREASURY is the f1 recovery id 0xFf00\u2026399a90, which cannot spend the ERC-20. A reclaim-enabled V3 with TREASURY = sponsor 0xa69A4eF204eA951976bd6bDaCbd932Bbd18B08Db must be deployed first (Andy approval required; do not deploy yet). Estimated new impl deploy: ~183M gas, ~0.00004\u20130.00012 FIL versus ~0.115 FIL on the sponsor. After that deploy, replace this with upgradeTo(newImpl) and Ledger sweep() of the two ready spares' available balances (~2.5 USDFC each; leave the 0.5 lockup until pdpEndEpoch). Do not sweep on the current V2: those funds would go to the f1 treasury and become harder to use.",
       "chainId": 314,
       "target": "0xcF97b581b8e6045173eeA187AbBAF87547e19EC1",
       "value": "0",
@@ -17,7 +17,7 @@
         "equals": "0x9AAa8b22d437130970E28e58bCeFBaFfCA83c8ee"
       },
       "status": "superseded",
-      "statusNote": "superseded, waiting on reclaim-enabled V3"
+      "statusNote": "superseded: TREASURY is the f1 recovery id; waiting on reclaim-enabled V3 (TREASURY = sponsor 0xa69A\u202608Db) after Andy approves the mainnet impl deploy"
     }
   ]
 }

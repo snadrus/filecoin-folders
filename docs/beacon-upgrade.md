@@ -2,37 +2,47 @@
 
 ## V3 (pending: Ledger must sign)
 
-Prefer signing from [TreDeploy Approvals](https://fifolders.scionbase.ai/tredeploy/#approvals) (see `apps/trefolders/README.md`, `deployments/pending-approvals-<network>.json`). The checked-in mainnet `upgradeTo(0x9AAa…c8ee)` entry is superseded until a reclaim-enabled V3 is redeployed.
-
+Prefer signing from [TreDeploy Approvals](https://fifolders.scionbase.ai/tredeploy/#approvals) (see `apps/trefolders/README.md`, `deployments/pending-approvals-<network>.json`). The checked-in mainnet `upgradeTo(0x9AAa…c8ee)` entry is superseded: that implementation's TREASURY is the f1 recovery id, and a reclaim-enabled V3 (TREASURY = sponsor) must be deployed first.
 
 `LockedSignerAccountV3` closes audit C1 and H3: no direct SessionKeyRegistry login by owner or session keys (an SP
-signer could otherwise bill Filecoin Pay), datasets only via `requestDataSet` at FWSS-approved providers, an immutable
-treasury, and `sweep` only on spare/retired accounts. Storage layout is unchanged from V2. The constructor takes
+signer could otherwise bill Filecoin Pay), datasets only via `requestDataSet` at FWSS-approved providers, and an
+immutable treasury. Pre-launch (t142u/t143u), the factory admin or the beacon owner may `sweep` spare, retired, and
+assigned accounts to that treasury; passkey owners and session keys still cannot withdraw or redirect funds. Storage
+layout is unchanged from V2. The constructor takes
 **two** args: `(factory, treasury)`. Implementations are deployed by the `deploy-v3-impl` workflow (one sponsor-key
-tx; it never touches the beacon) and recorded in `deployments/<network>-account-v3.json`.
+tx; it never touches the beacon) and recorded in `deployments/<network>-account-v3.json`. `deploy-v3-impl` defaults
+`TREASURY` to the factory admin (sponsor). On mainnet do not upgrade to `0x9AAa8b22…c8ee` (TREASURY is the f1 id
+`0xFf00…399a90`); wait for a new implementation with `V3_TREASURY=0xa69A4eF204eA951976bd6bDaCbd932Bbd18B08Db`.
 
 The Ledger `0xD62bD538bcEaB1284950E513f6Da796dD790642a` has 0 FIL on both networks: fund it with a little FIL first.
 
-### Calibration (implementation deployed)
+### Calibration (reclaim-enabled implementation deployed; Ledger must still sign upgradeTo)
 
 | | |
 |---|---|
 | Beacon | `0xbF8D1Ff1c632E953c52Cc4a7CdFD81E17374D9fA` |
 | Current implementation (V2) | `0xb7eb10755792992471a60ff91F1D7AdADF0D69CB` |
-| V3 implementation | `0xDa69D34F28C952e18EA7d21Cb54F1138a22d1e9d` (treasury = sponsor `0xEc47…0106`) |
-| Calldata | `0x3659cfe6000000000000000000000000da69d34f28c952e18ea7d21cb54f1138a22d1e9d` |
+| Reclaim-enabled V3 | `0x42bEba4e9e4c1C1aa43135577B93FF3fe9Fc2852` (treasury = sponsor `0xEc476AB8366a22fCafa2B7559638FE10b44E0106`) |
+| Superseded earlier V3 | `0xDa69D34F28C952e18EA7d21Cb54F1138a22d1e9d` (do not upgrade to this) |
+| Calldata | `0x3659cfe600000000000000000000000042beba4e9e4c1c1aa43135577b93ff3fe9fc2852` |
+| Deploy tx | `0xde22c78bfc3191545e848e58ba8bb67ae1a2d235cc0ccd9abc0e3a991dff1401` (29 Nov 2026, 9:57 AM CT) |
+
+Sign from [TreDeploy Approvals](https://cal.scionbase.ai/tredeploy/#approvals) or:
 
 ```sh
-cast send 0xbF8D1Ff1c632E953c52Cc4a7CdFD81E17374D9fA "upgradeTo(address)" 0xDa69D34F28C952e18EA7d21Cb54F1138a22d1e9d \
+cast send 0xbF8D1Ff1c632E953c52Cc4a7CdFD81E17374D9fA "upgradeTo(address)" 0x42bEba4e9e4c1C1aa43135577B93FF3fe9Fc2852 \
   --rpc-url https://api.calibration.node.glif.io/rpc/v1 --chain 314159 \
   --ledger --from 0xD62bD538bcEaB1284950E513f6Da796dD790642a
 ```
 
 ### Mainnet
 
-1. Run the `deploy-v3-impl` workflow with `network=mainnet` (treasury defaults to `factory.treasury()` =
-   `0xFf00000000000000000000000000000000399a90`). Commit the `mainnet-account-v3` artifact to `deployments/`.
-2. From the Ledger on chain 314:
+Do not deploy or upgrade on mainnet until Andy approves. The already-deployed `0x9AAa8b22…c8ee` has the wrong
+TREASURY and is marked superseded on TreDeploy Approvals. After approval, run `deploy-v3-impl` with
+`V3_TREASURY=0xa69A4eF204eA951976bd6bDaCbd932Bbd18B08Db` (the sponsor; also the script default), commit
+`deployments/mainnet-account-v3.json`, and add the Ledger `upgradeTo` plus spare `sweep` calls to
+`deployments/pending-approvals-mainnet.json`. A fresh implementation deploy is about 183M gas,
+~0.00004–0.00012 FIL (sponsor holds ~0.115 FIL). Then from the Ledger on chain 314 (or TreDeploy Approvals):
 
 ```sh
 cast send 0xcF97b581b8e6045173eeA187AbBAF87547e19EC1 "upgradeTo(address)" "$V3_IMPL" \

@@ -21,8 +21,10 @@ const factoryAbi = parseAbi(["function beacon() view returns (address)", "functi
 const beaconAbi = parseAbi(["function owner() view returns (address)", "function upgradeTo(address newImplementation)"]);
 const read = (fn: "beacon" | "implementation" | "treasury" | "admin") => pub.readContract({ address: factory, abi: factoryAbi, functionName: fn }) as Promise<Address>;
 const [beacon, current, factoryTreasury, admin] = await Promise.all([read("beacon"), read("implementation"), read("treasury"), read("admin")]);
-// The V3 treasury is fixed in the implementation; default to the factory's current treasury.
-const treasury = getAddress(process.env.V3_TREASURY ?? factoryTreasury);
+// TREASURY is immutable in the implementation. Default to the factory admin (the sponsor),
+// not factory.treasury(): on mainnet that is the f1 recovery masked-id, which cannot spend
+// the ERC-20. Override with V3_TREASURY when a different operational treasury is intended.
+const treasury = getAddress(process.env.V3_TREASURY ?? admin);
 const owner = getAddress((await pub.readContract({ address: beacon, abi: beaconAbi, functionName: "owner" })) as Address);
 
 const artifact = JSON.parse(readFileSync(new URL("../../../contracts/out/LockedSignerAccountV3.sol/LockedSignerAccountV3.json", import.meta.url), "utf8"));

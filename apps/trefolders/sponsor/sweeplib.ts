@@ -23,7 +23,7 @@ export function explorerTx(network: SponsorNetwork, hash: string): string {
   return `${network === "mainnet" ? "https://filfox.info/en/message/" : "https://calibration.filfox.info/en/message/"}${hash}`;
 }
 
-export async function sweepAccount(pub: PublicClient, relayer: Relayer, account: Address, network: SponsorNetwork): Promise<SweepResult> {
+export async function sweepAccount(pub: PublicClient, relayer: Relayer, account: Address, network: SponsorNetwork, opts: { includeAssigned?: boolean } = {}): Promise<SweepResult> {
   const contracts = chainFor(network).contracts as unknown as Record<string, { address: Address }>;
   const usdfc = contracts.usdfc!.address;
   const pay = contracts.filecoinPay!.address;
@@ -37,12 +37,13 @@ export async function sweepAccount(pub: PublicClient, relayer: Relayer, account:
     ]);
     // Funds go to the factory treasury (the sponsor, or the operator's recovery address once set via setTreasury).
     if (admin !== relayer.address) return { ...base, outcome: `skip: admin ${admin} treasury ${treasury}` };
-    // Only spare (unassigned) or retired (owned by the sponsor) accounts: never a customer's account (M2/H3).
+    // Default: only spare (unassigned) or retired (owned by the sponsor) accounts.
+    // includeAssigned: pre-launch reclaim (t142u/t143u) of assigned accounts; still admin-only, still to treasury.
     const [unassigned, owner] = await Promise.all([
       pub.readContract({ address: account, abi: acctAbi, functionName: "unassigned" }),
       pub.readContract({ address: account, abi: acctAbi, functionName: "owner" }),
     ]);
-    if (!unassigned && owner.toLowerCase() !== relayer.address.toLowerCase()) return { ...base, outcome: `skip: assigned to ${owner}` };
+    if (!opts.includeAssigned && !unassigned && owner.toLowerCase() !== relayer.address.toLowerCase()) return { ...base, outcome: `skip: assigned to ${owner}` };
     base.treasury = treasury;
   } catch {
     return { ...base, outcome: "skip: not a LockedSignerAccount" };
