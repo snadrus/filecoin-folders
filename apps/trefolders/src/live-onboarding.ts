@@ -127,6 +127,7 @@ import {
   MAINNET_RPC,
   ensureChain,
   observeRegistry,
+  pickOpenVolumeName,
   type ChainChoice,
   type Session,
 } from "./session.js";
