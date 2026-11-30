@@ -64,7 +64,7 @@ import {
   type AlertThresholds,
   type BalanceAlertRecord,
 } from "./balance-alerts.js";
-import { ASSIGN_GAS, assignGasLimit, isOutOfGasRevert } from "./assign-gas.js";
+import { ASSIGN_GAS, assignGasLimit, isOutOfGasRevert, shouldEstimateAssignGas } from "./assign-gas.js";
 
 const ZERO32 = `0x${"0".repeat(64)}` as Hex;
 const ZERO_ADDRESS = getAddress(`0x${"0".repeat(40)}`);
@@ -1058,8 +1058,14 @@ export function createSponsorCore(config: SponsorConfig, deps: SponsorDeps = {})
   }
 
   async function gasForAssign(data: Hex, previous?: bigint): Promise<bigint> {
+    // First send: use the 500M floor immediately. eth_estimateGas on Glif has stalled for tens of
+    // seconds to minutes and left "register session key" spinning (t163u). Retry after OOG still estimates.
+    if (!shouldEstimateAssignGas(previous)) return assignGasLimit(undefined, previous);
     try {
-      const estimate = await pub.estimateGas({ account: relayer.address, to: config.factory, data } as never);
+      const estimate = await Promise.race([
+        pub.estimateGas({ account: relayer.address, to: config.factory, data } as never),
+        new Promise<never>((_, reject) => setTimeout(() => reject(new Error("assign estimate timeout")), 5_000)),
+      ]);
       return assignGasLimit(estimate, previous);
     } catch (error) {
       console.warn("[sponsor] assign estimate", error);

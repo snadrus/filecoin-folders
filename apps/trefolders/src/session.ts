@@ -22,18 +22,27 @@ export const CALIBRATION_FROM_BLOCK = 4207373n;
 export const CALIBRATION_RPC = "https://api.calibration.node.glif.io/rpc/v1";
 export const MAINNET_RPC = "https://api.node.glif.io/rpc/v1";
 export const E2E_OWNER = "0xf39Fd6e51aad88F6F4ce6aB8827279cffFb92266" as Address;
-export const DEFAULT_VOLUME = "My Drive";
+import {
+  DEFAULT_VOLUME,
+  DEFAULT_VOLUME_LABEL,
+  PRIVATE_VOLUME_SUFFIX,
+  unsuffixedVolumeName,
+  volumeLabel,
+  volumeStorageName,
+  volumeRegistryNameCandidates,
+  pickOpenVolumeName,
+} from "./volume-names.js";
+export {
+  DEFAULT_VOLUME,
+  DEFAULT_VOLUME_LABEL,
+  PRIVATE_VOLUME_SUFFIX,
+  unsuffixedVolumeName,
+  volumeLabel,
+  volumeStorageName,
+  volumeRegistryNameCandidates,
+  pickOpenVolumeName,
+};
 
-/** The default volume is stored as "My Drive" (storage key, unchanged); users see "My Folders". */
-export function volumeLabel(name: string): string {
-  return name === "My Drive" ? "My Folders" : name;
-}
-
-/** Map the displayed default name back to the storage key so existing datasets still open. */
-export function volumeStorageName(label: string): string {
-  const name = label.trim();
-  return !name || name === "My Folders" ? "My Drive" : name;
-}
 export const DEFAULT_FELARUMI = "./trepen/";
 export const DEFAULT_FELANUMIO = "./tregrid/";
 
@@ -207,11 +216,12 @@ export async function connectInjected(options: {
 }
 
 export function storedVolumeName(): string {
-  return readNamespacedStorage("fifolders:volume-name") || localStorage.getItem("fifolders:volume-name") || DEFAULT_VOLUME;
+  const raw = readNamespacedStorage("fifolders:volume-name") || localStorage.getItem("fifolders:volume-name") || DEFAULT_VOLUME;
+  return volumeStorageName(raw);
 }
 
 export function storeVolumeName(name: string): void {
-  writeNamespacedStorage("fifolders:volume-name", name);
+  writeNamespacedStorage("fifolders:volume-name", volumeStorageName(name));
 }
 
 export function storedEncrypt(chain: ChainChoice, owner: string, volume: string): boolean {

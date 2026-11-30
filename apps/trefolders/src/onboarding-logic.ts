@@ -223,17 +223,20 @@ export async function waitForSessionLogin(input: {
   sleep?: (ms: number) => Promise<void>;
   timeoutMs?: number;
   intervalMs?: number;
+  onWait?: (elapsedSec: number) => void;
 }): Promise<void> {
   const nowSec = input.nowSec ?? (() => BigInt(Math.floor(Date.now() / 1000)));
   const sleep = input.sleep ?? ((ms: number) => new Promise<void>((resolve) => setTimeout(resolve, ms)));
   const timeoutMs = input.timeoutMs ?? 180_000;
   const intervalMs = input.intervalMs ?? 2_000;
-  const deadline = Date.now() + timeoutMs;
+  const started = Date.now();
+  const deadline = started + timeoutMs;
   for (;;) {
     const expiries = await input.expiries().catch(() => [0n] as const);
     if (sessionGateFromExpiries(expiries, nowSec()) !== "expired") return;
     const left = deadline - Date.now();
     if (left <= 0) throw new Error(SESSION_NOT_LANDED_ERROR);
+    input.onWait?.(Math.round((Date.now() - started) / 1000));
     await sleep(Math.min(intervalMs, left));
   }
 }

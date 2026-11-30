@@ -1,9 +1,18 @@
-import { folderCommitPermission } from "fil-folders";
+import { MemoryRegistry, folderCommitPermission, namespaceId, volumeKey } from "fil-folders";
+import type { Address } from "viem";
 import { afterEach, describe, expect, it } from "vitest";
 import { DriveApp } from "../src/drive-app.js";
 import { createMockOnboarding } from "../src/mock-onboarding.js";
 import { datasetVisibilityFor, prepareOnboarding, resumeOnboarding } from "../src/onboarding-controller.js";
-import { volumeLabel, volumeStorageName } from "../src/session.js";
+import { privateVolumeName } from "../src/private/private-volume.js";
+import {
+  pickOpenVolumeName,
+  storeVolumeName,
+  storedVolumeName,
+  volumeLabel,
+  volumeRegistryNameCandidates,
+  volumeStorageName,
+} from "../src/session.js";
 import { opsStorageKey } from "../src/ops.js";
 import {
   SESSION_PERMISSION_ERROR,
@@ -524,6 +533,46 @@ describe("default volume display name", () => {
     expect(volumeStorageName("My Folders")).toBe("My Drive");
     expect(volumeStorageName("")).toBe("My Drive");
     expect(volumeStorageName("Work")).toBe("Work");
+    expect(volumeStorageName("My Folders (private)")).toBe("My Drive");
+    expect(volumeStorageName("My Drive (private)")).toBe("My Drive");
+    expect(volumeLabel("My Drive (private)")).toBe("My Folders (private)");
+    expect(privateVolumeName("My Folders")).toBe("My Drive (private)");
+    expect(privateVolumeName("My Folders (private)")).toBe("My Drive (private)");
+    expect(privateVolumeName("My Drive")).toBe("My Drive (private)");
+    expect(volumeRegistryNameCandidates("My Folders", true)).toEqual(["My Drive (private)", "My Folders (private)"]);
+  });
+
+  it("normalizes a leaked display name when reading the stored volume", () => {
+    localStorage.setItem("fifolders:volume-name", "My Folders");
+    storeVolumeName("My Folders (private)");
+    expect(storedVolumeName()).toBe("My Drive");
+  });
+
+  it("opens the misnamed My Folders (private) head written by the display-name leak (t163u)", async () => {
+    const owner = "0xf4ef141a4c27495fb6f2442d5476e18ba321b5af" as Address;
+    const registry = new MemoryRegistry(owner);
+    const piece = new Uint8Array(32).fill(7);
+    await registry.commit({
+      owner,
+      ns: namespaceId(),
+      key: volumeKey("My Folders (private)"),
+      pieceCid: piece,
+      prevPieceCid: new Uint8Array(),
+    });
+    const name = await pickOpenVolumeName({
+      registry,
+      owner,
+      volumeName: "My Drive",
+      privateName: "My Drive (private)",
+    });
+    expect(name).toBe("My Folders (private)");
+    const empty = await pickOpenVolumeName({
+      registry: new MemoryRegistry(owner),
+      owner,
+      volumeName: "My Folders",
+      privateName: "My Drive (private)",
+    });
+    expect(empty).toBe("My Drive (private)");
   });
 
   it("the connect form labels the default volume My Folders", async () => {
@@ -539,23 +588,28 @@ describe("default volume display name", () => {
     await settle(app);
     const input = root.querySelector<HTMLInputElement>("[data-testid=volume-name]");
     expect(input?.value).toBe("My Folders");
+    // Re-render must not copy the display label into the storage/registry name (t163u).
+    expect(app.volumeName).toBe("My Drive");
   });
 });
 
 describe("waitForSessionLogin", () => {
   it("returns once SKR expiries are live", async () => {
     let reads = 0;
+    const waits: number[] = [];
     await waitForSessionLogin({
       nowSec: () => 1_700_000_000n,
       timeoutMs: 1_000,
       intervalMs: 1,
       sleep: async () => undefined,
+      onWait: (elapsed) => waits.push(elapsed),
       expiries: async () => {
         reads += 1;
         return reads < 3 ? [0n] : [1_800_000_000n, 1_800_000_000n];
       },
     });
     expect(reads).toBe(3);
+    expect(waits.length).toBeGreaterThan(0);
   });
 
   it("throws a terminal error instead of looping when the session never lands", async () => {

@@ -136,14 +136,20 @@ export function rememberedCheckoutSession(): string | null {
 
 /** After Stripe redirects back: wait until the sponsor has applied the payment (pool handover is one tx). */
 export async function waitForCredit(
-
   sessionId: string,
-  opts: { timeoutMs?: number; intervalMs?: number; chain?: ChainChoice } = {},
+  opts: {
+    timeoutMs?: number;
+    intervalMs?: number;
+    chain?: ChainChoice;
+    onProgress?: (status: { status?: string; finality?: string | null; account?: Address }, elapsedSec: number) => void;
+  } = {},
 ): Promise<{ status: string; account?: Address; finality?: string | null }> {
-  const end = Date.now() + (opts.timeoutMs ?? 15 * 60_000);
+  const started = Date.now();
+  const end = started + (opts.timeoutMs ?? 15 * 60_000);
   for (;;) {
     const status = await sponsoredCreditStatus(sessionId, opts.chain);
-    // Ready when the sponsor has broadcast prepareSession + factory.assign (later pending means unwind).
+    opts.onProgress?.(status, Math.round((Date.now() - started) / 1000));
+    // Ready when the sponsor has bound a spare (status done) or included the assign.
     if (creditLooksReady(status)) return status;
     if (status.status === "failed" || status.status === "unknown" || status.status === "refunded" || Date.now() > end) return status;
     await new Promise((resolve) => setTimeout(resolve, opts.intervalMs ?? 1_000));

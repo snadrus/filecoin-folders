@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { ASSIGN_GAS, ASSIGN_GAS_MAX, assignGasLimit, isOutOfGasRevert } from "../sponsor/assign-gas.js";
+import { ASSIGN_GAS, ASSIGN_GAS_MAX, assignGasLimit, isOutOfGasRevert, shouldEstimateAssignGas } from "../sponsor/assign-gas.js";
 
 describe("assign gas (r5q / R-PAY-01 follow-up)", () => {
   it("the floor clears the 2026-11-29 Calibration estimate of 338.7M", () => {
@@ -25,5 +25,12 @@ describe("assign gas (r5q / R-PAY-01 follow-up)", () => {
     expect(isOutOfGasRevert({ gasUsed: 248_242_382n, gasLimit: 250_000_000n })).toBe(true);
     expect(isOutOfGasRevert({ gasUsed: 100_000_000n, gasLimit: 250_000_000n })).toBe(false);
     expect(isOutOfGasRevert({ error: "execution reverted: NotAdmin" })).toBe(false);
+  });
+
+  it("skips eth_estimateGas on the first assign and only estimates when retrying a previous cap (t163u)", () => {
+    expect(shouldEstimateAssignGas()).toBe(false);
+    expect(shouldEstimateAssignGas(0n)).toBe(false);
+    expect(shouldEstimateAssignGas(ASSIGN_GAS)).toBe(true);
+    expect(assignGasLimit()).toBe(ASSIGN_GAS);
   });
 });

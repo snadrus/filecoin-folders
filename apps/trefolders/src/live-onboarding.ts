@@ -202,21 +202,33 @@ export function createLiveOnboarding(options: LiveOnboardingOptions = {}): Onboa
   let checkoutSessionId: string | null = rememberedCheckoutSession();
   let sponsoredCreditReady = false;
 
+  function handoverProgress(status: { account?: string | null; finality?: string | null; status?: string } | undefined, elapsedSec = 0): string {
+    const wait = elapsedSec > 0 ? ` ${elapsedSec}s elapsed (Filecoin is about 30s per block).` : "";
+    if (!status?.account) return `Binding your storage account…${wait}`;
+    if (status.finality === "sent") return `Waiting for Filecoin to confirm your account…${wait}`;
+    if (creditReturnedToPending(status)) return `Resubmitting account setup…${wait}`;
+    return `Registering this browser on Filecoin…${wait}`;
+  }
+
   function followHandover(sessionId: string, account?: string | null, finality?: string | null): void {
     const handoverId = `handover:${sessionId}`;
     const sessionOpId = `session-key:${sessionId}`;
+    const started = Date.now();
     const mark = (state: "sent" | "retrying" | "confirmed" | "failed", detail?: string) => {
       trackSponsoredOp({ id: handoverId, kind: "handover", label: "Set up storage account", state, detail });
       trackSponsoredOp({ id: sessionOpId, kind: "session", label: "Register session key", state, detail });
+      if (detail && state !== "confirmed" && state !== "failed") reportLoadStep(detail);
     };
     if (creditHandoverConfirmed({ finality })) {
       mark("confirmed");
       return;
     }
-    mark("sent", account ? "Broadcast" : "Sending");
+    mark("sent", handoverProgress({ account, finality }));
     const tick = async () => {
       const status = await sponsoredCreditStatus(sessionId).catch(() => undefined);
+      const elapsedSec = Math.round((Date.now() - started) / 1000);
       if (!status) {
+        reportLoadStep(`Checking account setup… ${elapsedSec}s`);
         setTimeout(() => void tick(), 2000);
         return;
       }
@@ -228,8 +240,8 @@ export function createLiveOnboarding(options: LiveOnboardingOptions = {}): Onboa
         mark("failed", "Account setup failed");
         return;
       }
-      if (creditReturnedToPending(status)) mark("retrying", "Resubmitting account setup");
-      else mark(status.finality === "sent" ? "sent" : "retrying");
+      if (creditReturnedToPending(status)) mark("retrying", handoverProgress(status, elapsedSec));
+      else mark(status.finality === "sent" ? "sent" : "retrying", handoverProgress(status, elapsedSec));
       setTimeout(() => void tick(), 2000);
     };
     void tick();
@@ -316,7 +328,10 @@ export function createLiveOnboarding(options: LiveOnboardingOptions = {}): Onboa
       if (params.get("checkout") !== "success" || !sessionId) return;
       checkoutSessionId = sessionId;
       rememberCheckoutSession(sessionId);
-      const status = await waitForCredit(sessionId).catch(() => undefined);
+      reportLoadStep("Applying your payment…");
+      const status = await waitForCredit(sessionId, {
+        onProgress: (current, elapsedSec) => reportLoadStep(handoverProgress(current, elapsedSec)),
+      }).catch(() => undefined);
       if (status && creditLooksReady(status) && status.account) {
         sponsoredCreditReady = true;
         payer = getAddress(status.account);
@@ -1050,6 +1065,8 @@ export function createLiveOnboarding(options: LiveOnboardingOptions = {}): Onboa
         };
         reportLoadStep("Reading your folders from Filecoin…");
         const opened = await openSponsoredVolume({
+          pickVolumeName: ({ registry, owner, volumeName, privateName }) =>
+            pickOpenVolumeName({ registry, owner, volumeName, privateName }),
           chain: input.chain,
           volumeName: input.volumeName,
           datasetId: datasetId || undefined,
@@ -1196,7 +1213,12 @@ export function createLiveOnboarding(options: LiveOnboardingOptions = {}): Onboa
         storage,
         registry: observed.registry,
         owner: address,
-        name: privateParts?.name ?? input.volumeName,
+        name: await pickOpenVolumeName({
+          registry: observed.registry,
+          owner: address,
+          volumeName: input.volumeName,
+          privateName: privateParts?.name ?? null,
+        }),
         encryption: privateParts
           ? privateParts.encryption
           : input.encrypt
@@ -1424,6 +1446,7 @@ export function createLiveOnboarding(options: LiveOnboardingOptions = {}): Onboa
     if (!payer || !stored) return;
     await waitForSessionLogin({
       expiries: () => onchainExpiries(choice, stored.sessionAddress),
+      onWait: (elapsedSec) => reportLoadStep(`Registering this browser on Filecoin… ${elapsedSec}s elapsed (about 30s per block).`),
     });
   }
 

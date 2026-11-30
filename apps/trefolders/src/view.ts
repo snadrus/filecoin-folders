@@ -388,9 +388,12 @@ function renderSetup(model: ViewModel): string {
     ? `<p class="status ok" data-testid="payment-status">Storage payment ready</p>`
     : `<button class="primary" type="button" data-testid="fix-payments" data-action="fix-payments">Enable storage payment</button>
        <p class="note">${escapeHtml(model.costs.depositNote)}</p>`;
+  const waitingSetup = model.setupStep?.action === "wait-setup";
   const session = panel.sessionReady
     ? `<p class="status ok" data-testid="session-status">Session key ready${panel.sessionExpiry ? ` until ${escapeHtml(panel.sessionExpiry)}` : ""}</p>
        <button type="button" data-testid="session-refresh" data-action="refresh-session">Refresh session key</button>`
+    : waitingSetup || isSponsored()
+    ? `<p class="status" data-testid="session-status" role="status"><span class="spinner" aria-hidden="true"></span> ${escapeHtml(model.setupStep?.label || model.loadStep || "Registering this browser on Filecoin…")}</p>`
     : `<button class="primary" type="button" data-testid="authorize-session" data-action="authorize">Authorize session key</button>
        <p class="note">One wallet confirmation. Uploads and registry commits then stay in the browser.</p>`;
   const datasets = panel.datasets
@@ -993,9 +996,11 @@ function renderAccount(model: ViewModel): string {
       ${panel.sessionReady
         ? `<button type="button" data-action="refresh-session" data-testid="session-refresh">Refresh session key</button>
            <button type="button" data-action="refund-session" data-testid="refund-session" title="Send the session key's leftover tFIL/FIL back to your wallet and forget the key in this browser">${isSponsored() ? "Disconnect session" : "Disconnect session and refund"}</button>`
+        : step?.action === "wait-setup" || isSponsored()
+        ? `<p class="account-line status" data-testid="setup-wait" role="status"><span class="spinner" aria-hidden="true"></span> ${escapeHtml(step?.label || "Finishing account setup on Filecoin…")}</p>`
         : `<button type="button" class="primary slim" data-action="authorize" data-testid="authorize-session">${escapeHtml(step?.action === "authorize" ? step.label : "Authorize session key")}</button>
            <p class="note" data-testid="session-lazy-note">Not needed to browse. Your first save asks for it (1 signature).</p>`}
-      ${step && step.action !== "fix-payments" && step.action !== "authorize" ? `<button type="button" class="primary slim" data-action="${step.action}" data-testid="setup-step">${escapeHtml(step.label)}</button>` : ""}
+      ${step && step.action !== "fix-payments" && step.action !== "authorize" && step.action !== "wait-setup" ? `<button type="button" class="primary slim" data-action="${step.action}" data-testid="setup-step">${escapeHtml(step.label)}</button>` : ""}
       ${datasetVisibilityPicker()}
       <button type="button" data-action="create-dataset" data-testid="create-dataset">Create dataset</button>
       <p class="note">${escapeHtml(model.costs.datasetNote)}</p>

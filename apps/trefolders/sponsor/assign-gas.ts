@@ -30,3 +30,8 @@ export function isOutOfGasRevert(input: { error?: string; gasUsed?: bigint; gasL
   }
   return false;
 }
+
+/** First assign uses the {@link ASSIGN_GAS} floor (Calibration is ~30s/epoch; Glif estimate can stall for minutes). Estimate only when retrying after a previous cap. */
+export function shouldEstimateAssignGas(previous?: bigint): boolean {
+  return previous != null && previous > 0n;
+}

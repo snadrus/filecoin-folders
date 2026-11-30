@@ -209,6 +209,11 @@ export interface OpenSponsoredVolumeOptions {
    * with, or null for a public data set. The app supplies this (it holds the Keysmith signer); nothing here sees keys.
    */
   privateVolume?: (ctx: { synapse: Synapse; datasetId: string }) => Promise<PrivateVolumeParts | null>;
+  /**
+   * After the registry is built (and a private volume name is known), pick the on-chain volume
+   * name to open. Used to adopt a head written under a legacy or mis-labeled key.
+   */
+  pickVolumeName?: (ctx: { registry: Registry; owner: Address; volumeName: string; privateName: string | null }) => Promise<string>;
 }
 
 export interface PrivateVolumeParts {
@@ -270,7 +275,11 @@ export async function openSponsoredVolume(opts: OpenSponsoredVolumeOptions): Pro
   if (opts.wrapRegistry) registry = opts.wrapRegistry(registry);
   ({ storage, registry } = withHandoverCalls(storage, registry));
 
-  const volume = await openVolume({ storage, registry, owner: payer, name: privateParts?.name ?? volumeName, encryption: privateParts?.encryption ?? opts.encryption });
+  const defaultName = privateParts?.name ?? volumeName;
+  const name = opts.pickVolumeName
+    ? await opts.pickVolumeName({ registry, owner: payer, volumeName, privateName: privateParts?.name ?? null })
+    : defaultName;
+  const volume = await openVolume({ storage, registry, owner: payer, name, encryption: privateParts?.encryption ?? opts.encryption });
   privateParts?.opened?.(volume);
   const identity = opts.identity;
   const signer = identity ? sponsorSignerFor(payer, identity, chain) : sessionSponsorSigner(payer, stored.privateKey);

@@ -2407,7 +2407,8 @@ export class DriveApp {
     const root = this.root;
     if (!root) return;
     const volume = root.querySelector<HTMLInputElement>("[data-testid=volume-name]");
-    if (volume) this.volumeName = volume.value;
+    // The input shows the display label ("My Folders"); never let that leak into the registry key.
+    if (volume) this.volumeName = volumeStorageName(volume.value);
     const encrypt = root.querySelector<HTMLInputElement>("[data-testid=encrypt]");
     if (encrypt) this.encryptPref = encrypt.checked;
     const search = root.querySelector<HTMLInputElement>("[data-testid=search]");
@@ -2873,6 +2874,7 @@ export class DriveApp {
     const id = this.beginOp({ kind: "commit", label: `Add ${items.length} Filecoin Drive ${items.length === 1 ? "file" : "files"} to your folders`, stage: "saving", volume: this.volumeName });
     const ok = await this.run(async () => {
       await withWalletIntent(INTENTS.adopt(items.length), () => this.volume!.adopt(items));
+      await this.volume!.settled();
       this.#draft = null;
       this.#baseline = null;
     });
@@ -3124,6 +3126,12 @@ export class DriveApp {
   private readOnlyStep(): { action: string; label: string } | null {
     const panel = this.panel;
     if (!panel) return { action: "readonly-connect", label: intentText(INTENTS.connect) };
+    // Sponsored checkout: payments and the session key are already on the spare / being registered
+    // by factory.assign. A "Allow storage payments" / "Register session key" button would spin
+    // with no work for the user to do (t163u). Progress is shown on the load step and activity row.
+    if (isSponsored() && (!panel.paymentsReady || !panel.sessionReady)) {
+      return { action: "wait-setup", label: this.loadStep || "Finishing account setup on Filecoin…" };
+    }
     if (!panel.paymentsReady) return { action: "fix-payments", label: intentText(INTENTS.approvePayments) };
     if (!panel.selectedDatasetId) return { action: "create-dataset", label: intentText(INTENTS.createDataset) };
     if (!panel.sessionReady) return { action: "authorize", label: intentText(sessionIntent()) };
@@ -3207,11 +3215,23 @@ export class DriveApp {
     const ok = await this.run(async () => {
       // Pieces the live tree used before a Delete forever: the ones it releases are removed now.
       const before = ops.some((op) => op.op === "rm") ? new Set(await this.volume!.referencedPieces().catch(() => [] as string[])) : null;
-      await withWalletIntent(INTENTS.save(ops.length), () =>
-        this.volume!.tx(async (draft) => {
-          await replayStaged(draft, ops);
-        }),
-      );
+      let rolled = "";
+      const onRoll = (event: Event) => {
+        rolled = String((event as CustomEvent<{ error?: string }>).detail?.error ?? "Save was rolled back");
+      };
+      if (typeof window !== "undefined") window.addEventListener(SAVE_ROLLED_BACK_EVENT, onRoll);
+      try {
+        await withWalletIntent(INTENTS.save(ops.length), () =>
+          this.volume!.tx(async (draft) => {
+            await replayStaged(draft, ops);
+          }),
+        );
+        // Uploads must not show completed until the registry commit is confirmed (t163u).
+        await this.volume!.settled();
+        if (rolled) throw new Error(rolled);
+      } finally {
+        if (typeof window !== "undefined") window.removeEventListener(SAVE_ROLLED_BACK_EVENT, onRoll);
+      }
       for (const op of ops) {
         if (op.op !== "put") continue;
         try {

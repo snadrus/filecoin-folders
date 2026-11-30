@@ -10,6 +10,7 @@
  */
 import type { Address, Hex } from "viem";
 import type { Storage, Volume } from "fil-folders";
+import { PRIVATE_VOLUME_SUFFIX, volumeStorageName } from "../volume-names.js";
 import {
   Keysmith,
   createCredential,
@@ -42,7 +43,7 @@ export const PRIVATE_INTENTS = {
 
 /** Volume name used in the registry for the private volume of a private data set (kept apart from public ones). */
 export function privateVolumeName(volumeName: string): string {
-  return `${volumeName} (private)`;
+  return `${volumeStorageName(volumeName)}${PRIVATE_VOLUME_SUFFIX}`;
 }
 
 /** Metadata for a new private data set: only read=restricted and foc/enc=1 (key id / check go in the piece FEE header). */

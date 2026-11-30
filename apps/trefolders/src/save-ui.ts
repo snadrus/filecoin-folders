@@ -1,6 +1,6 @@
-// A 2026-11-28: saves show as soon as the piece is parked and the commit is broadcast; the chain confirms in the
-// background. Failed steps retry with backoff, saves unfinished at reload resume from IndexedDB, and a save that cannot
-// complete is rolled back visibly (toast + the tree refreshes).
+// The tree may update once a piece is parked and the commit is broadcast, but the upload row and activity stay
+// "saving" until the registry commit is confirmed on chain (`volume.settled()`). Failed steps retry with backoff,
+// saves unfinished at reload resume from IndexedDB, and a save that cannot complete is rolled back visibly.
 import type { PendingSave, PendingSaveStore, SaveEvent, Volume } from "fil-folders";
 import { configuredNetwork, namespacedStorageKey, trackSponsoredOp, type ChainChoice } from "@trefolders/sponsored-client";
 
