@@ -91,6 +91,20 @@ if (missing.length) {
   console.error(missing.join("\n"));
   process.exit(1);
 }
+
+const headersFile = path.join(dist, "_headers");
+if (!fs.existsSync(headersFile)) {
+  console.error("missing dist/_headers (Cloudflare Pages anti-framing rules)");
+  process.exit(1);
+}
+const headersText = fs.readFileSync(headersFile, "utf8");
+for (const need of ["frame-ancestors 'self'", "X-Frame-Options: SAMEORIGIN", "/wallet/", "! X-Frame-Options", "! Content-Security-Policy"]) {
+  if (!headersText.includes(need)) {
+    console.error(`dist/_headers missing ${need}`);
+    process.exit(1);
+  }
+}
+
 console.log(`verified ${routes.join(", ")} with no missing assets`);
 
 function typeOf(file) {
