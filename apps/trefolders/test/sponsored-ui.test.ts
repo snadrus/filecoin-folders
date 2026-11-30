@@ -89,20 +89,31 @@ describe("gasless UI (sponsor configured)", () => {
   beforeEach(() => vi.stubEnv("VITE_SPONSOR_URL", "https://sponsor.example"));
   afterEach(() => vi.unstubAllEnvs());
 
-  it("sign-in: connect a limited wallet by default; a full wallet sits under a collapsed Connect full wallet section", () => {
+  it("landing leads with sign-in; creating a named volume is second; a full wallet stays last and collapsed", () => {
     const choices = [
-      { rdns: PASSKEY_NEW, name: "Create a passkey" },
-      { rdns: PASSKEY_EXISTING, name: "Use an existing passkey" },
+      { rdns: PASSKEY_NEW, name: "Create a new volume" },
+      { rdns: PASSKEY_EXISTING, name: "Sign in with your passkey" },
       { rdns: "io.metamask", name: "MetaMask" },
     ];
-    const root = mount(renderApp(model({ wallets: choices, walletRdns: PASSKEY_NEW })));
-    const create = root.querySelector<HTMLButtonElement>("[data-testid=passkey-new]")!;
-    expect(create.className).toBe("primary");
-    expect(create.textContent).toBe("Connect limited wallet");
-    expect([create.name, create.value, create.type]).toEqual(["wallet", PASSKEY_NEW, "submit"]);
-    expect(root.querySelector<HTMLButtonElement>("[data-testid=passkey-existing]")!.value).toBe(PASSKEY_EXISTING);
-    expect(root.querySelector("[data-testid=passkey-continue]")).toBeNull();
+    const root = mount(renderApp(model({ wallets: choices, walletRdns: PASSKEY_EXISTING, volumeName: "My Drive" })));
+    expect(root.querySelector(".lede")!.textContent).toMatch(/^Sign in/);
+    const signIn = root.querySelector("[data-testid=passkey-signin]")!;
+    const create = root.querySelector("[data-testid=create-volume]")!;
     const advanced = root.querySelector<HTMLDetailsElement>("[data-testid=advanced]")!;
+    expect(signIn.compareDocumentPosition(create) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    expect(create.compareDocumentPosition(advanced) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    const existing = root.querySelector<HTMLButtonElement>("[data-testid=passkey-existing]")!;
+    expect(existing.className).toBe("primary");
+    expect(existing.textContent).toBe("Sign in with your passkey");
+    expect([existing.name, existing.value, existing.type]).toEqual(["wallet", PASSKEY_EXISTING, "submit"]);
+    expect(root.querySelector("[data-testid=passkey-continue]")).toBeNull();
+    expect(create.contains(root.querySelector("[data-testid=volume-name]"))).toBe(true);
+    expect(root.querySelector<HTMLInputElement>("[data-testid=volume-name]")!.value).toBe("My Folders");
+    const make = root.querySelector<HTMLButtonElement>("[data-testid=passkey-new]")!;
+    expect(make.className).toBe("");
+    expect(make.textContent).toBe("Create a new volume");
+    expect([make.name, make.value, make.type]).toEqual(["wallet", PASSKEY_NEW, "submit"]);
+    expect(signIn.contains(make)).toBe(false);
     expect(advanced.open).toBe(false);
     expect(advanced.querySelector("summary")!.textContent).toBe("Connect full wallet");
     expect([...advanced.querySelectorAll<HTMLOptionElement>("[data-testid=wallet-pick] option")].map((o) => o.value)).toEqual(["io.metamask"]);
@@ -113,9 +124,15 @@ describe("gasless UI (sponsor configured)", () => {
   it("sign-in: a passkey saved on this device is the one-tap default", () => {
     const root = mount(renderApp(model({ wallets: [{ rdns: PASSKEY_RDNS, name: "Continue with your passkey" }, { rdns: PASSKEY_NEW, name: "" }, { rdns: PASSKEY_EXISTING, name: "" }], walletRdns: PASSKEY_RDNS })));
     const buttons = [...root.querySelectorAll<HTMLButtonElement>("[data-testid=passkey-signin] button")];
-    expect(buttons.map((b) => b.dataset.testid)).toEqual(["passkey-continue", "passkey-new", "passkey-existing"]);
+    expect(buttons.map((b) => b.dataset.testid)).toEqual(["passkey-continue", "passkey-existing"]);
     expect(buttons[0]!.className).toBe("primary");
+    expect(buttons[0]!.textContent).toBe("Sign in");
     expect(buttons[1]!.className).toBe("");
+    expect(buttons[1]!.textContent).toBe("Use a passkey from another device");
+    const make = root.querySelector<HTMLButtonElement>("[data-testid=passkey-new]")!;
+    expect(make.textContent).toBe("Create a new volume");
+    expect(make.className).toBe("");
+    expect(root.querySelector("[data-testid=create-volume]")!.contains(make)).toBe(true);
   });
 
   it("no credits yet: 'Buy storage credits' opens checkout, note states the minimums", () => {

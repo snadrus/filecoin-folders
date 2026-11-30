@@ -2257,7 +2257,7 @@ export class DriveApp {
     if (!form) return;
     if (form.dataset.testid === "connect") {
       const data = new FormData(form);
-      const volumeName = volumeStorageName(String(data.get("volume") ?? ""));
+      const volumeName = volumeStorageName(String(data.get("volume") ?? this.volumeName ?? ""));
       const encrypt = form.querySelector<HTMLInputElement>("[data-testid=encrypt]")?.checked ?? false;
       // Gasless sign-in uses submit buttons (passkey choices; "Connect full wallet" defers to the full-wallet picker).
       const submitter = (event as SubmitEvent).submitter as HTMLButtonElement | null;

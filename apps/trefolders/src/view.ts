@@ -274,11 +274,13 @@ function renderConnect(model: ViewModel): string {
     <form class="connect-card" data-testid="connect">
       ${logoSvg(56)}
       <h1>TreFolders</h1>
-      <p class="lede">A folder volume on Filecoin. Files live in pieces. The registry head is the current snapshot.</p>
+      ${isSponsored()
+        ? `<p class="lede">Sign in to your folders on Filecoin.</p>${sponsoredSignIn(model)}`
+        : `<p class="lede">A folder volume on Filecoin. Files live in pieces. The registry head is the current snapshot.</p>
       <label class="field">Volume name
         <input data-testid="volume-name" name="volume" value="${escapeHtml(volumeLabel(model.volumeName))}" autocomplete="off" />
       </label>
-      ${isSponsored() ? sponsoredSignIn(model) : `${walletPicker(model)}
+      ${walletPicker(model)}
       <label class="check"><input data-testid="encrypt" name="encrypt" type="checkbox" ${model.encrypt ? "checked" : ""}/> Encrypt this volume</label>
       <button class="primary" data-testid="connect-wallet" type="submit">Connect wallet</button>`}
       <p class="note" data-testid="mainnet-note" ${model.mainnetBlocked ? "" : "hidden"}>Registry not deployed</p>
@@ -290,9 +292,8 @@ function renderConnect(model: ViewModel): string {
 const isPasskeyRdns = (rdns: string) => rdns === "passkey" || rdns.startsWith("passkey:");
 
 /**
- * Gasless sign-in: a limited wallet (passkey, sponsored) is the default (saved on this device → continue; else create
- * one, or pick an existing one synced from another device). A full wallet (and wallet-only options like encryption)
- * sits under "Connect full wallet".
+ * Gasless landing: sign in with an existing passkey is first and primary; creating a named volume is second;
+ * a full wallet (and wallet-only options like encryption) stays under "Connect full wallet".
  */
 function sponsoredSignIn(model: ViewModel): string {
   const passkeys = model.wallets.filter((wallet) => isPasskeyRdns(wallet.rdns));
@@ -301,11 +302,21 @@ function sponsoredSignIn(model: ViewModel): string {
   const button = (rdns: string, label: string, primary: boolean, testid: string) =>
     passkeys.some((wallet) => wallet.rdns === rdns) ? `<button class="${primary ? "primary" : ""}" type="submit" name="wallet" value="${rdns}" data-testid="${testid}">${label}</button>` : "";
   const walletOptions = wallets.map((wallet) => `<option value="${escapeHtml(wallet.rdns)}" ${wallet.rdns === model.walletRdns ? "selected" : ""}>${escapeHtml(wallet.name)}</option>`).join("");
-  return `<div class="passkey-signin" data-testid="passkey-signin">
-      ${button("passkey", "Connect limited wallet", true, "passkey-continue")}
-      ${button("passkey:new", saved ? "Create a passkey" : "Connect limited wallet", !saved, "passkey-new")}
-      ${button("passkey:existing", "Use an existing passkey", false, "passkey-existing")}
-      ${passkeys.length ? `<p class="note">A limited wallet is a passkey (Face ID, Touch ID, Windows Hello or a security key) that owns your sponsored storage account. No crypto needed.</p>` : `<p class="note" data-testid="passkey-unavailable">This browser has no passkey support. Connect a full wallet below.</p>`}
+  const signIn = saved
+    ? `${button("passkey", "Sign in", true, "passkey-continue")}${button("passkey:existing", "Use a passkey from another device", false, "passkey-existing")}`
+    : button("passkey:existing", "Sign in with your passkey", true, "passkey-existing");
+  return `<div class="connect-option passkey-signin" data-testid="passkey-signin">
+      <h2 class="connect-option-title">Sign in</h2>
+      ${signIn}
+      ${passkeys.length ? `<p class="note">Use the passkey (Face ID, Touch ID, Windows Hello or a security key) that already owns your storage account. No crypto needed.</p>` : `<p class="note" data-testid="passkey-unavailable">This browser has no passkey support. Connect a full wallet below.</p>`}
+    </div>
+    <div class="connect-option" data-testid="create-volume">
+      <h2 class="connect-option-title">Create a new volume</h2>
+      <label class="field">Volume name
+        <input data-testid="volume-name" name="volume" value="${escapeHtml(volumeLabel(model.volumeName))}" autocomplete="off" />
+      </label>
+      ${button("passkey:new", "Create a new volume", false, "passkey-new")}
+      ${passkeys.length ? `<p class="note">Creates a new passkey on this device and a volume with this name.</p>` : ""}
     </div>
     <details class="advanced" data-testid="advanced" ${passkeys.length && !model.preferFullWallet ? "" : "open"}>
       <summary>Connect full wallet</summary>
