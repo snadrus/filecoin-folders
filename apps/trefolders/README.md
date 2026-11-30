@@ -123,6 +123,12 @@ Details, with Piece CID, version, and history:
 
 ![TreFolders details](screenshots/details.png)
 
+## Payment-to-usable latency
+
+After a card purchase the drive must open as soon as the sponsor binds a warm-pool spare — no wait for Filecoin inclusion, finality, or SessionKeyRegistry login, and no blocking "Finishing account setup" screen. Staging uploads is allowed immediately; the first save waits for the session key, and "completed" still waits for a confirmed commit (`settled()`).
+
+The rule is enforced by `test/payment-to-usable.test.ts` (fails with `PAYMENT-TO-USABLE LATENCY`) and by `scripts/check-payment-to-usable-latency.mjs` on PRs and pushes. The file list and how to acknowledge a flagged diff (`latency-ack: <reason>` in the commit message or PR body) are in [`LATENCY_GUARD.md`](./LATENCY_GUARD.md). Agents should restate this guard in the diff summary when those files change.
+
 ## License
 
 MIT, same as the rest of this repository.
