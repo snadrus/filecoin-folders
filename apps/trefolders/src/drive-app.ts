@@ -2749,6 +2749,11 @@ export class DriveApp {
         if (renameFrom) await draft.mv(renameFrom, path);
         return draft.put(path, next, { mime: "application/json" });
       });
+      // Optimistic tx returns once the registry commit is broadcast. Wait until
+      // it is confirmed (or rolled back) before telling TrePen the file is saved;
+      // a reload otherwise drops the still-in-flight piece (GEL-23).
+      // latency: not on the payment-to-open path — only after an editor fel-save.
+      await volume.settled();
       rememberFelTarget(op.path, path, op.title);
       this.rememberDone({ ...op, pieceCid: stat.pieceCid, stage: "saved" });
       dropOp(op.id);
