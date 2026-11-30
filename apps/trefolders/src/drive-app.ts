@@ -197,6 +197,8 @@ export class DriveApp {
       this.sessionPending = false;
       // Belt and braces: if the writable volume is in and a save is still wanted, run it now.
       void this.enqueue(async () => {
+        // Consume any TrePen/TreGrid fel-save that arrived while the volume was read-only.
+        await this.reconcileOps();
         if (this.readOnly || !this.#saveWanted || !this.staged.length) return;
         this.#saveWanted = false;
         await this.saveStaged();

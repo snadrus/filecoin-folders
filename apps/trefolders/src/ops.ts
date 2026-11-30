@@ -116,28 +116,74 @@ export function opsChannelName(): string {
   return namespacedChannel(OPS_CHANNEL);
 }
 
-function readFile(): OpsFile {
-  const raw = readNamespacedStorage(OPS_KEY);
-  if (!raw) return { v: 1, ops: [] };
+function parseOps(raw: string | null): TrefoldersOp[] {
+  if (!raw) return [];
   try {
     const parsed = JSON.parse(raw) as OpsFile;
-    if (!parsed || !Array.isArray(parsed.ops)) return { v: 1, ops: [] };
-    return { v: 1, ops: parsed.ops.filter((op) => op && op.v === 1 && typeof op.id === "string") };
+    if (!parsed || !Array.isArray(parsed.ops)) return [];
+    return parsed.ops.filter((op) => op && op.v === 1 && typeof op.id === "string");
   } catch {
-    return { v: 1, ops: [] };
+    return [];
   }
 }
 
-function writeFile(file: OpsFile, notify: boolean): void {
-  writeNamespacedStorage(OPS_KEY, JSON.stringify(file));
-  if (!notify) return;
+/** Prefer the record with document bytes, then the later update. */
+function preferOp(a: TrefoldersOp, b: TrefoldersOp): TrefoldersOp {
+  const aContent = Boolean(a.content && !isBlankFelContent(a.content));
+  const bContent = Boolean(b.content && !isBlankFelContent(b.content));
+  if (aContent !== bContent) return bContent ? b : a;
+  return (b.updated ?? 0) >= (a.updated ?? 0) ? b : a;
+}
+
+function mergeOps(named: TrefoldersOp[], legacy: TrefoldersOp[]): TrefoldersOp[] {
+  const byId = new Map<string, TrefoldersOp>();
+  for (const op of [...named, ...legacy]) {
+    const current = byId.get(op.id);
+    byId.set(op.id, current ? preferOp(current, op) : op);
+  }
+  return [...byId.values()];
+}
+
+function readLegacyOps(): TrefoldersOp[] {
+  if (typeof localStorage === "undefined") return [];
   try {
-    const channel = new BroadcastChannel(opsChannelName());
+    return parseOps(localStorage.getItem(OPS_KEY));
+  } catch {
+    return [];
+  }
+}
+
+function readFile(): OpsFile {
+  const named = parseOps(readNamespacedStorage(OPS_KEY));
+  // TrePen/TreGrid (collab-edit) still read and write the un-namespaced
+  // `fifolders:ops` key and `fifolders-ops` channel. If the namespaced key
+  // already holds a Save-pending placeholder, readNamespacedStorage will not
+  // adopt the legacy key — merge so the editor's real content is not ignored.
+  return { v: 1, ops: mergeOps(named, readLegacyOps()) };
+}
+
+function notifyOpsChannel(name: string): void {
+  try {
+    const channel = new BroadcastChannel(name);
     channel.postMessage({ v: 1 });
     channel.close();
   } catch {
     // BroadcastChannel is missing in a few test realms; the storage event still covers other tabs.
   }
+}
+
+function writeFile(file: OpsFile, notify: boolean): void {
+  const raw = JSON.stringify(file);
+  writeNamespacedStorage(OPS_KEY, raw);
+  // Mirror so the editor tab (legacy key + storage listener) sees Saved / errors.
+  try {
+    if (typeof localStorage !== "undefined") localStorage.setItem(OPS_KEY, raw);
+  } catch {
+    /* private mode */
+  }
+  if (!notify) return;
+  notifyOpsChannel(opsChannelName());
+  notifyOpsChannel(OPS_CHANNEL);
 }
 
 /** Drop older pending commits so a retry only submits the latest tree (CAS). */
