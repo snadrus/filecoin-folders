@@ -2,6 +2,7 @@ import { retryTransient } from "fil-folders";
 import type { ChainReport } from "./chain-step.js";
 import type { DriveApp } from "./drive-app.js";
 import { canEnter, isSessionPermissionError, type WalletPanel } from "./onboarding-logic.js";
+import { isSponsored } from "./sponsored.js";
 import type { OnboardingIO } from "./onboarding-io.js";
 import { INTENTS, withWalletIntent } from "./wallet-prompts.js";
 import { storeEncrypt, storeVolumeName, type ChainChoice, type Session } from "./session.js";
@@ -262,9 +263,10 @@ export async function resumeOnboarding(app: DriveApp, io: OnboardingIO): Promise
   if (shouldPeekOnResume({ encrypt: app.encryptPref, canEnter: canEnter(panel), selectedVisibility: selected?.visibility })) {
     await peekDrive(app, io);
   }
-  if (!panel.sessionReady) {
+  if (!panel.sessionReady && !(isSponsored() && canEnter(panel))) {
     // Always paint the latest setup state (credits, authorize). After a Stripe return, a racing
     // connect snapshot can have already shown "Buy storage credits" before the payment landed.
+    // Sponsored + payments + dataset: open the drive immediately; the session key lands in the background.
     app.showPanel(panel);
     return false;
   }
@@ -292,13 +294,20 @@ async function continueOnboarding(
     // Show the wallet & setup state while the session-key transaction is pending (it can take minutes);
     // otherwise the menu has no setup section and the runway says "Connect a wallet" while connected.
     app.showPanel(panel);
-    try {
-      await io.authorize(input.chain, false, (step) => app.noteChain(step));
-      panel = await io.snapshot(input);
-    } catch (error) {
-      console.error("TreFolders authorize", error);
-      app.showPanel(panel, error instanceof Error ? error.message : "The session key was not authorized.");
-      return;
+    if (isSponsored()) {
+      // Don't hold the drive open on SKR login / assign inclusion. authorize continues in the background.
+      void io.authorize(input.chain, false, (step) => app.noteChain(step)).catch((error) => {
+        console.error("TreFolders authorize", error);
+      });
+    } else {
+      try {
+        await io.authorize(input.chain, false, (step) => app.noteChain(step));
+        panel = await io.snapshot(input);
+      } catch (error) {
+        console.error("TreFolders authorize", error);
+        app.showPanel(panel, error instanceof Error ? error.message : "The session key was not authorized.");
+        return;
+      }
     }
   }
   if (canEnter(panel)) await openDrive(app, io, input);

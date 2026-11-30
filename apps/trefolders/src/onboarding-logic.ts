@@ -8,6 +8,7 @@ import {
   FRESH_LOGIN_MS,
   sessionLoginStorageKey,
   walletStorageKey,
+  isSponsored,
 } from "@trefolders/sponsored-client";
 
 export { clearFreshLogin, isFreshLogin, markFreshLogin, FRESH_LOGIN_MS, sessionLoginStorageKey, walletStorageKey };
@@ -283,6 +284,9 @@ export function paymentsReady(deposited: bigint, approved: boolean): boolean {
 
 export function canEnter(panel: Pick<WalletPanel, "paymentsReady" | "sessionReady" | "selectedDatasetId" | "legacyRegistry">): boolean {
   if (!panel.paymentsReady || !panel.selectedDatasetId) return false;
+  // Sponsored: the warm-pool bind is enough to open the drive. The session key may still
+  // be landing on chain; writes wait on the addPieces SKR gate, not this screen.
+  if (isSponsored()) return true;
   // Uploads always sign with the session key, so a legacy registry no longer skips it.
   return panel.sessionReady;
 }

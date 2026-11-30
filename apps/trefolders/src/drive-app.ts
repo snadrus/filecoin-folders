@@ -3035,7 +3035,9 @@ export class DriveApp {
         title: intent.title,
         detail: [intent.purpose, `(${intent.cost})`].filter(Boolean).join(" "),
       })),
-      setupNote: this.readOnly
+      setupNote: isSponsored() && this.panel?.paymentsReady && !this.panel?.sessionReady
+        ? "Registering this browser on Filecoin… You can browse and stage uploads; the first save waits until the key lands."
+        : this.readOnly
         ? this.sessionPending
           ? `Setting up your wallet session (1 signature, one time)… ${this.staged.length ? `${this.staged.length} change${this.staged.length === 1 ? "" : "s"} will save right after` : "your save continues right after"}`
           : this.onNeedSession && this.panel?.paymentsReady && this.panel?.selectedDatasetId
@@ -3127,11 +3129,8 @@ export class DriveApp {
     const panel = this.panel;
     if (!panel) return { action: "readonly-connect", label: intentText(INTENTS.connect) };
     // After a sponsored purchase the spare is already approved; factory.assign registers the
-    // session key. Don't show "Allow storage payments" / "Authorize session key" while that
-    // confirms (t163u). Before payment, still offer Buy storage credits.
-    if (isSponsored() && panel.paymentsReady && !panel.sessionReady) {
-      return { action: "wait-setup", label: this.loadStep || "Finishing account setup on Filecoin…" };
-    }
+    // session key in the background. Do not hold the drive on a blocking setup screen (t163u / instant open).
+    // Before payment, still offer Buy storage credits. Writes wait on the addPieces SKR gate.
     if (!panel.paymentsReady) return { action: "fix-payments", label: intentText(INTENTS.approvePayments) };
     if (!panel.selectedDatasetId) return { action: "create-dataset", label: intentText(INTENTS.createDataset) };
     if (!panel.sessionReady) return { action: "authorize", label: intentText(sessionIntent()) };

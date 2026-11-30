@@ -356,9 +356,10 @@ function renderSetupShell(model: ViewModel): string {
   const panel = model.panel;
   if (!panel) return "";
   const picked = panel.datasets.find((dataset) => dataset.id === panel.selectedDatasetId);
-  const ready = Boolean(panel.selectedDatasetId && panel.paymentsReady && panel.sessionReady);
+  // Sponsored: open as soon as payment is bound and a dataset is picked. The session key may still be landing.
+  const ready = Boolean(panel.selectedDatasetId && panel.paymentsReady && (panel.sessionReady || isSponsored()));
   // A lapsed session on a set-up wallet is a Transaction log entry ("Reconnect wallet session"), not a setup pop-up.
-  const reconnectOnly = Boolean(panel.selectedDatasetId && panel.paymentsReady && !panel.sessionReady && model.sessionPrompt);
+  const reconnectOnly = Boolean(panel.selectedDatasetId && panel.paymentsReady && !panel.sessionReady && model.sessionPrompt && !isSponsored());
   const needsUser = (!ready && !reconnectOnly) || Boolean(model.setupError);
   return `<div class="shell" data-drawer="${model.drawerOpen ? "open" : "closed"}">
     ${renderTop(model)}
@@ -388,12 +389,11 @@ function renderSetup(model: ViewModel): string {
     ? `<p class="status ok" data-testid="payment-status">Storage payment ready</p>`
     : `<button class="primary" type="button" data-testid="fix-payments" data-action="fix-payments">Enable storage payment</button>
        <p class="note">${escapeHtml(model.costs.depositNote)}</p>`;
-  const waitingSetup = model.setupStep?.action === "wait-setup";
   const session = panel.sessionReady
     ? `<p class="status ok" data-testid="session-status">Session key ready${panel.sessionExpiry ? ` until ${escapeHtml(panel.sessionExpiry)}` : ""}</p>
        <button type="button" data-testid="session-refresh" data-action="refresh-session">Refresh session key</button>`
-    : waitingSetup || (isSponsored() && panel.paymentsReady)
-    ? `<p class="status" data-testid="session-status" role="status"><span class="spinner" aria-hidden="true"></span> ${escapeHtml(model.setupStep?.label || model.loadStep || "Registering this browser on Filecoin…")}</p>`
+    : isSponsored() && panel.paymentsReady
+    ? `<p class="status" data-testid="session-status" role="status">Registering this browser on Filecoin… You can open your folders now.</p>`
     : `<button class="primary" type="button" data-testid="authorize-session" data-action="authorize">Authorize session key</button>
        <p class="note">One wallet confirmation. Uploads and registry commits then stay in the browser.</p>`;
   const datasets = panel.datasets
@@ -406,7 +406,7 @@ function renderSetup(model: ViewModel): string {
         <button class="${panel.createPrimary ? "primary" : ""}" type="button" data-testid="create-dataset" data-action="create-dataset">Create dataset</button>
         <p class="note">${escapeHtml(model.costs.datasetNote)}</p>`;
   const open =
-    panel.selectedDatasetId && panel.paymentsReady && panel.sessionReady
+    panel.selectedDatasetId && panel.paymentsReady && (panel.sessionReady || isSponsored())
       ? `<button class="primary" type="button" data-testid="open-drive" data-action="open-drive">Open folders</button>`
       : "";
   const legacy = panel.legacyRegistry
@@ -996,11 +996,11 @@ function renderAccount(model: ViewModel): string {
       ${panel.sessionReady
         ? `<button type="button" data-action="refresh-session" data-testid="session-refresh">Refresh session key</button>
            <button type="button" data-action="refund-session" data-testid="refund-session" title="Send the session key's leftover tFIL/FIL back to your wallet and forget the key in this browser">${isSponsored() ? "Disconnect session" : "Disconnect session and refund"}</button>`
-        : step?.action === "wait-setup" || (isSponsored() && panel.paymentsReady && !panel.sessionReady)
-        ? `<p class="account-line status" data-testid="setup-wait" role="status"><span class="spinner" aria-hidden="true"></span> ${escapeHtml(step?.label || "Finishing account setup on Filecoin…")}</p>`
+        : isSponsored() && panel.paymentsReady && !panel.sessionReady
+        ? `<p class="account-line" data-testid="session-progress" role="status">Registering this browser on Filecoin… first save waits until the key lands.</p>`
         : `<button type="button" class="primary slim" data-action="authorize" data-testid="authorize-session">${escapeHtml(step?.action === "authorize" ? step.label : "Authorize session key")}</button>
            <p class="note" data-testid="session-lazy-note">Not needed to browse. Your first save asks for it (1 signature).</p>`}
-      ${step && step.action !== "fix-payments" && step.action !== "authorize" && step.action !== "wait-setup" ? `<button type="button" class="primary slim" data-action="${step.action}" data-testid="setup-step">${escapeHtml(step.label)}</button>` : ""}
+      ${step && step.action !== "fix-payments" && step.action !== "authorize" ? `<button type="button" class="primary slim" data-action="${step.action}" data-testid="setup-step">${escapeHtml(step.label)}</button>` : ""}
       ${datasetVisibilityPicker()}
       <button type="button" data-action="create-dataset" data-testid="create-dataset">Create dataset</button>
       <p class="note">${escapeHtml(model.costs.datasetNote)}</p>
