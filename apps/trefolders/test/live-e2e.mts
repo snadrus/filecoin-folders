@@ -683,102 +683,6 @@ try {
     say(`identity saved: ${identityStatus}`);
   }
 
-  // --- Back to drive so it can process a TrePen save ---
-  await page.goto(`${SITE}/`, { waitUntil: "networkidle" });
-  await waitUntil(3 * 60_000, "drive session after identity", async () => {
-    if (await visible(page, "payment-status") || await visible(page, "file-input")) {
-      if (await visible(page, "authorize-session")) {
-        await page.getByTestId("authorize-session").first().click().catch(() => undefined);
-        return false;
-      }
-      return await visible(page, "file-input");
-    }
-    await continuePasskey(page);
-    return false;
-  });
-  await snap(page, "drive-resumed");
-
-  // --- Standalone TrePen ---
-  const trepenName = "live-e2e.trepen";
-  const trepenUrl =
-    `${SITE}/trepen/?fifolders=1` +
-    `&name=${encodeURIComponent(trepenName)}` +
-    `&path=${encodeURIComponent("/" + trepenName)}` +
-    `&volume=${encodeURIComponent(volumeName)}` +
-    `&owner=${payer}`;
-  const trepen = await ctx.newPage();
-  trepen.on("console", (m) => {
-    if (m.type() === "error") console.log("trepen console:", m.text().slice(0, 240));
-  });
-  await trepen.goto(trepenUrl, { waitUntil: "domcontentloaded" });
-  say(`opened standalone trepen ${trepenUrl.replace(payer, "<payer>")}`);
-  await snap(trepen, "trepen-open");
-  // Embedded mode auto-clicks #blank, but the home overlay can still cover #input.
-  // Wait for the editor (canvas / __editor.ready); click Blank if the home card is still up.
-  await waitUntil(90_000, "trepen editor ready", async () => {
-    const home = trepen.locator("#home");
-    const homeUp = await home.isVisible().catch(() => false);
-    if (homeUp) {
-      const blank = trepen.locator("#blank");
-      if (await blank.isVisible().catch(() => false)) {
-        await blank.click().catch(() => undefined);
-        say("clicked trepen #blank");
-      }
-    }
-    const ready = await trepen.evaluate(() => (window as unknown as { __editor?: { ready?: boolean } }).__editor?.ready === true).catch(() => false);
-    const canvas = await trepen.locator("#pages canvas").first().isVisible().catch(() => false);
-    return Boolean(ready || canvas);
-  });
-  const titleBox = trepen.locator("#title");
-  await titleBox.waitFor({ timeout: 30_000 });
-  const dirty = /Unsaved changes/i;
-  await waitUntil(45_000, "trepen text entered", async () => {
-    await titleBox.click().catch(() => undefined);
-    await trepen.keyboard.press("Control+a");
-    await trepen.keyboard.type("Live E2E Note");
-    await trepen.keyboard.press("Enter");
-    const box = await trepen.locator("#pages canvas").first().boundingBox();
-    if (!box) return false;
-    await trepen.mouse.click(box.x + Math.min(120, box.width / 2), box.y + Math.min(80, box.height / 2));
-    await trepen.keyboard.type("Hello from standalone TrePen live e2e.");
-    const status = await trepen.locator("#status").innerText({ timeout: 2_000 }).catch(() => "");
-    return dirty.test(status) && !/^New, unsaved$/i.test(status.trim());
-  });
-  await trepen.locator("#p2p-save").waitFor({ timeout: 30_000 });
-  await trepen.locator("#p2p-save").click();
-  await snap(trepen, "trepen-typed");
-  say("trepen save clicked; waiting for queued/saved");
-  let trepenLogged = 0;
-  await waitUntil(20 * 60_000, "trepen saved to volume", async () => {
-    const state = await trepen.locator("#status").getAttribute("data-save", { timeout: 2_000 }).catch(() => "");
-    const statusText = await trepen.locator("#status").innerText({ timeout: 2_000 }).catch(() => "");
-    log.trepenState = state || statusText;
-    const elapsed = Date.now() - trepenLogged;
-    if (trepenLogged === 0 || elapsed > 20_000) {
-      trepenLogged = Date.now();
-      say(`trepen wait state=${state || "none"} text=${(statusText || "").slice(0, 120)}`);
-      await snap(trepen, "trepen-wait");
-    }
-    if (state === "failed" || /save failed/i.test(statusText)) {
-      throw new Error(`trepen save failed: ${(statusText || await textOf(trepen)).slice(0, 200)}`);
-    }
-    if (/^New, unsaved$|^Unsaved changes$/i.test((statusText || "").trim()) || state === "unsaved") {
-      await trepen.locator("#p2p-save").click().catch(() => undefined);
-    }
-    if (state === "saved" || state === "queued") return true;
-    if (/Saved to Filecoin|Queued for TreFolders|All changes saved/i.test(statusText)) return true;
-    // drive tab may show the entry / activity
-    const entry = await page.getByTestId("entry").filter({ hasText: "live-e2e" }).count().catch(() => 0);
-    const activity = await page.getByTestId("activity").innerText().catch(() => "");
-    if (entry > 0 && /Saved “?Live E2E|Saved “?live-e2e/i.test(activity)) return true;
-    return false;
-  });
-  await snap(trepen, "trepen-saved");
-  await snap(page, "drive-after-trepen");
-  steps.trepen = { ok: true, state: log.trepenState, url: trepenUrl.replace(payer, "<payer>") };
-  say("trepen doc saved");
-  await trepen.close();
-
   // --- Person page ---
   await page.goto(`${SITE}/person/?id=${payer}`, { waitUntil: "networkidle" });
   await waitUntil(8 * 60_000, "person profile visible", async () => {
@@ -799,6 +703,190 @@ try {
   steps.person = person;
   if (!person.ok) throw new Error(`person page name mismatch: ${personName}`);
   say(`person page shows ${personName}`);
+
+  // --- Back to the drive, then TrePen LAST: New → document, save, list, reload, content ---
+  await page.goto(`${SITE}/`, { waitUntil: "networkidle" });
+  await waitUntil(3 * 60_000, "drive session before TrePen", async () => {
+    if (await visible(page, "payment-status") || await visible(page, "file-input")) {
+      if (await visible(page, "authorize-session")) {
+        await page.getByTestId("authorize-session").first().click().catch(() => undefined);
+        return false;
+      }
+      return await visible(page, "file-input");
+    }
+    await continuePasskey(page);
+    return false;
+  });
+  await snap(page, "drive-resumed");
+
+  const penTitle = "Live E2E Note";
+  const penBody = `Hello from TrePen live e2e ${new Date().toISOString()}.`;
+  const penNames = [`${penTitle}.trepen`, "Untitled document.trepen"];
+  const entryForPen = () => {
+    const named = page.getByTestId("entry").filter({ hasText: penTitle });
+    const untitled = page.getByTestId("entry").filter({ hasText: "Untitled document.trepen" });
+    return named.or(untitled).first();
+  };
+  const entrySettled = async () => {
+    const entry = entryForPen();
+    if ((await entry.count().catch(() => 0)) === 0) return false;
+    const t = ((await entry.innerText().catch(() => "")) || "").replace(/\s+/g, " ");
+    if (/Save pending/i.test(t)) return false;
+    if (/\b0\s*B\b/.test(t) && !/Saved/i.test(t)) return false;
+    return true;
+  };
+
+  await page.bringToFront();
+  await page.keyboard.press("Escape").catch(() => undefined);
+  const newBtn = page.getByTestId("new-button").or(page.getByTestId("new-fab")).or(page.getByRole("button", { name: /^New$/i }));
+  await newBtn.first().click();
+  const popupP = page.context().waitForEvent("page", { timeout: 60_000 });
+  await page.getByRole("button", { name: /TrePen document/i }).click();
+  const trepen = await popupP;
+  trepen.on("console", (m) => {
+    if (m.type() === "error") say(`trepen console: ${m.text().slice(0, 240)}`);
+  });
+  await trepen.bringToFront();
+  await trepen.waitForLoadState("domcontentloaded");
+  say("opened TrePen from the drive New menu");
+  await snap(trepen, "trepen-open");
+  await waitUntil(90_000, "trepen editor ready", async () => {
+    const home = trepen.locator("#home");
+    if (await home.isVisible().catch(() => false)) {
+      const blank = trepen.locator("#blank");
+      if (await blank.isVisible().catch(() => false)) {
+        await blank.click().catch(() => undefined);
+        say("clicked trepen #blank");
+      }
+    }
+    const ready = await trepen.evaluate(() => (window as unknown as { __editor?: { ready?: boolean } }).__editor?.ready === true).catch(() => false);
+    const canvas = await trepen.locator("#pages canvas").first().isVisible().catch(() => false);
+    return Boolean(ready || canvas);
+  });
+
+  const dirty = /Unsaved changes/i;
+  await waitUntil(45_000, "trepen text entered", async () => {
+    const box = await trepen.locator("#pages canvas").first().boundingBox();
+    if (!box) return false;
+    await trepen.mouse.click(box.x + Math.min(120, box.width / 2), box.y + Math.min(80, box.height / 2));
+    await trepen.keyboard.type(penBody);
+    const status = await trepen.locator("#status").innerText({ timeout: 2_000 }).catch(() => "");
+    const got = await trepen.evaluate(() => (window as unknown as { __editor?: { getText?: () => string } }).__editor?.getText?.() ?? "").catch(() => "");
+    return dirty.test(status) && got.includes(penBody);
+  });
+  const titleBox = trepen.locator("#title");
+  if (await titleBox.count()) {
+    await titleBox.click();
+    await trepen.keyboard.press("Control+a");
+    await trepen.keyboard.type(penTitle);
+    await trepen.keyboard.press("Enter");
+    const box = await trepen.locator("#pages canvas").first().boundingBox();
+    if (box) await trepen.mouse.click(box.x + Math.min(120, box.width / 2), box.y + Math.min(80, box.height / 2));
+  }
+  await trepen.locator("#p2p-save").waitFor({ timeout: 30_000 });
+  await trepen.locator("#p2p-save").click();
+  await snap(trepen, "trepen-typed");
+  say("trepen save clicked; waiting for queued/saved");
+  const tPenSave = Date.now();
+  let trepenLogged = 0;
+  await waitUntil(20 * 60_000, "trepen saved to volume", async () => {
+    const state = await trepen.locator("#status").getAttribute("data-save", { timeout: 2_000 }).catch(() => "");
+    const statusText = await trepen.locator("#status").innerText({ timeout: 2_000 }).catch(() => "");
+    log.trepenState = state || statusText;
+    const elapsed = Date.now() - trepenLogged;
+    if (trepenLogged === 0 || elapsed > 15_000) {
+      trepenLogged = Date.now();
+      say(`trepen wait state=${state || "none"} text=${(statusText || "").slice(0, 120)}`);
+      await snap(trepen, "trepen-wait");
+      await page.bringToFront();
+      await snap(page, "drive-trepen-wait");
+    }
+    if (state === "failed" || /save failed/i.test(statusText)) {
+      throw new Error(`trepen save failed: ${(statusText || await textOf(trepen)).slice(0, 200)}`);
+    }
+    if (/^New, unsaved$|^Unsaved changes$/i.test((statusText || "").trim()) || state === "unsaved") {
+      await trepen.locator("#p2p-save").click().catch(() => undefined);
+    }
+    if (state === "saved" || state === "queued") return true;
+    if (/Saved to Filecoin|Queued for TreFolders|All changes saved/i.test(statusText || "")) return true;
+    if (await entrySettled()) return true;
+    return false;
+  });
+  log.secTrePenSave = Math.round((Date.now() - tPenSave) / 1000);
+  say(`TrePen saved in ${log.secTrePenSave}s (state=${log.trepenState})`);
+  await page.bringToFront();
+  await waitUntil(3 * 60_000, "TrePen file listed and settled in drive", async () => entrySettled());
+  await snap(page, "drive-after-trepen");
+  await snap(trepen, "trepen-saved");
+
+  const tPenReload = Date.now();
+  await page.reload({ waitUntil: "networkidle" });
+  await waitUntil(5 * 60_000, "TrePen file listed after reload", async () => {
+    await continuePasskey(page);
+    const reading = (await page.getByText(/Reading your folders from Filecoin/i).count().catch(() => 0)) > 0;
+    const loading = (await visible(page, "drive-loading")) || (await visible(page, "drive-pending"));
+    return !reading && !loading && await entrySettled();
+  });
+  log.secTrePenReload = Math.round((Date.now() - tPenReload) / 1000);
+  await snap(page, "after-trepen-reload");
+  say(`TrePen still listed after reload in ${log.secTrePenReload}s`);
+
+  let penDownloadOk = false;
+  const penEntry = entryForPen();
+  try {
+    await penEntry.click({ button: "right" });
+    const [download] = await Promise.all([
+      page.waitForEvent("download", { timeout: 180_000 }),
+      page.getByRole("menuitem", { name: /^Download$/i }).click().catch(async () => {
+        await page.getByRole("button", { name: /^Download$/i }).click();
+      }),
+    ]);
+    const dest = `${OUT}/${penTitle}.trepen`;
+    await download.saveAs(dest);
+    const raw = readFileSync(dest);
+    const downloaded = raw.toString("utf8");
+    if (downloaded.includes(penBody) || downloaded.includes(penTitle)) {
+      penDownloadOk = true;
+      say(`downloaded TrePen (${raw.length} bytes) contains expected text`);
+    } else {
+      say(`download TrePen (${raw.length} bytes) did not include plaintext; will reopen in TrePen`);
+    }
+  } catch (error) {
+    say(`TrePen download skipped: ${error instanceof Error ? error.message : error}`.slice(0, 200));
+    await page.keyboard.press("Escape").catch(() => undefined);
+  }
+  if (!penDownloadOk) {
+    await page.keyboard.press("Escape").catch(() => undefined);
+    const reopen = page.context().waitForEvent("page", { timeout: 60_000 });
+    await penEntry.dblclick();
+    const again = await reopen;
+    await waitUntil(90_000, "reopened TrePen ready", async () => {
+      const home = again.locator("#home");
+      if (await home.isVisible().catch(() => false)) {
+        const blank = again.locator("#blank");
+        if (await blank.isVisible().catch(() => false)) await blank.click().catch(() => undefined);
+      }
+      return await again.evaluate(() => (window as unknown as { __editor?: { ready?: boolean } }).__editor?.ready === true).catch(() => false);
+    });
+    const got = await again.evaluate(() => (window as unknown as { __editor?: { getText?: () => string } }).__editor?.getText?.() ?? "");
+    const titleGot = await again.locator("#title").inputValue().catch(() => "");
+    if (!got.includes(penBody) && !titleGot.includes(penTitle)) {
+      throw new Error(`TrePen reopen mismatch text=${got.slice(0, 160)} title=${titleGot}`);
+    }
+    say(`reopened TrePen: title=${titleGot} body matches=${got.includes(penBody)}`);
+    await again.close().catch(() => undefined);
+    penDownloadOk = true;
+  }
+  await trepen.close().catch(() => undefined);
+  steps.trepen = {
+    ok: true,
+    title: penTitle,
+    state: log.trepenState,
+    saveSec: log.secTrePenSave,
+    reloadSec: log.secTrePenReload,
+    downloadOk: penDownloadOk,
+  };
+  say(`TrePen e2e ok in ${log.secTrePenSave}s save, ${log.secTrePenReload}s reload`);
 
   log.ok = true;
 } catch (error) {
