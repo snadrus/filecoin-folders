@@ -171,4 +171,30 @@ contract LockedSignerAccountV3Test is Test {
         vm.expectRevert(LockedSignerAccountV3.AccountInUse.selector);
         a.adminAddSessionKey(address(0xBAD), EXP);
     }
+
+    function test_adminInstallsPoolSessionOnUnassignedSpareOnly() public {
+        vm.prank(admin);
+        LockedSignerAccountV2 spare = f.createPooled(9, EXP);
+        LockedSignerAccountV3 a = LockedSignerAccountV3(address(spare));
+        vm.prank(user);
+        vm.expectRevert(LockedSignerAccountV3.NotAdmin.selector);
+        a.installPoolSession(sess, EXP);
+        vm.prank(admin);
+        a.installPoolSession(sess, EXP);
+        assertEq(a.sessionSigners(sess), EXP);
+        assertEq(skr.authorizationExpiry(address(a), sess, a.ADD_PIECES()), EXP);
+        vm.prank(admin);
+        f.assign(spare, user, 0, 0, 0);
+        assertEq(a.owner(), user);
+        assertEq(a.sessionSigners(sess), EXP);
+        vm.prank(admin);
+        vm.expectRevert(LockedSignerAccountV3.NotUnassigned.selector);
+        a.installPoolSession(address(0xBAD), EXP);
+        // Extract protection: session still cannot withdraw or call the token.
+        uint256 n = a.nonce(); uint256 dl = block.timestamp + 60;
+        bytes memory withdraw = abi.encodeWithSelector(bytes4(keccak256("withdraw(address,uint256)")), address(tok), 1);
+        (uint8 v, bytes32 r, bytes32 s) = vm.sign(sessPk, a.executeDigest(address(pay), 0, withdraw, n, dl));
+        vm.expectRevert();
+        a.execute(address(pay), 0, withdraw, n, dl, abi.encodePacked(r, s, v));
+    }
 }

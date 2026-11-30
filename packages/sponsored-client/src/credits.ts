@@ -183,3 +183,22 @@ export async function settleReturnedCheckout(opts: { chain?: ChainChoice; timeou
   window.history?.replaceState?.(null, "", `${window.location.pathname ?? "/"}${query ? `?${query}` : ""}${window.location.hash ?? ""}`);
   return status;
 }
+
+/** After a bound checkout: fetch the pre-built pool session private key once, then the worker deletes it. */
+export async function claimSponsoredSessionKey(
+  signer: SponsorSigner,
+  chainId: number,
+  sessionId: string,
+  chain?: ChainChoice,
+): Promise<{ privateKey: Hex; address: Address; expiry: string } | null> {
+  const resolved = chain ?? readNetworkPreference();
+  assertActiveNetwork(resolved, "claim-session-key");
+  if (chainId !== chainIdOf(resolved)) throw new Error(`claim-session-key chainId ${chainId} does not match ${resolved} (${chainIdOf(resolved)})`);
+  try {
+    return await signed("/claim-session-key", signer, chainId, { session: sessionId }, resolved);
+  } catch (error) {
+    const message = error instanceof Error ? error.message : String(error);
+    if (/not found|already claimed|no pre-built|404|410/i.test(message)) return null;
+    throw error;
+  }
+}

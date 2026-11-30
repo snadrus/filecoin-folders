@@ -16,6 +16,7 @@ export const lockedAccountAbi = parseAbi([
   "function addSessionKey(address key, uint256 expiry)",
   "function prepareSession(address key, uint256 expiry)",
   "function adminAddSessionKey(address key, uint256 expiry)",
+  "function installPoolSession(address key, uint256 expiry)",
   "function pendingSessionKey() view returns (address)",
   "function initialSessionInstalled() view returns (bool)",
   "function removeSessionKey(address key)",

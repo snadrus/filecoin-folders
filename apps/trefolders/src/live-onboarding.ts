@@ -41,6 +41,7 @@ import {
   waitForCredit,
   sponsoredCreditStatus,
   creditLooksReady,
+  claimSponsoredSessionKey,
   creditReturnedToPending,
   creditHandoverConfirmed,
   trackSponsoredOp,
@@ -337,10 +338,25 @@ export function createLiveOnboarding(options: LiveOnboardingOptions = {}): Onboa
         sponsoredCreditReady = true;
         payer = getAddress(status.account);
         adoptPoolDataset(status, readNetworkPreference());
-        for (const chainId of [calibration.id, mainnet.id]) {
-          if (loadPendingSession(chainId)) {
-            const stored = bindPendingSession(chainId, payer);
-            if (stored) rememberLogin(stored);
+        const choice = readNetworkPreference();
+        const chain = chainOf(choice);
+        let claimed = false;
+        try {
+          const poolKey = await claimSponsoredSessionKey(await sponsorSigner(choice, false), chain.id, sessionId, choice);
+          if (poolKey?.privateKey) {
+            saveSession({ v: 1, chainId: chain.id, root: payer, privateKey: poolKey.privateKey as Hex, sessionAddress: poolKey.address, expiry: poolKey.expiry || String(Math.floor(Date.now() / 1000) + SESSION_TTL_SEC) });
+            rememberLogin({ chainId: chain.id, root: payer, sessionAddress: poolKey.address });
+            claimed = true;
+          }
+        } catch (error) {
+          console.warn("TreFolders claim pool session", error instanceof Error ? error.message : error);
+        }
+        if (!claimed) {
+          for (const chainId of [calibration.id, mainnet.id]) {
+            if (loadPendingSession(chainId)) {
+              const stored = bindPendingSession(chainId, payer);
+              if (stored) rememberLogin(stored);
+            }
           }
         }
         followHandover(sessionId, status.account, status.finality);

@@ -149,6 +149,21 @@ contract LockedSignerAccountV3 {
         }
     }
 
+    /// @notice Sponsor-only: log a pool session key in the SessionKeyRegistry on an unassigned spare so a later
+    ///         buyer can use it immediately after claim. Never callable after assign. Does not go through execute().
+    ///         assignOwner still sets the owner; _installInitialSession is idempotent if this key is already logged in.
+    function installPoolSession(address key, uint256 expiry) external {
+        if (msg.sender != FACTORY.admin()) revert NotAdmin();
+        if (!unassigned) revert NotUnassigned();
+        if (key == address(0)) revert BadSession();
+        if (expiry > sessionExpiry) expiry = sessionExpiry;
+        sessionSigners[key] = expiry;
+        ISessionKeyRegistryL(FACTORY.SKR()).login(key, expiry, _fwssScopes(), "fifolders");
+        emit SessionKey(key, expiry);
+        pendingSessionKey = key;
+        pendingSessionExpiry = expiry;
+    }
+
     /// @notice Sponsor-only: park a browser session key on an unassigned pool account; assignOwner installs it in the same handover.
     function prepareSession(address key, uint256 expiry) external {
         if (msg.sender != FACTORY.admin()) revert NotAdmin();
@@ -176,7 +191,7 @@ contract LockedSignerAccountV3 {
     }
 
     function _installInitialSession(address key, uint256 expiry) private {
-        if (initialSessionInstalled) revert InitialSessionSet();
+        if (initialSessionInstalled) return;
         if (key == address(0)) revert BadSession();
         if (expiry > sessionExpiry) expiry = sessionExpiry;
         sessionSigners[key] = expiry;

@@ -28,6 +28,7 @@ import { createDataSetApiRequest } from "@filoz/synapse-core/sp";
 import { getPDPProvider } from "@filoz/synapse-core/sp-registry";
 import { folderRegistryAbi, folderRegistryV2Abi } from "fil-folders";
 import { lockedAccountAbi, lockedFactoryAbi, type SponsorOwner } from "../src/sponsored-abi.js";
+import { generateWrappedPoolSession, unwrapPoolSessionKey, type WrappedPoolSession } from "./pool-session.js";
 import { AuthError, parseIdentityId, passkeyId, verifyAuth, type Identity } from "./auth.js";
 import { DEFAULT_PRICING, creditFor, poolTopUp, pricingFromEnv, type Pricing } from "./pricing.js";
 import { RateLimiter } from "./ratelimit.js";
@@ -190,6 +191,8 @@ export interface PoolEntry {
   factory?: Address;
   /** ISO time the account entered the pool (build). Used for max-age retirement. */
   createdAt?: string;
+  /** Pre-built session key (private key encrypted at rest). Deleted after the buyer claims it. */
+  poolSession?: WrappedPoolSession;
   /** Last Filecoin Pay snapshot from cron or /status. */
   pay?: { available: string; lockup: string; ratePerMonth: string; runwayDays: number; checkedAt: string };
   /** Last care action (top-up, retire, skip). */
@@ -224,6 +227,9 @@ export interface CreditRecord {
   error?: string;
   sessionKey?: Address;
   sessionExpiry?: string;
+  /** Wrapped pool session key moved off the spare at bind; deleted after one claim. */
+  poolSessionEnc?: Hex;
+  poolSessionClaimed?: boolean;
   /** Included handover txs, recorded at inclusion (not finality). */
   inclusion?: { kind: string; hash: Hex; blockNumber: string; blockHash: Hex }[];
   finality?: "sent" | "included" | "finalized" | "dropped";
@@ -621,6 +627,7 @@ export function createSponsorCore(config: SponsorConfig, deps: SponsorDeps = {})
       // Every spare carries one private data set (placeholder metadata; the buyer adopts it and writes their key-check).
       const opened = await openDataset(account, poolPrivateMetadata());
       Object.assign(entry, { dataSetId: opened.dataSetId, dataSetTx: opened.txHash, providerId: config.providerId.toString(), privateDataset: true, status: "ready" });
+      await attachPoolSession(entry);
     } catch (error) {
       entry.status = "failed";
       entry.error = error instanceof Error ? error.message : String(error);
@@ -628,6 +635,55 @@ export function createSponsorCore(config: SponsorConfig, deps: SponsorDeps = {})
     } finally {
       save();
     }
+  }
+
+
+  /** Generate a session key for a ready spare, encrypt it at rest, and park it (prepareSession). SKR login before assign needs the Ledger-approved installPoolSession upgrade. */
+  async function attachPoolSession(entry: PoolEntry): Promise<void> {
+    if (entry.status !== "ready" && entry.status !== "seeding") return;
+    if (entry.poolSession?.enc || !deps.sponsorKey) return;
+    const wrapped = await generateWrappedPoolSession(deps.sponsorKey, entry.sessionExpiry);
+    entry.poolSession = wrapped;
+    save();
+    const expiry = BigInt(entry.sessionExpiry);
+    try {
+      await relayer.relay({
+        to: entry.account,
+        label: `installPoolSession ${entry.account}`,
+        data: encodeFunctionData({ abi: lockedAccountAbi, functionName: "installPoolSession", args: [wrapped.address, expiry] }),
+      });
+      entry.poolSession.installed = "skr";
+      save();
+    } catch {
+      try {
+        await relayer.relay({
+          to: entry.account,
+          label: `prepareSession ${entry.account}`,
+          data: encodeFunctionData({ abi: lockedAccountAbi, functionName: "prepareSession", args: [wrapped.address, expiry] }),
+        });
+        entry.poolSession.installed = "parked";
+        save();
+      } catch (error) {
+        console.warn("[sponsor] pre-build session park", error instanceof Error ? error.message : error);
+      }
+    }
+  }
+
+  async function claimPoolSession(identity: Identity, body: Record<string, unknown>): Promise<{ privateKey: Hex; address: Address; expiry: string }> {
+    const sessionId = typeof body.session === "string" ? body.session : "";
+    if (!sessionId) throw new HttpError(400, "session required");
+    const credit = state.credits[sessionId];
+    if (!credit || credit.identity !== identity.id) throw new HttpError(404, "not found");
+    if (credit.status !== "done" || !credit.account) throw new HttpError(404, "not found");
+    if (credit.poolSessionClaimed || !credit.poolSessionEnc) throw new HttpError(410, "already claimed or no pre-built key");
+    if (!deps.sponsorKey) throw new HttpError(503, "no pre-built key");
+    const privateKey = await unwrapPoolSessionKey(deps.sponsorKey, credit.poolSessionEnc);
+    credit.poolSessionEnc = undefined;
+    credit.poolSessionClaimed = true;
+    save();
+    const address = credit.sessionKey;
+    if (!address) throw new HttpError(500, "internal error");
+    return { privateKey, address, expiry: credit.sessionExpiry ?? "" };
   }
 
   /**
@@ -1024,6 +1080,16 @@ export function createSponsorCore(config: SponsorConfig, deps: SponsorDeps = {})
     const identity = parseIdentityId(credit.identity);
     if (!identity) return false;
     const expiry = credit.sessionExpiry ?? pooled.sessionExpiry;
+    if (pooled.poolSession?.address) {
+      credit.sessionKey = pooled.poolSession.address;
+      credit.sessionExpiry = pooled.poolSession.expiry || expiry;
+      if (pooled.poolSession.enc) credit.poolSessionEnc = pooled.poolSession.enc;
+      credit.poolSessionClaimed = false;
+      const { enc: _moved, ...rest } = pooled.poolSession;
+      pooled.poolSession = rest;
+
+
+    }
     pooled.status = "assigned";
     pooled.assignedTo = credit.identity;
     assigningNow.add(pooled.account);
@@ -2365,6 +2431,9 @@ export function createSponsorCore(config: SponsorConfig, deps: SponsorDeps = {})
       const action = hasPublicSpareDataset(entry) ? "retire" : !hasPrivateSpareDataset(entry) ? "attach-private" : decideSpareCare({ ageDays: age, runwayDays: pay.runwayDays, care: poolCare });
       if (action === "ok") {
         entry.care = { at: new Date(now()).toISOString(), action: "ok" };
+        if (!entry.poolSession?.enc && !entry.poolSession?.address) {
+          try { await attachPoolSession(entry); } catch (error) { console.warn("[sponsor] pool session upgrade", error instanceof Error ? error.message : error); }
+        }
         save();
         continue;
       }
@@ -2751,6 +2820,11 @@ export function createSponsorCore(config: SponsorConfig, deps: SponsorDeps = {})
         assertBodyMatchesNetwork(body, config.network, config.chainId);
         const ip = req.header("cf-connecting-ip") || req.header("x-forwarded-for")?.split(",")[0]?.trim();
         return ok(await relayExecute(body, ip));
+      }
+      if (req.method === "POST" && url.pathname === "/claim-session-key") {
+        const body = parseJson(req.body);
+        assertBodyMatchesNetwork(body, config.network, config.chainId);
+        return ok(await claimPoolSession(await authenticate("claim-session-key", body, limits.setup), body));
       }
       return { status: 404, body: { error: "not found" } };
     } catch (error) {
