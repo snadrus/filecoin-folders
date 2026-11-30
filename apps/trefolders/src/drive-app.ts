@@ -3126,10 +3126,10 @@ export class DriveApp {
   private readOnlyStep(): { action: string; label: string } | null {
     const panel = this.panel;
     if (!panel) return { action: "readonly-connect", label: intentText(INTENTS.connect) };
-    // Sponsored checkout: payments and the session key are already on the spare / being registered
-    // by factory.assign. A "Allow storage payments" / "Register session key" button would spin
-    // with no work for the user to do (t163u). Progress is shown on the load step and activity row.
-    if (isSponsored() && (!panel.paymentsReady || !panel.sessionReady)) {
+    // After a sponsored purchase the spare is already approved; factory.assign registers the
+    // session key. Don't show "Allow storage payments" / "Authorize session key" while that
+    // confirms (t163u). Before payment, still offer Buy storage credits.
+    if (isSponsored() && panel.paymentsReady && !panel.sessionReady) {
       return { action: "wait-setup", label: this.loadStep || "Finishing account setup on Filecoin…" };
     }
     if (!panel.paymentsReady) return { action: "fix-payments", label: intentText(INTENTS.approvePayments) };
