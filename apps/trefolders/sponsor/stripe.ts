@@ -109,15 +109,17 @@ function form(input: Record<string, string | number>): string {
     .join("&");
 }
 
-/** POST /v1/checkout/sessions (one-time card payment for storage credits). */
+/** POST /v1/checkout/sessions (one-time payment for storage credits). */
 export async function createCheckoutSession(secretKey: string, input: CheckoutInput, fetchImpl: typeof fetch = fetch): Promise<CheckoutSession> {
   const body: Record<string, string | number> = {
     mode: "payment",
     success_url: input.successUrl,
     cancel_url: input.cancelUrl,
     client_reference_id: input.clientReferenceId,
-    // Cards only: credits are deposited at checkout.session.completed (no delayed-settlement methods).
-    "allowed_payment_method_types[0]": "card",
+    // Omit payment_method_types so Checkout uses the Dashboard payment method configuration
+    // (card, Link, Apple Pay, Google Pay). Instant methods still settle at checkout.session.completed.
+    // Collect a phone number so Stripe Link can offer SMS approval on mobile.
+    "phone_number_collection[enabled]": "true",
   };
   input.lineItems.forEach((item, i) => {
     body[`line_items[${i}][quantity]`] = 1;
