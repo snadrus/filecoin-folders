@@ -84,7 +84,7 @@ describe.skipIf(!run)("private dataset (devnet)", () => {
 
   it.skipIf(!gatedCurio)("R-FILE-04 R-DS-07: a private share link (key in the fragment) opens for a guest with nothing else", async () => {
     const dn = loadDevnet();
-    const link = await makeVolumeFileShare({ volume: v.volume, credential, labels: parts.labels, storage: parts.storage, providers: v.providers, chain: "calibration", chainId: dn.chainId, path: "/secret.txt", base: "https://fifolders.scionbase.ai/" });
+    const link = await makeVolumeFileShare({ volume: v.volume, credential, labels: parts.labels, storage: parts.storage, providers: v.providers, chain: "calibration", chainId: dn.chainId, path: "/secret.txt", base: "https://trefolder.scionbase.ai/" });
     const url = new URL(link);
     expect(url.search).not.toContain(secret);
     const share = parseShareFragment(url.hash);

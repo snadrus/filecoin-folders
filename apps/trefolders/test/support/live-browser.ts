@@ -53,7 +53,7 @@ export async function newLiveContext(browser: Browser, extra: BrowserContextOpti
 /** Calibration share links only. Never log the hash (it can hold the file key). */
 export function assertCalibrationShareUrl(href: string, base = "https://cal.scionbase.ai"): URL {
   const url = new URL(href, base);
-  if (url.hostname === "fifolders.scionbase.ai") {
+  if (url.hostname === "trefolder.scionbase.ai") {
     throw new Error(`share link is the mainnet host (${url.origin}${url.pathname}); Calibration-only`);
   }
   if (url.hostname !== "cal.scionbase.ai") {

@@ -68,13 +68,13 @@ describe("pricing and runway", () => {
 describe("editor links and save records", () => {
   it("keeps piece cid and name and resolves a relative editor on this origin", () => {
     const link = appLink("felarumi", "bafy", "a.felarumi", { felarumi: "./trepen/", felanumio: "./tregrid/" }, {
-      href: "https://fifolders.scionbase.ai/",
+      href: "https://trefolder.scionbase.ai/",
       path: "/Felarumi/a.felarumi",
       volume: "My Drive",
       owner: "0xabc",
     });
     const url = new URL(link);
-    expect(url.origin).toBe("https://fifolders.scionbase.ai");
+    expect(url.origin).toBe("https://trefolder.scionbase.ai");
     expect(url.pathname).toBe("/trepen/");
     expect(url.searchParams.get("fifolders")).toBe("1");
     expect(url.searchParams.get("pieceCid")).toBe("bafy");

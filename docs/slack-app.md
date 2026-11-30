@@ -41,7 +41,7 @@ offers to copy. The sender can press Notify again and pick the right workspace (
 2. Pick the workspace to own the app (any of yours; others can still connect, see step 6) → **Next**.
 3. Choose **YAML**, paste [`slack-app-manifest.yaml`](slack-app-manifest.yaml) → **Next** → **Create**.
 4. **Basic Information** → App Credentials → copy the **Client ID** (e.g. `1234567890.1234567890`). Ignore the Client Secret; it is never used.
-5. **OAuth & Permissions**: check that the Redirect URLs list `https://fifolders.scionbase.ai/slack/callback/` and that
+5. **OAuth & Permissions**: check that the Redirect URLs list `https://trefolder.scionbase.ai/slack/callback/` and that
    **PKCE** shows enabled (the manifest sets `pkce_enabled: true`; turning it on is one-way).
 6. To let people outside the owner workspace connect: **Manage Distribution** → tick the checklist (no hard-coded
    secrets: true) → **Activate Public Distribution**. (Not needed if only the owner workspace will use it.)

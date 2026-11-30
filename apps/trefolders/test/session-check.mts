@@ -3,7 +3,7 @@
 import { writeFileSync } from "node:fs";
 import { chromium, type Page } from "@playwright/test";
 
-const SITE = "https://fifolders.scionbase.ai";
+const SITE = "https://trefolder.scionbase.ai";
 const WORKER = "https://fast.scionbase.ai";
 const OUT = process.env.DEMO_OUT || "/workspace/fil-gasless/demo-check/gel11";
 const CREDS = process.env.DEMO_RESUME!;

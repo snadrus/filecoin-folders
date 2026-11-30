@@ -12,9 +12,9 @@ import {
 describe("passkeyRpId", () => {
   it("uses the stable scionbase.ai id on production hosts", () => {
     expect(passkeyRpId("scionbase.ai")).toBe(PASSKEY_RP_ID);
-    expect(passkeyRpId("fifolders.scionbase.ai")).toBe(PASSKEY_RP_ID);
+    expect(passkeyRpId("trefolder.scionbase.ai")).toBe(PASSKEY_RP_ID);
     expect(passkeyRpId("wallet.scionbase.ai")).toBe(PASSKEY_RP_ID);
-    expect(canUseDirectPasskeys("fifolders.scionbase.ai")).toBe(true);
+    expect(canUseDirectPasskeys("trefolder.scionbase.ai")).toBe(true);
   });
 
   it("does not treat look-alike hosts or localhost as the RP", () => {

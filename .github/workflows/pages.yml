@@ -83,7 +83,7 @@ jobs:
         run: |
           pnpm --filter trefolders build
           node scripts/stage-editors.mjs collab-edit/p2p/dist
-          printf '%s\n' 'fifolders.scionbase.ai' > apps/trefolders/dist/CNAME
+          printf '%s\n' 'trefolder.scionbase.ai' > apps/trefolders/dist/CNAME
           node scripts/verify-pages-dist.mjs apps/trefolders/dist
           rm -rf "$RUNNER_TEMP/trefolders-mainnet-dist"
           cp -a apps/trefolders/dist "$RUNNER_TEMP/trefolders-mainnet-dist"
@@ -161,10 +161,11 @@ jobs:
       - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
         with:
           node-version: 22
-      - name: Deploy fifolders.scionbase.ai
+      - name: Deploy trefolder.scionbase.ai
         env:
           CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
           CLOUDFLARE_ACCOUNT_ID: b10ebe4ff9e05d7cca47b48a805b828f
         run: |
           npx wrangler@4 pages deploy mainnet-site --project-name trefolders-mainnet --branch main --commit-dirty=true
-          npx wrangler@4 pages domain add fifolders.scionbase.ai --project-name trefolders-mainnet || echo "::warning::Could not attach fifolders.scionbase.ai. Point the CNAME at trefolders-mainnet.pages.dev and grant the token Account.Cloudflare Pages (Edit) plus Zone.DNS (Edit)."
+          # trefolder.scionbase.ai is attached once via the Pages domains API (wrangler 4 has no `pages domain add`).
+          # fifolders.scionbase.ai is 301'd to it by the fifolders-redirect Worker route (apps/trefolders/redirect).

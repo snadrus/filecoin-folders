@@ -18,7 +18,7 @@ describe("treperson/groups", () => {
   });
 
   it("parses person links", () => {
-    expect(personFromLink(`https://fifolders.scionbase.ai/person/?id=${ME}#v=pg1&k=x`)?.fragment).toBe("v=pg1&k=x");
+    expect(personFromLink(`https://trefolder.scionbase.ai/person/?id=${ME}#v=pg1&k=x`)?.fragment).toBe("v=pg1&k=x");
     expect(personFromLink(ME)?.address.toLowerCase()).toBe(ME);
     expect(personFromLink("https://x/person/")).toBeNull();
   });

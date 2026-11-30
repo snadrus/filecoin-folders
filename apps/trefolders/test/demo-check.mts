@@ -6,7 +6,7 @@ import { chromium, type BrowserContext, type Page } from "@playwright/test";
 import { payOnPage } from "./support/stripe-pay.js";
 
 const MOCK = process.env.DEMO_MODE === "mock";
-const SITE = MOCK ? "http://127.0.0.1:4183" : "https://fifolders.scionbase.ai";
+const SITE = MOCK ? "http://127.0.0.1:4183" : "https://trefolder.scionbase.ai";
 const WORKER = "https://fast.scionbase.ai";
 const RPC = "https://api.calibration.node.glif.io/rpc/v1";
 const OUT = process.env.DEMO_OUT || "/workspace/fil-gasless/demo-check";
@@ -187,7 +187,7 @@ try {
       await page.getByTestId("fix-payments").first().waitFor({ timeout: 90_000 });
       await snap(page, "signed-in-needs-payment");
       const creds = await cdp.send("WebAuthn.getCredentials", { authenticatorId });
-      writeFileSync(CRED, JSON.stringify({ authenticatorId, rpId: "fifolders.scionbase.ai", credentials: creds.credentials }));
+      writeFileSync(CRED, JSON.stringify({ authenticatorId, rpId: "trefolder.scionbase.ai", credentials: creds.credentials }));
       chmodSync(CRED, 0o600);
       return `button "${label}"; pay button: ${(await page.getByTestId("fix-payments").first().innerText()).trim()}`;
     }, (v) => String(v));

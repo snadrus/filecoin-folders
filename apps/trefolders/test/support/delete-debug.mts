@@ -2,7 +2,7 @@
 import { readFileSync } from "node:fs";
 import { chromium, type Page } from "@playwright/test";
 const OUT = "/workspace/delete-debug";
-const SITE = process.env.SITE || "https://fifolders.scionbase.ai";
+const SITE = process.env.SITE || "https://trefolder.scionbase.ai";
 const saved = JSON.parse(readFileSync("/workspace/live-private-sponsored/webauthn.credential.json", "utf8"));
 const b = await chromium.launch({ args: ["--no-sandbox"] });
 const ctx = await b.newContext({ viewport: { width: 1280, height: 900 } });

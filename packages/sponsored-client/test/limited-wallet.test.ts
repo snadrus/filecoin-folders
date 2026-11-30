@@ -20,14 +20,14 @@ afterEach(() => {
 
 describe("protocol helpers", () => {
   it("normalizes the wallet URL and origin", () => {
-    expect(normalizeWalletUrl("https://fifolders.scionbase.ai/wallet")).toBe("https://fifolders.scionbase.ai/wallet/");
-    expect(limitedWalletOrigin("https://fifolders.scionbase.ai/wallet/")).toBe("https://fifolders.scionbase.ai");
+    expect(normalizeWalletUrl("https://trefolder.scionbase.ai/wallet")).toBe("https://trefolder.scionbase.ai/wallet/");
+    expect(limitedWalletOrigin("https://trefolder.scionbase.ai/wallet/")).toBe("https://trefolder.scionbase.ai");
     expect(limitedWalletOrigin("http://127.0.0.1:4177/wallet/")).toBe("http://127.0.0.1:4177");
   });
 
   it("points the default wallet URL at this build's network", () => {
     vi.stubEnv("VITE_NETWORK", "mainnet");
-    expect(defaultLimitedWalletUrl()).toBe("https://fifolders.scionbase.ai/wallet/?chain=mainnet");
+    expect(defaultLimitedWalletUrl()).toBe("https://trefolder.scionbase.ai/wallet/?chain=mainnet");
     vi.stubEnv("VITE_NETWORK", "calibration");
     expect(defaultLimitedWalletUrl()).toBe("https://cal.scionbase.ai/wallet/");
   });

@@ -4,7 +4,7 @@ The sponsor pays all gas. Users pay for storage by card through Stripe Checkout.
 sponsor credits USDFC to the user's `LockedSignerAccount`. The account's fixed policy only lets that USDFC pay FWSS
 storage. The only other way out is an admin `sweep` back to the treasury.
 
-The Worker stays one script (`fifolders-sponsor`) so Durable Object state is not moved or renamed. Calibration is served at `https://fast.scionbase.ai/` and at Host `https://fast-cal.scionbase.ai/` (Stripe test). Mainnet stays at `https://fast.scionbase.ai/mainnet` (Stripe live webhook alias). The apps are split: `fifolders.scionbase.ai` is mainnet-only; `cal.scionbase.ai` is the public, noindex Calibration site.
+The Worker stays one script (`fifolders-sponsor`) so Durable Object state is not moved or renamed. Calibration is served at `https://fast.scionbase.ai/` and at Host `https://fast-cal.scionbase.ai/` (Stripe test). Mainnet stays at `https://fast.scionbase.ai/mainnet` (Stripe live webhook alias). The apps are split: `trefolder.scionbase.ai` (formerly `fifolders.scionbase.ai`, now a 301) is mainnet-only; `cal.scionbase.ai` is the public, noindex Calibration site.
 
 
 ## Pricing
@@ -79,7 +79,7 @@ deposits the credit, and opens the dataset (the slow path).
 | `SPONSOR_NETWORK` | sponsor | `calibration` (default) or `mainnet`. |
 | `STRIPE_SECRET_KEY` | sponsor | Calibration: `sk_test_…` only. Mainnet: `sk_live_…` only. |
 | `STRIPE_WEBHOOK_SECRET` | sponsor | `whsec_…` from the Stripe endpoint for `POST /stripe/webhook`. Subscribe it to `checkout.session.completed` and `checkout.session.async_payment_succeeded`. |
-| `SPONSOR_ALLOWED_ORIGINS` | sponsor | Comma-separated app origins allowed in Checkout redirects. Calibration: `https://cal.scionbase.ai/`. Mainnet (`SPONSOR_ALLOWED_ORIGINS_MAINNET`): `https://fifolders.scionbase.ai/`. Required on mainnet. |
+| `SPONSOR_ALLOWED_ORIGINS` | sponsor | Comma-separated app origins allowed in Checkout redirects. Calibration: `https://cal.scionbase.ai/`. Mainnet (`SPONSOR_ALLOWED_ORIGINS_MAINNET`): `https://trefolder.scionbase.ai/,https://fifolders.scionbase.ai/`. Required on mainnet. |
 | `SPONSOR_USDFC_PER_USD` | sponsor | Credit rate. Default `1`. |
 | `SPONSOR_RESERVE_USD` | sponsor | Default `1.00`. |
 | `SPONSOR_MIN_CREDIT_USD` | sponsor | Minimum user credit per purchase. Default `1`. |

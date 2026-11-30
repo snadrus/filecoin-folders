@@ -65,14 +65,14 @@ export function personIconUrl(address: string, kv: KV | null = cache()): string 
 }
 
 /** View-person page URL (`/person/?id=<address>`), relative to `here`. */
-export function personUrl(id: string, here: string = (globalThis as { location?: Location }).location?.href ?? "https://fifolders.scionbase.ai/", page = "/person/"): string {
+export function personUrl(id: string, here: string = (globalThis as { location?: Location }).location?.href ?? "https://trefolder.scionbase.ai/", page = "/person/"): string {
   const u = new URL(page, here);
   u.searchParams.set("id", id.toLowerCase());
   return u.href;
 }
 
 /** URL of the TrePerson page section that runs "Find all my Clubs". */
-export function findClubsUrl(here: string = (globalThis as { location?: Location }).location?.href ?? "https://fifolders.scionbase.ai/"): string {
+export function findClubsUrl(here: string = (globalThis as { location?: Location }).location?.href ?? "https://trefolder.scionbase.ai/"): string {
   const u = new URL("/identity/", here);
   u.searchParams.set("return", here);
   u.hash = "clubs";

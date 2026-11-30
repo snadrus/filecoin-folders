@@ -6,7 +6,7 @@ One profile per wallet, shared by TreFolders, TrePen and TreGrid, and the base f
 
 | Part | Value |
 |---|---|
-| Page | `https://fifolders.scionbase.ai/identity/` on mainnet and `https://cal.scionbase.ai/identity/` on Calibration (own Vite entry `apps/trefolders/identity/index.html`, own bundle; not part of your folders UI). `?return=<same-origin URL>` sends the user back after Save. TreClub on the mainnet build is shown as coming soon until a mainnet TreClub is deployed. |
+| Page | `https://trefolder.scionbase.ai/identity/` on mainnet and `https://cal.scionbase.ai/identity/` on Calibration (own Vite entry `apps/trefolders/identity/index.html`, own bundle; not part of your folders UI). `?return=<same-origin URL>` sends the user back after Save. TreClub on the mainnet build is shown as coming soon until a mainnet TreClub is deployed. |
 | Piece | JSON document stored with Synapse in the wallet's existing TreFolders dataset (same path as folder uploads). |
 | Chain pointer | Existing **FolderRegistry** (`calibration 0x4893FfF3611240fbB4Be68eFe4AA0Ec634279331`), `commit(ns, key, pieceCid, prevPieceCid)` from the wallet itself. No new contract. |
 | `ns` | `keccak256("fil-identity")` (`identityNamespace()`) |

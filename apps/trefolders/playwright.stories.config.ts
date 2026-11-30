@@ -1,5 +1,5 @@
 import { defineConfig } from "@playwright/test";
-// User-story suite. Local: mock chain build + staged editors (scripts/stories-serve.sh). Live: STORIES_URL=https://fifolders.scionbase.ai
+// User-story suite. Local: mock chain build + staged editors (scripts/stories-serve.sh). Live: STORIES_URL=https://trefolder.scionbase.ai
 const port = Number(process.env.STORIES_PORT || 4183);
 const live = process.env.STORIES_URL;
 export default defineConfig({

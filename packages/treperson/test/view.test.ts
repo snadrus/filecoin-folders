@@ -110,8 +110,8 @@ describe("display", () => {
     expect(initials(" andy")).toBe("A");
     expect(avatarGlyph({ displayName: "x", avatar: { emoji: "🦊" } })).toBe("🦊");
     expect(avatarColors({})).toEqual({ background: "#e8eaed", color: "#202124" });
-    const url = new URL(identityUrl("https://fifolders.scionbase.ai/trepen/?x=1#d"));
-    expect([url.pathname, url.searchParams.get("return")]).toEqual(["/identity/", "https://fifolders.scionbase.ai/trepen/?x=1#d"]);
+    const url = new URL(identityUrl("https://trefolder.scionbase.ai/trepen/?x=1#d"));
+    expect([url.pathname, url.searchParams.get("return")]).toEqual(["/identity/", "https://trefolder.scionbase.ai/trepen/?x=1#d"]);
   });
 });
 

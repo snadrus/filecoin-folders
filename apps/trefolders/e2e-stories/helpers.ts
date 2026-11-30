@@ -1,6 +1,6 @@
 import { expect, type BrowserContext, type Page } from "@playwright/test";
 
-/** STORIES_URL=https://fifolders.scionbase.ai runs against live; unset uses the local mock build. */
+/** STORIES_URL=https://trefolder.scionbase.ai runs against live; unset uses the local mock build. */
 export const LIVE = Boolean(process.env.STORIES_URL);
 export const BASE = process.env.STORIES_URL || `http://127.0.0.1:${process.env.STORIES_PORT || 4183}`;
 export const url = (path: string) => new URL(path, BASE.endsWith("/") ? BASE : BASE + "/").toString();

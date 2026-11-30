@@ -104,7 +104,7 @@ reproduce.
 
 ### Sponsored (gasless) accounts
 
-With the sponsor on (`VITE_SPONSOR_URL` + `VITE_NETWORK`), Calibration lives at cal.scionbase.ai (sponsor `https://fast-cal.scionbase.ai`) and mainnet at fifolders.scionbase.ai (sponsor `https://fast.scionbase.ai/mainnet`). The payer is
+With the sponsor on (`VITE_SPONSOR_URL` + `VITE_NETWORK`), Calibration lives at cal.scionbase.ai (sponsor `https://fast-cal.scionbase.ai`) and mainnet at trefolder.scionbase.ai (sponsor `https://fast.scionbase.ai/mainnet`). The payer is
 the user's sponsored smart account, which cannot sign Keysmith messages. The Keysmith owner (`foc/own`) is therefore a
 separate key that only the browser holds; Curio checks grants against `foc/own`, not against the payer.
 
