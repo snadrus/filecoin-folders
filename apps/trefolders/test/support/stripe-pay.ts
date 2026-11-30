@@ -52,9 +52,33 @@ export async function payOnPage(page: import("@playwright/test").Page, opts: { e
     if (await frame.locator("#payment-nameInput").isVisible().catch(() => false)) await frame.locator("#payment-nameInput").fill("TreFolders E2E");
     if (await frame.locator("#payment-countryInput").isVisible().catch(() => false)) await frame.locator("#payment-countryInput").selectOption("US");
     if (await frame.locator("#payment-postalCodeInput").isVisible().catch(() => false)) await frame.locator("#payment-postalCodeInput").fill("60601");
-    // Link opt-in ("Save my information") surfaces a phone field that blocks Pay
-    // when the number is empty/incomplete. Uncheck it on the payment frame and
-    // the page, immediately before submit — Stripe can re-check after field fill.
+    // GEL-24 enables Checkout phone_number_collection for Link. That field is
+    // required even when the Link opt-in is off; fill a complete US test number.
+    const fillPhone = async () => {
+      const number = "4155551212";
+      const selectors = [
+        "#phoneNumber-phoneInput",
+        "#linkAuthentication-phoneInput",
+        "#billingAddress-phoneInput",
+        "input[type='tel']",
+        "input[name='phoneNumber']",
+        "input[name='phone']",
+        "input[autocomplete='tel']",
+      ];
+      for (const root of [frame, page] as const) {
+        for (const sel of selectors) {
+          const el = root.locator(sel).first();
+          if (await el.isVisible().catch(() => false)) {
+            await el.click({ force: true }).catch(() => undefined);
+            await el.fill(number).catch(() => undefined);
+          }
+        }
+      }
+    };
+    await fillPhone();
+    // Link opt-in ("Save my information") can still surface a second phone field.
+    // Uncheck it on the payment frame and the page, immediately before submit —
+    // Stripe can re-check after field fill.
     const uncheckLinkOptIn = async () => {
       const roots = [frame, page] as const;
       for (const root of roots) {
@@ -80,12 +104,16 @@ export async function payOnPage(page: import("@playwright/test").Page, opts: { e
       .then(() => true, () => left());
     await page.waitForTimeout(1_500); // let Elements finish validating the filled fields
     await uncheckLinkOptIn();
-    if (await phoneError()) await uncheckLinkOptIn();
+    if (await phoneError()) {
+      await fillPhone();
+      await uncheckLinkOptIn();
+    }
     opts.onSubmit?.();
     await frame.getByTestId("payment-form-submit-button").click();
     for (let i = 0; i < 3 && !left(); i += 1) {
       const done = await Promise.race([redirected, page.waitForTimeout(8_000).then(() => false)]);
       if (done || left()) break;
+      if (await phoneError()) await fillPhone();
       await uncheckLinkOptIn();
       await frame.getByTestId("payment-form-submit-button").click({ timeout: 5_000 }).catch(() => undefined); // retry a stalled submit
     }
