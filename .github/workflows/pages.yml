@@ -108,6 +108,10 @@ jobs:
           path: apps/trefolders/dist
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
         with:
+          name: trefolders-mainnet
+          path: ${{ runner.temp }}/trefolders-mainnet-dist
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        with:
           name: trefolders-calibration
           path: ${{ runner.temp }}/trefolders-calibration-dist
 
@@ -142,3 +146,25 @@ jobs:
         run: |
           npx wrangler@4 pages deploy cal-site --project-name trefolders-calibration --branch main --commit-dirty=true
           npx wrangler@4 pages domain add cal.scionbase.ai --project-name trefolders-calibration || echo "::warning::Could not attach cal.scionbase.ai. Add a CNAME to trefolders-calibration.pages.dev and grant the token Account.Cloudflare Pages (Edit) plus Zone.DNS (Edit)."
+
+  deploy-mainnet-cloudflare:
+    needs: build
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      actions: read
+    steps:
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4
+        with:
+          name: trefolders-mainnet
+          path: mainnet-site
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
+        with:
+          node-version: 22
+      - name: Deploy fifolders.scionbase.ai
+        env:
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          CLOUDFLARE_ACCOUNT_ID: b10ebe4ff9e05d7cca47b48a805b828f
+        run: |
+          npx wrangler@4 pages deploy mainnet-site --project-name trefolders-mainnet --branch main --commit-dirty=true
+          npx wrangler@4 pages domain add fifolders.scionbase.ai --project-name trefolders-mainnet || echo "::warning::Could not attach fifolders.scionbase.ai. Point the CNAME at trefolders-mainnet.pages.dev and grant the token Account.Cloudflare Pages (Edit) plus Zone.DNS (Edit)."
