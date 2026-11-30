@@ -25,7 +25,7 @@ jobs:
           node-version: 22
           cache: pnpm
       - run: pnpm install --frozen-lockfile
-      - run: pnpm --filter fil-folders build && pnpm --filter @trefolders/sponsored-client build
+      - run: pnpm --filter fil-folders build && pnpm --filter treperson build && pnpm --filter @trefolders/sponsored-client build
       - name: Payment-to-usable unit tests
         run: pnpm --filter trefolders exec vitest run test/payment-to-usable.test.ts test/sponsored-ui.test.ts test/onboarding.test.ts
       - name: Sponsored-client credit tests
