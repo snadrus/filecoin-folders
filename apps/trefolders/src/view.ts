@@ -1,6 +1,6 @@
 import { visibilityBadge } from "./private/visibility.js";
 import { isDriveSource } from "./drive-pieces.js";
-import { LEGACY_NAME_KEY, SESSION_NAME_KEYS, avatarHtml, cachedIdentity, pickDisplayName, type ResolvedIdentity } from "treperson/view";
+import { LEGACY_NAME_KEY, SESSION_NAME_KEYS, WALLET_KEY, avatarHtml, cachedIdentity, isAddress, pickDisplayName, type ResolvedIdentity } from "treperson/view";
 import { friendlyError, isOutOfCreditError } from "./friendly-error.js";
 import { isSponsored } from "./sponsored.js";
 import type { HistoryEntry, Stat } from "fil-folders";
@@ -478,6 +478,19 @@ function readKey(store: () => Storage, key: string): string | null {
     return store().getItem(key);
   } catch {
     return null;
+  }
+}
+
+/**
+ * Tell TrePen/TreGrid (same origin) who "you" are: they read your TrePerson from `fipen:wallet` and otherwise fall
+ * back to a random per-browser guest name. Without this a passkey/sponsored account showed one name here and another there.
+ */
+export function rememberSelf(owner: string): void {
+  if (!isAddress(owner)) return;
+  try {
+    if (localStorage.getItem(WALLET_KEY) !== owner.toLowerCase()) localStorage.setItem(WALLET_KEY, owner.toLowerCase());
+  } catch {
+    // Storage blocked: the editors keep their guest name.
   }
 }
 

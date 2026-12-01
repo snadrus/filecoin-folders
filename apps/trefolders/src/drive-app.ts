@@ -85,7 +85,7 @@ import { loadSavedView, persistMemoryVolume, saveView } from "./volume-persist.j
 import { COPIES_KEY, copyTarget, dropCopy, loadCopies } from "./participant-copies.js";
 import { sharePageUrl } from "./share/share-page.js";
 import { privateFolderShareMaker, privateShareMaker } from "./private/share-hook.js";
-import { renderApp, setDatasetVisibilityChoice, type ActivityRow, type DialogState, type UploadRow, type ViewModel } from "./view.js";
+import { rememberSelf, renderApp, setDatasetVisibilityChoice, type ActivityRow, type DialogState, type UploadRow, type ViewModel } from "./view.js";
 
 export interface DriveAppOptions {
   volume: Volume | null;
@@ -314,6 +314,7 @@ export class DriveApp {
     }, 2_000);
     this.volume = options.volume;
     this.owner = options.owner;
+    rememberSelf(this.owner);
     this.chain = options.chain;
     this.encrypted = options.encrypted;
     this.volumeName = options.volumeName;
@@ -426,6 +427,7 @@ export class DriveApp {
     this.volume = options.volume;
     this.openDatasetId = options.datasetId ?? options.panel?.selectedDatasetId ?? this.openDatasetId;
     this.owner = options.owner;
+    rememberSelf(this.owner);
     this.chain = options.chain;
     this.encrypted = options.encrypted;
     this.volumeName = options.volumeName;
@@ -530,6 +532,7 @@ export class DriveApp {
     }
     this.panel = panel;
     this.owner = panel.address;
+    rememberSelf(this.owner);
     const autoKey = `${panel.address.toLowerCase()}:${panel.selectedDatasetId}`;
     if (panel.autoPicked && panel.datasets.length > 1 && panel.selectedDatasetId && !this.pickedDataset && !this.#autoPickToasted.has(autoKey)) {
       this.#autoPickToasted.add(autoKey);
