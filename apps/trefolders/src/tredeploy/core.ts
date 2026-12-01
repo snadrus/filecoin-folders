@@ -10,7 +10,7 @@ export interface ChainInfo { id: number; name: string; testnet: boolean; rpc: st
 
 /** Canonical SessionKeyRegistry from @filoz/synapse-core; suite contracts from deployments/*.json. */
 export const CHAINS: Record<number, ChainInfo> = {
-  314: { id: 314, name: "Filecoin Mainnet", testnet: false, rpc: "https://api.node.glif.io/rpc/v1", explorer: "https://filfox.info/en/address/", known: { SessionKeyRegistry: "0x74FD50525A958aF5d484601E252271f9625231aB" } },
+  314: { id: 314, name: "Filecoin Mainnet", testnet: false, rpc: "https://api.node.glif.io/rpc/v1", explorer: "https://filfox.info/en/address/", known: { FolderRegistryV2: "0x0ADf3E4fc709EAC4973Ca5D17FCfEB10eB7b01EB", SessionKeyRegistry: "0x74FD50525A958aF5d484601E252271f9625231aB" } },
   314159: {
     id: 314159,
     name: "Filecoin Calibration",
@@ -26,12 +26,20 @@ export function chainInfo(id: number, customRpc = ""): ChainInfo {
   return CHAINS[id] ?? { id, name: `Custom chain ${id}`, testnet: true, rpc: customRpc, known: {} };
 }
 
-export type CodeStatus = "match" | "absent" | "different";
-/** Exact runtime-bytecode comparison (the suite contracts have no immutables; metadata hash included). */
+export type CodeStatus = "match" | "metadata" | "absent" | "different";
+/** Runtime code without solc's trailing CBOR metadata (its length is the last 2 bytes). */
+export function stripMetadata(code: Hex): string {
+  const hex = code.toLowerCase().replace(/^0x/, "");
+  if (hex.length < 4) return hex;
+  const len = parseInt(hex.slice(-4), 16) * 2 + 4;
+  return len < hex.length ? hex.slice(0, hex.length - len) : hex;
+}
+/** Exact runtime-bytecode comparison (the suite contracts have no immutables). "metadata": same code, only the metadata hash differs. */
 export function codeStatus(onchain: Hex | undefined | null, expected?: Hex): CodeStatus {
   if (!onchain || onchain === "0x") return "absent";
   if (!expected) return "match"; // SessionKeyRegistry: presence is enough, we do not ship its bytecode.
-  return onchain.toLowerCase() === expected.toLowerCase() ? "match" : "different";
+  if (onchain.toLowerCase() === expected.toLowerCase()) return "match";
+  return stripMetadata(onchain) === stripMetadata(expected) ? "metadata" : "different";
 }
 
 /** Creation data for a deploy transaction. FolderRegistryV2 takes (owner, sessionKeyRegistry). */

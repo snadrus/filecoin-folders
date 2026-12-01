@@ -25,3 +25,10 @@ pre { background: #f8f9fa; border: 1px solid #dadce0; border-radius: 8px; paddin
 .approval-item .warn-box { background: #fef7e0; border: 1px solid #f9ab00; border-radius: 8px; padding: 8px 10px; margin: 0; font-size: 13px; }
 .approval-item .status.done { color: #137333; font-weight: 500; }
 .approval-item .status.superseded, .approval-item .status.cancelled { color: #b06000; font-weight: 500; }
+.status-list { display: grid; gap: 8px; }
+.status-row { border: 1px solid #d2e3fc; border-radius: 10px; padding: 10px 12px; background: #fff; display: grid; gap: 4px; }
+.status-row .note { margin: 0; overflow-wrap: anywhere; }
+.status-head small { color: #5f6368; }
+.status-line { margin: 0; font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-size: 13px; font-weight: 600; overflow-wrap: anywhere; }
+.status-line.ok { color: #137333; }
+.status-line.warn { color: #b06000; }

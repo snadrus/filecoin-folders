@@ -1,5 +1,5 @@
 import { withTransientRetry } from "fil-folders";
-import { createPublicClient, custom, formatEther, getAddress, http, type Address, type Hex, type PublicClient } from "viem";
+import { createPublicClient, custom, formatEther, getAddress, http, parseAbi, type Address, type Hex, type PublicClient } from "viem";
 import { onWalletPrompts, watchWalletPrompts, withWalletIntent, INTENTS, type WalletPrompt } from "../wallet-prompts.js";
 import { discoverWallets, safeOn } from "../eip6963.js";
 import { configuredNetwork } from "@trefolders/sponsored-client";
@@ -20,6 +20,7 @@ import {
   type ApprovalEntry,
   type DecodedCall,
 } from "./approvals.js";
+import { ERC1967_IMPL_SLOT, addressFromSlot, approvalFor, importantContracts, statusLine, statusText, type ContractSpec, type StatusLine } from "./status.js";
 
 type Provider = { request(args: { method: string; params?: unknown }): Promise<unknown>; on?: (e: string, f: (...a: unknown[]) => void) => void };
 const esc = (s: string) => s.replace(/[&<>"]/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" })[c]!);
@@ -62,6 +63,7 @@ export class DeployPage {
   private mainnetAck = false;
   private seq = 0;
   private approvalViews: ApprovalView[] = [];
+  private statusViews: { spec: ContractSpec; line: StatusLine }[] = [];
 
   constructor(private root: HTMLElement, private opts: DeployPageOptions = {}) {}
 
@@ -120,6 +122,8 @@ export class DeployPage {
     const names: ContractName[] = ["FolderRegistryV2", "TreClub", "SessionKeyRegistry"];
     if (seq !== this.seq) return;
     this.rows = names.map((name) => ({ name, address: this.chain.known[name], status: "unknown" as const }));
+    const prevStatus = new Map(this.statusViews.map((v) => [v.spec.key, v.line]));
+    this.statusViews = importantContracts(this.catalogChainId()).map((spec) => ({ spec, line: prevStatus.get(spec.key) ?? { kind: "checking" } }));
     this.render();
     let gasPrice = 0n;
     try {
@@ -142,7 +146,7 @@ export class DeployPage {
       }),
     );
     if (seq !== this.seq) return;
-    await this.refreshApprovals(client, seq);
+    await Promise.all([this.refreshApprovals(client, seq), this.refreshStatus(client, seq)]);
   }
 
   private async deploy(name: Deployable): Promise<void> {
@@ -315,6 +319,65 @@ export class DeployPage {
     this.render();
   }
 
+  /** On-chain id per important contract: beacon.implementation(), the ERC-1967 slot, or the address itself (code present). */
+  private async refreshStatus(client: PublicClient, seq: number): Promise<void> {
+    if (this.customRpc) return; // the list is for the configured network only
+    const beaconAbi = parseAbi(["function implementation() view returns (address)"]);
+    await Promise.all(
+      this.statusViews.map(async (view) => {
+        const { spec } = view;
+        try {
+          let current: string | null;
+          if (spec.source === "beacon") {
+            const code = await client.getCode({ address: spec.address });
+            current = !code || code === "0x" ? null : await client.readContract({ address: spec.address, abi: beaconAbi, functionName: "implementation" });
+          } else if (spec.source === "erc1967") {
+            current = addressFromSlot(await client.getStorageAt({ address: spec.address, slot: ERC1967_IMPL_SLOT }));
+          } else {
+            const code = await client.getCode({ address: spec.address });
+            current = !code || code === "0x" ? null : spec.address;
+          }
+          view.line = statusLine(current, spec.intended);
+        } catch (e) {
+          view.line = { kind: "error", message: e instanceof Error ? e.message.split("\n")[0]! : String(e) };
+        }
+      }),
+    );
+    if (seq === this.seq) this.render();
+  }
+
+  private renderStatus(): string {
+    if (!this.statusViews.length) return "";
+    const explorer = this.chain.explorer;
+    const entries = this.approvalViews.map((v) => v.entry);
+    const link = (a: string) => {
+      const url = explorerAddressUrl(explorer, a);
+      return url ? `<a href="${esc(url)}" target="_blank" rel="noopener">${esc(a)}</a>` : esc(a);
+    };
+    const items = this.statusViews
+      .map(({ spec, line }) => {
+        const cls = line.kind === "latest" ? "ok" : line.kind === "needs-update" || line.kind === "missing" || line.kind === "error" ? "warn" : "";
+        let next = "";
+        if (line.kind === "needs-update") {
+          const entry = approvalFor(entries, spec, line.to);
+          next = entry
+            ? `<p class="note" data-testid="status-next-${spec.key}">Ledger approval queued: <a href="#approval-${esc(entry.id)}">${esc(entry.title)}</a> (pending, not signed).</p>`
+            : `<p class="note" data-testid="status-next-${spec.key}">No Ledger approval is queued for this update.</p>`;
+        }
+        const idHow = spec.source === "beacon" ? "id = beacon.implementation()" : spec.source === "erc1967" ? "id = ERC-1967 implementation" : "id = contract address";
+        return `<li class="status-row" data-testid="status-${spec.key}" data-status="${line.kind}">
+          <div class="status-head"><strong>${esc(spec.label)}</strong>${spec.external ? ` <span class="tag">external</span>` : ""} <small>${esc(spec.purpose)}</small></div>
+          <p class="status-line ${cls}" data-testid="status-line-${spec.key}">${line.kind === "checking" ? `<span class="spinner"></span> ` : ""}${esc(statusText(line))}</p>
+          <p class="note">At ${link(spec.address)} · ${idHow}${spec.intendedFrom ? ` · target from ${esc(spec.intendedFrom)}` : ""}</p>
+          ${next}${spec.note ? `<p class="note">${esc(spec.note)}</p>` : ""}
+        </li>`;
+      })
+      .join("");
+    return `<div class="card" id="status" data-testid="tredeploy-status"><h2>Contract status on ${esc(this.chain.name)}</h2>
+      <p class="note">Each line is read from the chain now. <strong>Latest</strong> means the on-chain id matches the intended id; <strong>Needs update</strong> shows the on-chain id and the intended one. Nothing here signs or sends anything.</p>
+      <ul class="list status-list">${items}</ul></div>`;
+  }
+
   private renderApprovals(): string {
     const catalog = catalogForChain(this.catalogChainId());
     const owner = expectedOwnerOf(catalog);
@@ -357,9 +420,14 @@ export class DeployPage {
                 : "";
             const note = status !== "pending" ? esc(entry.statusNote || (status === "done" ? "Already true on chain." : status)) : "";
             const chainLabel = entry.chainId === 314 ? "Filecoin Mainnet" : entry.chainId === 314159 ? "Filecoin Calibration" : `chain ${entry.chainId}`;
-            return `<article class="approval-item" data-testid="approval-${esc(entry.id)}" data-status="${status}">
+            const implCheck = /^implementation\(\)/.test(entry.check.signature.trim());
+            const idLine =
+              implCheck && view.current && status !== "superseded" && status !== "cancelled"
+                ? `<p class="status-line ${view.holds ? "ok" : "warn"}" data-testid="approval-idline-${esc(entry.id)}">${esc(statusText(statusLine(view.current, entry.check.equals)))}</p>`
+                : "";
+            return `<article class="approval-item" id="approval-${esc(entry.id)}" data-testid="approval-${esc(entry.id)}" data-status="${status}">
               <div><h3>${esc(entry.title)}</h3><p class="note">${esc(entry.description)}</p></div>
-              <p class="status ${status}" data-testid="approval-status-${esc(entry.id)}">${status}${note ? ` — ${note}` : ""}</p>
+              <p class="status ${status}" data-testid="approval-status-${esc(entry.id)}">${status}${note ? ` — ${note}` : ""}</p>${idLine}
               <dl>
                 <dt>Chain</dt><dd>${esc(chainLabel)} (${entry.chainId})</dd>
                 <dt>Target</dt><dd>${target}</dd>
@@ -383,7 +451,7 @@ export class DeployPage {
   private render(): void {
     const c = this.chain;
     const badge = (s: Row["status"]) =>
-      ({ match: `<span class="tag ok">deployed · bytecode match</span>`, different: `<span class="tag warn">code differs from this build</span>`, absent: `<span class="tag">not deployed</span>`, unknown: `<span class="tag"><span class="spinner"></span> checking</span>` })[s];
+      ({ match: `<span class="tag ok">deployed · bytecode match</span>`, metadata: `<span class="tag ok">deployed · same code (only metadata hash differs)</span>`, different: `<span class="tag warn">code differs from this build</span>`, absent: `<span class="tag">not deployed</span>`, unknown: `<span class="tag"><span class="spinner"></span> checking</span>` })[s];
     const rows = this.rows
       .map((r) => {
         const status = r.name === "SessionKeyRegistry" && r.status === "match" ? `<span class="tag ok">present (canonical)</span>` : badge(r.status);
@@ -391,7 +459,7 @@ export class DeployPage {
         const blocked = r.name === "FolderRegistryV2" && !c.known.SessionKeyRegistry;
         const link = r.address && c.explorer ? `<a href="${c.explorer}${r.address}" target="_blank" rel="noopener">${short(r.address)}</a>` : r.address ? short(r.address) : "";
         const btn = deployable
-          ? `<button class="primary" data-action="deploy" data-name="${r.name}" data-testid="tredeploy-deploy-${r.name}" ${!this.me || this.busy || blocked || (!c.testnet && !this.mainnetAck) ? "disabled" : ""}>${this.busy === r.name ? `<span class="spinner"></span> Deploying…` : r.status === "match" && c.testnet ? "Deploy my own test instance" : "Deploy"}</button>`
+          ? `<button class="primary" data-action="deploy" data-name="${r.name}" data-testid="tredeploy-deploy-${r.name}" ${!this.me || this.busy || blocked || (!c.testnet && !this.mainnetAck) ? "disabled" : ""}>${this.busy === r.name ? `<span class="spinner"></span> Deploying…` : (r.status === "match" || r.status === "metadata") && c.testnet ? "Deploy my own test instance" : "Deploy"}</button>`
           : "";
         return `<li class="contract" data-testid="tredeploy-row-${r.name}"><div><h3>${r.name}</h3><small>${esc(PURPOSE[r.name])}</small><div class="meta">${status} ${link} ${r.cost ? `<span class="cost">est. ${r.cost}</span>` : deployable && !this.me ? `<span class="cost">connect to estimate</span>` : ""}</div>${blocked ? `<p class="note">Needs a SessionKeyRegistry on this chain first.</p>` : ""}${r.error ? `<p class="err">${esc(r.error)}</p>` : ""}</div>${btn}</li>`;
       })
@@ -412,6 +480,7 @@ export class DeployPage {
       : `<label class="ack"><input type="checkbox" data-testid="tredeploy-mainnet-ack" ${this.mainnetAck ? "checked" : ""}/> I understand this deploys on mainnet and spends real FIL from my wallet.</label>`;
     this.root.innerHTML = `<div class="wrap"><a class="back" href="../">← TreFolders</a><h1>TreDeploy</h1><p class="lede">Approve pending owner transactions, or put the TreFolders contracts on a chain from your own wallet. Bytecode is this site's build (solc ${esc(ARTIFACTS.TreClub.compiler)}, deterministic), checked against the chain after deploying.</p>
       <div class="card">${wallet}${switcher}${extras}</div>${this.error ? `<p class="err" data-testid="tredeploy-error">${esc(this.error)}</p>` : ""}
+      ${this.renderStatus()}
       ${this.renderApprovals()}
       <div class="card"><h2>Contracts on ${esc(c.name)}</h2><ul class="list">${rows}</ul></div>${recs}</div><div class="toasts" aria-live="polite"></div>`;
     this.renderToasts();

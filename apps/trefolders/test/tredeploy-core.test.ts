@@ -16,6 +16,10 @@ describe("tredeploy core", () => {
     expect(codeStatus("0x", code)).toBe("absent");
     expect(codeStatus("0x6000", code)).toBe("different");
     expect(codeStatus("0x6000")).toBe("match");
+    // Same runtime, different CBOR metadata hash (e.g. mainnet FolderRegistryV2 built from an earlier commit).
+    const other = (code.slice(0, -20) + "ab".repeat(8) + code.slice(-4)) as typeof code;
+    expect(codeStatus(other, code)).toBe("metadata");
+    expect(CHAINS[314]!.known.FolderRegistryV2).toBe("0x0ADf3E4fc709EAC4973Ca5D17FCfEB10eB7b01EB");
   });
   it("FolderRegistryV2 deploy data = bytecode + (owner, skr)", () => {
     const skr = CHAINS[314159]!.known.SessionKeyRegistry!;
