@@ -21,6 +21,50 @@ function size(bytes?: number): string {
   return i === 0 ? `${n} bytes` : `${n.toFixed(n < 10 ? 1 : 0)} ${units[i]}`;
 }
 
+
+/** Sender-controlled MIME must never make a blob render as HTML, SVG, or XML in a new tab. */
+const SAFE_OPEN_MIME = new Set([
+  "application/pdf",
+  "application/json",
+  "text/plain",
+  "text/markdown",
+  "text/csv",
+  "image/jpeg",
+  "image/jpg",
+  "image/png",
+  "image/gif",
+  "image/webp",
+  "image/avif",
+  "image/bmp",
+  "audio/mpeg",
+  "audio/wav",
+  "audio/ogg",
+  "audio/webm",
+  "video/mp4",
+  "video/webm",
+  "video/ogg",
+]);
+
+const SAFE_PREVIEW_MIME = new Set(["text/plain", "text/markdown", "text/csv", "application/json"]);
+
+export function normalizeShareMime(mime?: string): string {
+  return (mime ?? "").split(";")[0]!.trim().toLowerCase();
+}
+
+/** Blob Content-Type used for Open/Download. Dangerous or unknown types become a download. */
+export function shareBlobType(mime?: string): string {
+  const type = normalizeShareMime(mime);
+  return SAFE_OPEN_MIME.has(type) ? type : "application/octet-stream";
+}
+
+export function canOpenShare(mime?: string): boolean {
+  return SAFE_OPEN_MIME.has(normalizeShareMime(mime));
+}
+
+export function canPreviewShare(mime?: string, bytes = 0): boolean {
+  return SAFE_PREVIEW_MIME.has(normalizeShareMime(mime)) && bytes < 200_000;
+}
+
 export async function mountPrivateShare(root: HTMLElement, hash = location.hash, fetchImpl?: typeof fetch): Promise<void> {
   const share = parseShareFragment(hash);
   if (!share || share.kind !== "file") {
@@ -39,12 +83,14 @@ export async function mountPrivateShare(root: HTMLElement, hash = location.hash,
   const actions = root.querySelector<HTMLElement>(".actions")!;
   try {
     const bytes = await openFileShare(share as FileShare, fetchImpl ? { fetchImpl } : {});
-    const blob = new Blob([bytes as BlobPart], { type: share.mime || "application/octet-stream" });
+    const blob = new Blob([bytes as BlobPart], { type: shareBlobType(share.mime) });
     const url = URL.createObjectURL(blob);
     status.textContent = "Ready.";
-    actions.innerHTML = `<a class="button primary" data-testid="share-open" href="${url}" target="_blank" rel="noreferrer">Open</a>
-      <a class="button" data-testid="share-download" href="${url}" download="${esc(share.name)}">Download</a>`;
-    if (share.mime?.startsWith("text/") && bytes.byteLength < 200_000) {
+    const open = canOpenShare(share.mime)
+      ? `<a class="button primary" data-testid="share-open" href="${url}" target="_blank" rel="noreferrer">Open</a>\n      `
+      : "";
+    actions.innerHTML = `${open}<a class="button${open ? "" : " primary"}" data-testid="share-download" href="${url}" download="${esc(share.name)}">Download</a>`;
+    if (canPreviewShare(share.mime, bytes.byteLength)) {
       const pre = document.createElement("pre");
       pre.dataset.testid = "share-preview";
       pre.textContent = new TextDecoder().decode(bytes);
