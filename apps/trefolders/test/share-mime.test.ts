@@ -48,7 +48,7 @@ describe("share MIME allowlist", () => {
       mime: "text/html",
       size: bytes.byteLength,
       owner: "0x0000000000000000000000000000000000000001",
-    } as ReturnType<typeof parseShareFragment>);
+    } as unknown as ReturnType<typeof parseShareFragment>);
     vi.mocked(openFileShare).mockResolvedValue(bytes);
 
     const types: string[] = [];
