@@ -11,6 +11,8 @@ import {
   findPasskeyByCredential,
   isSponsored,
   loadPasskey,
+  loadSession,
+  passkeyRpId,
   restore,
   savePasskey,
   settleReturnedCheckout,
@@ -25,6 +27,9 @@ import { INTENTS, watchWalletPrompts, withWalletIntent, labelMigration } from ".
 import { IdentityBlocked, type IdentityIO } from "./io.js";
 import { resolvePerson } from "../person.js";
 import { CALIBRATION_TRECLUB, findMyClubs, rpcEthCall } from "treperson/clubs";
+import { identityStorageFor } from "./private-seal.js";
+import { PASSKEY_UNLOCK_INTENT, passkeyPrivateSigner } from "../private/key-source.js";
+import type { WalletSigner } from "../private/private-volume.js";
 
 type Provider = { request(args: { method: string; params?: unknown }): Promise<unknown> };
 
@@ -164,8 +169,30 @@ export function createLiveIdentityIO(choice: ChainChoice = readNetworkPreference
           throw new IdentityBlocked("This identity is for a different storage account. Sign in again, then save.");
         }
         const doc = { ...identity, address: session.payer };
-        return saveIdentity(doc, {
+        // A private (read=restricted) data set only accepts FEE-sealed pieces: seal the profile in FiPerson/identity.
+        const passkey = loadPasskey();
+        const keysmithSigner = async (): Promise<WalletSigner> => {
+          if (passkey) {
+            const rpId = passkeyRpId();
+            return passkeyPrivateSigner({ credentialId: passkey.credentialId, ...(rpId ? { rpId } : {}), prompt: (run) => withWalletIntent(PASSKEY_UNLOCK_INTENT as never, run) });
+          }
+          const p = await getProvider();
+          const accounts = (await p.request({ method: "eth_accounts" })) as string[];
+          if (!accounts?.[0]) throw new Error("Connect the wallet that owns this storage account, then save again.");
+          const eoa = getAddress(accounts[0]);
+          return { address: eoa, signTypedData: (args) => createWalletClient({ account: eoa, chain, transport: walletWithPublicReads(p, rpc) }).signTypedData(args as never) };
+        };
+        const storage = await identityStorageFor({
           storage: session.storage,
+          synapse: session.synapse as never,
+          datasetId: session.datasetId,
+          chainId: chain.id,
+          wallet: keysmithSigner,
+          session: loadSession(chain.id, session.payer),
+          prompt: (intent, run) => withWalletIntent(intent as never, run),
+        });
+        return saveIdentity(doc, {
+          storage,
           registry: session.registry,
           onStep,
           intents: IDENTITY_INTENTS_SPONSORED,
@@ -188,7 +215,15 @@ export function createLiveIdentityIO(choice: ChainChoice = readNetworkPreference
       // Never approves, deposits or creates a dataset: those are TreFolders' cost-labeled steps.
       assertStorageReady({ funds: info.availableFunds ?? info.funds ?? 0n, approved, datasetId: dataset ? BigInt(dataset.dataSetId) : null });
       const synapse = Synapse.create({ account: owner, chain, transport: walletWithPublicReads(p, rpc), source: "fifolders" } as never);
-      const storage = createSynapseStorage(synapse as never, { dataSetId: BigInt(dataset!.dataSetId), copies: 1, resolveOnAdded: true });
+      const storage = await identityStorageFor({
+        storage: createSynapseStorage(synapse as never, { dataSetId: BigInt(dataset!.dataSetId), copies: 1, resolveOnAdded: true }),
+        synapse: synapse as never,
+        datasetId: BigInt(dataset!.dataSetId),
+        chainId: chain.id,
+        wallet: async () => ({ address: owner, signTypedData: (args) => createWalletClient({ account: owner, chain, transport: walletWithPublicReads(p, rpc) }).signTypedData(args as never) }),
+        session: loadSession(chain.id, owner),
+        prompt: (intent, run) => withWalletIntent(intent as never, run),
+      });
       const registry = createViemRegistry({
         wrapMigration: labelMigration,
         ...registryOf(choice),
