@@ -30,20 +30,4 @@ describe("withHandoverRetry", () => {
     ).rejects.toThrow(/revert after setup/);
     expect(states).toEqual(["failed"]);
   });
-
-  it("does not retry a piece the provider rejects as missing its encryption envelope", async () => {
-    let calls = 0;
-    const states: HandoverRetryStatus[] = [];
-    await expect(
-      withHandoverRetry(
-        async () => {
-          calls += 1;
-          throw new Error("Failed to add pieces. Details: Service Provider PDP Piece is missing a valid encryption envelope [eid: x]");
-        },
-        { isConfirmed: () => false, onStatus: (state) => states.push(state), intervalMs: 1, timeoutMs: 5_000 },
-      ),
-    ).rejects.toThrow(/encryption envelope/);
-    expect(calls).toBe(1);
-    expect(states).toEqual(["failed"]);
-  });
 });

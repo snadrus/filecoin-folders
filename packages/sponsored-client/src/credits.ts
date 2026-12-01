@@ -67,17 +67,6 @@ export function creditHandoverConfirmed(status: { finality?: string | null }): b
 export type HandoverRetryStatus = "sent" | "retrying" | "confirmed" | "failed";
 
 /**
- * Errors no amount of waiting for account setup can fix (the request itself is wrong): fail at once instead of
- * re-uploading the same bad piece for five minutes. E.g. Curio's "Piece is missing a valid encryption envelope"
- * when plaintext goes to a read=restricted data set, or a piece-metadata guard rejection.
- */
-export function isPermanentSponsorError(error: unknown): boolean {
-  const e = error as { name?: string; message?: string; cause?: unknown } | null;
-  const text = `${e?.name ?? ""} ${e?.message ?? String(error ?? "")} ${e?.cause instanceof Error ? e.cause.message : ""}`;
-  return /SponsoredGuardError|missing a valid encryption envelope|invalid encryption envelope|Piece metadata (key|may have)/i.test(text);
-}
-
-/**
  * Fire a sponsor-relayed contract call immediately. If it rejects and the worker has never
  * confirmed handover, treat it as not-ready and retry with backoff. After confirmation,
  * the rejection is surfaced as a real error.
@@ -102,10 +91,6 @@ export async function withHandoverRetry<T>(
       opts.onStatus?.("confirmed");
       return result;
     } catch (error) {
-      if (isPermanentSponsorError(error)) {
-        opts.onStatus?.("failed", error instanceof Error ? error.message : String(error));
-        throw error;
-      }
       const confirmed = opts.isConfirmed
         ? await opts.isConfirmed()
         : opts.sessionId
