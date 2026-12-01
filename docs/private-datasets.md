@@ -55,6 +55,25 @@ Notes:
 Only wallet (EOA) owners can make private folders: passkey and sponsored accounts cannot sign the `GroupKey`
 message deterministically.
 
+## Club-shared TrePerson profiles
+
+A private profile is FEE-sealed in `FiPerson/identity`; club members open it without it ever being public:
+
+1. **Club link** (`/identity/` → *Make my club link*): `…/person/?id=<account>&mk=<memberKey>.<wrapKey>#<identity link>`.
+   The fragment is an owner-signed (1-year) `FiPerson/identity` group share (`ownerIdentityShareFragment`); `mk` is the
+   person's public member key (`deriveMemberKey`, one deterministic signature by the Keysmith owner: wallet or
+   passkey-derived key). The link opens the profile, so it goes only to a club admin.
+2. **Admin** (`/treclub/` → *Profile sharing*): *Turn on* writes `TreClubVault.setFolder` with a key-only descriptor
+   (owner = the admin's member key, group `TreClub/<id>/profiles`, group key derived from that member key). *Accept club
+   link* writes `TreClubVault.grant(club, account, mk, delivery, entry)`: `delivery` wraps the club key to `mk`;
+   `entry` is the identity link sealed under the club key (`sealDirectoryEntry`). Chain data is ciphertext only.
+3. **Member** (`/identity/` → *Open club-mates' profiles*): re-derive the member key, `openMemberDelivery` → club key,
+   `openDirectoryEntry` for every grant → identity links, cached in `treperson:club-profiles:v1`. `resolvePerson` then
+   reads each profile through Curio's gated `/download/` with that link's claim and decrypts it; the decrypted profile
+   lands in the shared `fil-identity:v1:` cache, which TrePen/TreGrid read as is.
+
+Only the admin who turned sharing on can accept (the club key is derived from their member key).
+
 ## Club folders (TreClub + TreClubVault)
 
 TreClub already had membership: clubs with member and admin lists, `clubsOf(wallet)`, the `/treclub/` page,

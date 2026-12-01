@@ -3,7 +3,7 @@ import "../stale-chunks.js";
 import "@fontsource/roboto/400.css";
 import "@fontsource/roboto/500.css";
 import "../identity/identity.css";
-import { avatarHtml, cachedIdentity, escapeHtml as esc, isAddress } from "treperson/view";
+import { avatarHtml, cachedIdentity, escapeHtml as esc, isAddress, looksLikeIdentityFragment, rememberClubProfileLinks } from "treperson/view";
 import { details } from "treperson/people";
 
 const root = document.querySelector<HTMLElement>("#person-app")!;
@@ -28,6 +28,9 @@ async function boot(): Promise<void> {
   const frame = (body: string) => (root.innerHTML = `<div class="wrap"><a class="back" href="${esc(back)}">← Back</a><header><h1>Person</h1></header>${body}</div>`);
   frame(personPageHtml(id));
   if (!isAddress(id)) return;
+  // A club link (…/person/?id=…&mk=…#<identity link>): this browser may now open that private profile.
+  const fragment = location.hash.replace(/^#/, "");
+  if (fragment && looksLikeIdentityFragment(fragment)) rememberClubProfileLinks("link", new Map([[id as `0x${string}`, { identityLink: fragment }]]));
   const io = import.meta.env.VITE_E2E === "1" ? (await import("../identity/mock-io.js")).createMockIdentityIO() : (await import("../identity/live-io.js")).createLiveIdentityIO();
   await io.load(id).catch(() => null); // refreshes the shared identity cache
   frame(personPageHtml(id));

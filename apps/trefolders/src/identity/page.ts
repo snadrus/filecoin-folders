@@ -55,6 +55,9 @@ interface State {
   clubs: MyClubs | null;
   clubsBusy: boolean;
   clubsError: string;
+  clubLink: string;
+  clubBusy: string;
+  clubMsg: string;
   slackMsg: string;
   busy: string;
   error: string;
@@ -72,6 +75,9 @@ export class IdentityPage {
     clubs: null,
     clubsBusy: false,
     clubsError: "",
+    clubLink: "",
+    clubBusy: "",
+    clubMsg: "",
     slackMsg: "",
     busy: "",
     error: "",
@@ -169,6 +175,33 @@ export class IdentityPage {
       }
       this.state.clubsBusy = false;
       this.render();
+    } else if ((action === "club-link" || action === "club-profiles") && this.state.address && !this.state.clubBusy) {
+      this.state.clubBusy = action;
+      this.state.clubMsg = "";
+      this.render();
+      try {
+        if (action === "club-link") {
+          this.state.clubLink = await this.io.clubLink!(this.state.address);
+          this.state.clubMsg = "Give this link to an admin of your club. When they accept it, everyone the club has accepted can see your profile.";
+        } else {
+          const r = await this.io.openClubProfiles!(this.state.address);
+          this.state.clubMsg = [
+            r.opened.length ? `Opened club-mates' profiles from ${r.opened.join(", ")}.` : "",
+            r.waiting.length ? `Waiting for an admin to accept your club link in ${r.waiting.join(", ")}.` : "",
+            r.off.length ? `Profile sharing is off in ${r.off.join(", ")} (an admin turns it on in TreClub).` : "",
+          ].filter(Boolean).join(" ") || "You are not in any TreClub yet.";
+          if (this.state.clubs) this.state.clubs = { ...this.state.clubs };
+        }
+      } catch (error) {
+        this.state.clubMsg = isUserRejection(error) ? "Signature rejected." : (error as Error).message || "That did not work.";
+      }
+      this.state.clubBusy = "";
+      this.render();
+    } else if (action === "copy-club-link" && this.state.clubLink) {
+      void navigator.clipboard?.writeText(this.state.clubLink).then(() => {
+        this.state.clubMsg = "Club link copied.";
+        this.render();
+      });
     } else if (action === "slack-fill") {
       // connectSlack opens its popup synchronously (inside this click), then waits.
       const pending = connectSlack({ team: this.state.draft.slackTeam || undefined });
@@ -308,7 +341,21 @@ export class IdentityPage {
       <p class="note">Find the TreClubs this wallet is a member or admin of. Their members become your @-mention suggestions in TrePen. Reading is free (no wallet prompt).</p>
       <button type="button" class="primary" data-action="find-clubs" data-testid="identity-find-clubs" ${s.clubsBusy ? "disabled" : ""}>${s.clubsBusy ? "Searching TreClub…" : c ? "Find all my Clubs again" : "Find all my Clubs"}</button>
       ${s.clubsError ? `<p class="error" role="alert">${esc(s.clubsError)}</p>` : ""}
-      ${c ? `<p class="note">Checked ${esc(new Date(c.checkedAt).toLocaleString())}.</p>` : ""}${list}</section>`;
+      ${c ? `<p class="note">Checked ${esc(new Date(c.checkedAt).toLocaleString())}.</p>` : ""}${list}${this.clubSharing()}</section>`;
+  }
+
+  /** Club-shared profiles: my club link (for an admin) and opening club-mates' profiles. */
+  private clubSharing(): string {
+    if (!this.io.clubLink || !this.io.openClubProfiles || !this.state.address) return "";
+    const s = this.state;
+    return `<div class="club-sharing" data-testid="identity-club-sharing"><div class="field">Share profiles with your clubs</div>
+      <p class="note">Club members can see your profile, even when it is private. Your club link carries a key to your profile, so give it only to a club admin; TreClub stores it encrypted so only members the club accepted can open it. Free signatures, no gas.</p>
+      <div class="photo">
+        <button type="button" data-action="club-link" data-testid="identity-club-link" ${s.clubBusy ? "disabled" : ""}>${s.clubBusy === "club-link" ? "Making your club link…" : "Make my club link"}</button>
+        <button type="button" data-action="club-profiles" data-testid="identity-club-profiles" ${s.clubBusy ? "disabled" : ""}>${s.clubBusy === "club-profiles" ? "Opening club profiles…" : "Open club-mates' profiles"}</button>
+      </div>
+      ${s.clubLink ? `<label>Your club link<input readonly data-testid="identity-club-link-value" value="${esc(s.clubLink)}" /></label><button type="button" data-action="copy-club-link" data-testid="identity-club-link-copy">Copy</button>` : ""}
+      ${s.clubMsg ? `<p class="note" role="status" data-testid="identity-club-msg">${esc(s.clubMsg)}</p>` : ""}</div>`;
   }
 
   private renderToasts(): void {

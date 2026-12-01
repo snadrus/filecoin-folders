@@ -3,7 +3,7 @@ import { withTransientRetry } from "fil-folders";
 import { calibration, mainnet } from "@filoz/synapse-core/chains";
 import { createSynapseStorage, createViemRegistry } from "fil-folders";
 import { assertStorageReady, IDENTITY_INTENTS_SPONSORED, saveIdentity, type IdentityV1 } from "treperson/edit";
-import { createPublicClient, createWalletClient, custom, getAddress, http, type Address, type Chain, type PublicClient } from "viem";
+import { createPublicClient, createWalletClient, custom, getAddress, hexToBytes, http, type Address, type Chain, type PublicClient } from "viem";
 import {
   createPasskey,
   findExistingPasskey,
@@ -27,7 +27,11 @@ import { INTENTS, watchWalletPrompts, withWalletIntent, labelMigration } from ".
 import { IdentityBlocked, type IdentityIO } from "./io.js";
 import { resolvePerson } from "../person.js";
 import { CALIBRATION_TRECLUB, findMyClubs, rpcEthCall } from "treperson/clubs";
-import { identityStorageFor } from "./private-seal.js";
+import { identityStorageFor, privateIdentityCredential } from "./private-seal.js";
+import { clubLinkUrl, openClubProfiles, ownerIdentityShareFragment, readClubFolder, rememberClubProfileLinks } from "treperson/private";
+import { CALIBRATION_TRECLUB_VAULT, findMyGroups } from "treperson/groups";
+import { deriveMemberKey } from "fil-folders/private";
+import { CLUB_INTENTS } from "./club-intents.js";
 import { PASSKEY_UNLOCK_INTENT, passkeyPrivateSigner } from "../private/key-source.js";
 import type { WalletSigner } from "../private/private-volume.js";
 
@@ -86,6 +90,36 @@ export function createLiveIdentityIO(choice: ChainChoice = readNetworkPreference
       throw new IdentityBlocked("Finish payment to set up your storage account, then return here to save.", result.checkoutUrl);
     }
     return result.payer;
+  }
+
+  /** Keysmith owner (`foc/own`): the passkey-derived key, else the connected wallet. Deterministic signer. */
+  async function keysmithSigner(): Promise<WalletSigner> {
+    const passkey = isSponsored(choice) ? loadPasskey() : null;
+    if (passkey) {
+      const rpId = passkeyRpId();
+      return passkeyPrivateSigner({ credentialId: passkey.credentialId, ...(rpId ? { rpId } : {}), prompt: (run) => withWalletIntent(PASSKEY_UNLOCK_INTENT as never, run) });
+    }
+    const p = await getProvider();
+    const accounts = (await p.request({ method: "eth_accounts" })) as string[];
+    if (!accounts?.[0]) throw new Error("Connect the wallet that owns this storage account, then try again.");
+    const eoa = getAddress(accounts[0]);
+    return { address: eoa, signTypedData: (args) => createWalletClient({ account: eoa, chain, transport: walletWithPublicReads(p, rpc) }).signTypedData(args as never) };
+  }
+
+  /** The signed-in sponsored session for `owner`, or a clear "sign in again". */
+  async function sessionFor(owner: Address) {
+    await settleReturnedCheckout({ chain: choice });
+    const session = await restore(choice);
+    if (!session || session.payer.toLowerCase() !== owner.toLowerCase()) throw new IdentityBlocked("Sign in to TreFolders with this account, then try again.");
+    return session;
+  }
+
+  function clubContracts() {
+    return {
+      call: rpcEthCall(rpc),
+      contract: choice === "mainnet" ? import.meta.env.VITE_TRECLUB_ADDRESS_MAINNET : import.meta.env.VITE_TRECLUB_ADDRESS_CALIBRATION || CALIBRATION_TRECLUB,
+      vault: choice === "mainnet" ? import.meta.env.VITE_TRECLUB_VAULT_ADDRESS_MAINNET : import.meta.env.VITE_TRECLUB_VAULT_ADDRESS_CALIBRATION || CALIBRATION_TRECLUB_VAULT,
+    };
   }
 
   return {
@@ -147,6 +181,53 @@ export function createLiveIdentityIO(choice: ChainChoice = readNetworkPreference
       await Promise.all(found.coworkers.map((a) => resolvePerson(a, choice).catch(() => null)));
       return found;
     },
+    async clubLink(address) {
+      const owner = getAddress(address);
+      const signer = await keysmithSigner();
+      const memberKey = await withWalletIntent(CLUB_INTENTS.memberKey as never, () => deriveMemberKey(signer, chain.id));
+      let identityFragment = "";
+      if (isSponsored(choice)) {
+        const session = await sessionFor(owner);
+        const opened = await privateIdentityCredential({
+          synapse: session.synapse as never,
+          datasetId: session.datasetId,
+          chainId: chain.id,
+          wallet: async () => signer,
+          session: loadSession(chain.id, session.payer),
+          prompt: (intent, run) => withWalletIntent(intent as never, run),
+        });
+        if (opened) {
+          identityFragment = await withWalletIntent(CLUB_INTENTS.link as never, () =>
+            ownerIdentityShareFragment({ credential: opened.credential, owner: signer, chainId: chain.id, network: choice, providers: opened.providers }),
+          );
+        }
+      }
+      return clubLinkUrl(new URL("../", location.href).href, { account: owner, memberKey: { address: memberKey.address, wrapKey: memberKey.wrapKey }, identityFragment });
+    },
+    async openClubProfiles(address) {
+      const me = getAddress(address);
+      const groups = await findMyGroups(me, { ...clubContracts(), cache: undefined });
+      const shared = groups.filter((g) => g.folder && readClubFolder(hexToBytes(g.folder.descriptor), g.club.id));
+      const ready = shared.filter((g) => g.grant);
+      const result = { opened: [] as string[], waiting: shared.filter((g) => !g.grant).map((g) => g.club.name || `Club #${g.club.id}`), off: groups.filter((g) => !shared.includes(g)).map((g) => g.club.name || `Club #${g.club.id}`) };
+      if (!ready.length) return result;
+      const signer = await keysmithSigner();
+      const memberKey = await withWalletIntent(CLUB_INTENTS.memberKey as never, () => deriveMemberKey(signer, chain.id));
+      const people = new Set<string>();
+      for (const g of ready) {
+        const name = g.club.name || `Club #${g.club.id}`;
+        try {
+          const links = await openClubProfiles({ memberPrivateKey: memberKey.privateKey, me, folder: readClubFolder(hexToBytes(g.folder!.descriptor), g.club.id)!, directory: g.directory });
+          rememberClubProfileLinks(name, links);
+          for (const [a, v] of links) if (v.identityLink && a.toLowerCase() !== me.toLowerCase()) people.add(a.toLowerCase());
+          result.opened.push(name);
+        } catch {
+          result.waiting.push(name);
+        }
+      }
+      await Promise.all([...people].map((a) => resolvePerson(a, choice, true).catch(() => null)));
+      return result;
+    },
     async save(address, identity: IdentityV1, onStep) {
       const owner = getAddress(address);
       if (isSponsored(choice)) {
@@ -170,18 +251,6 @@ export function createLiveIdentityIO(choice: ChainChoice = readNetworkPreference
         }
         const doc = { ...identity, address: session.payer };
         // A private (read=restricted) data set only accepts FEE-sealed pieces: seal the profile in FiPerson/identity.
-        const passkey = loadPasskey();
-        const keysmithSigner = async (): Promise<WalletSigner> => {
-          if (passkey) {
-            const rpId = passkeyRpId();
-            return passkeyPrivateSigner({ credentialId: passkey.credentialId, ...(rpId ? { rpId } : {}), prompt: (run) => withWalletIntent(PASSKEY_UNLOCK_INTENT as never, run) });
-          }
-          const p = await getProvider();
-          const accounts = (await p.request({ method: "eth_accounts" })) as string[];
-          if (!accounts?.[0]) throw new Error("Connect the wallet that owns this storage account, then save again.");
-          const eoa = getAddress(accounts[0]);
-          return { address: eoa, signTypedData: (args) => createWalletClient({ account: eoa, chain, transport: walletWithPublicReads(p, rpc) }).signTypedData(args as never) };
-        };
         const storage = await identityStorageFor({
           storage: session.storage,
           synapse: session.synapse as never,

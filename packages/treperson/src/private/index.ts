@@ -51,6 +51,29 @@ export async function identityShareFragment(input: {
   return encodeShareFragment(share);
 }
 
+/**
+ * Like {@link identityShareFragment} but signed by the Keysmith owner itself (one signature), so the link lasts its
+ * own lifetime (a year by default) instead of ending with this browser's session credential. Club links use this.
+ */
+export async function ownerIdentityShareFragment(input: {
+  credential: OpenedCredential;
+  owner: { signTypedData: (args: any) => Promise<Hex> };
+  chainId: number;
+  network: "calibration" | "mainnet";
+  providers: string[];
+  expires?: number;
+}): Promise<string> {
+  const share = await makeGroupShare({
+    issuer: { kind: "owner", wallet: input.owner, groupKey: input.credential.groupKey, ...(input.expires ? { expires: input.expires } : {}) },
+    ref: input.credential.ref as { owner: Address; groupKeyId: Hex },
+    chainId: input.chainId,
+    network: input.network,
+    providers: input.providers,
+    group: IDENTITY_GROUP,
+  });
+  return encodeShareFragment(share);
+}
+
 /** True for a TrePerson private identity link fragment. */
 export function isIdentityFragment(hash: string): boolean {
   const share = parseShareFragment(hash);
@@ -70,3 +93,5 @@ export function privateIdentityFetcher(fragment: string, opts: { fetchImpl?: typ
     return fetchSharedPiece(share, await opened, pieceCid, opts);
   };
 }
+
+export * from "./clubs.js";

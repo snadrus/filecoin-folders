@@ -2,7 +2,7 @@ import { cachedIdentity, escapeHtml as esc, personChipHtml, shortAddress, type R
 import { getAddress, isAddress, type Address } from "viem";
 import { onWalletPrompts, isUserRejection, type WalletPrompt } from "../wallet-prompts.js";
 import { checkBlob, encodeBlob, parseBlob, type ClubView, type RemovalBlob } from "./core.js";
-import type { ClubIO } from "./io.js";
+import type { ClubIO, ProfileSharing } from "./io.js";
 import { isSponsored, loadPasskey, readNetworkPreference } from "@trefolders/sponsored-client";
 
 const same = (a: string, b: string) => a.toLowerCase() === b.toLowerCase();
@@ -25,6 +25,7 @@ export class ClubPage {
   private blob: RemovalBlob | null = null; // step-1 output to share
   private imported: { blob: RemovalBlob; problems: string[] } | null = null;
   private names = new Map<string, ResolvedIdentity>();
+  private sharing = new Map<string, ProfileSharing | "loading" | "error">();
 
   constructor(
     private root: HTMLElement,
@@ -72,6 +73,20 @@ export class ClubPage {
   private async refresh(): Promise<void> {
     if (!this.me) return;
     this.clubs = await this.io.listClubs(this.me);
+    const c = this.club();
+    if (c) void this.loadSharing(c);
+  }
+
+  private async loadSharing(c: ClubView): Promise<void> {
+    if (!this.io.profileSharing) return;
+    const key = c.id.toString();
+    if (!this.sharing.has(key)) this.sharing.set(key, "loading");
+    try {
+      this.sharing.set(key, await this.io.profileSharing(c));
+    } catch {
+      this.sharing.set(key, "error");
+    }
+    this.render();
   }
 
   private async run(fn: () => Promise<void>, ok?: string): Promise<void> {
@@ -111,6 +126,13 @@ export class ClubPage {
       await this.run(() => this.io.addMember(c.id, this.addr(form)), "Member added.");
     } else if (kind === "add-admin" && c) {
       await this.run(() => this.io.addAdmin(c.id, this.addr(form)), "Admin added.");
+    } else if (kind === "accept-profile" && c && this.io.acceptProfileLink) {
+      const link = ((new FormData(form).get("link") as string | null) ?? "").trim();
+      if (!link) return;
+      await this.run(async () => {
+        const who = await this.io.acceptProfileLink!(c, link);
+        this.notice = `Accepted ${who}: club members can now see their profile, and they can see the club's.`;
+      });
     } else if (kind === "import" && c) {
       const text = (new FormData(form).get("blob") as string) ?? "";
       this.error = "";
@@ -139,6 +161,10 @@ export class ClubPage {
       this.open = BigInt(el.dataset.id!);
       this.blob = this.imported = null;
       this.render();
+      const opened = this.club();
+      if (opened) void this.loadSharing(opened);
+    } else if (a === "profiles-on" && c && this.io.turnOnProfiles) {
+      await this.run(() => this.io.turnOnProfiles!(c), "Profile sharing is on. Accept each member's club link below.");
     } else if (a === "back") {
       this.open = null;
       this.render();
@@ -252,7 +278,27 @@ export class ClubPage {
     return `<button class="text" data-action="back" data-testid="treclub-back">← All clubs</button>
       <div class="card" data-testid="treclub-detail"><h2>${esc(c.name)} <small>#${c.id}</small></h2>
       <section><h3>Members (${c.members.length})</h3><ul class="people" data-testid="treclub-members">${members}</ul>${adminTools}</section>
-      <section><h3>Admins (${c.admins.length})</h3><ul class="people" data-testid="treclub-admins">${admins}</ul>${adminTools2}</section></div>`;
+      <section><h3>Admins (${c.admins.length})</h3><ul class="people" data-testid="treclub-admins">${admins}</ul>${adminTools2}</section>${this.renderSharing(c, iAdmin)}</div>`;
+  }
+
+  /** TreClubVault profile sharing: status for everyone; turn on / accept club links for admins. */
+  private renderSharing(c: ClubView, iAdmin: boolean): string {
+    if (!this.io.profileSharing) return "";
+    const st = this.sharing.get(c.id.toString());
+    const dis = this.busy ? "disabled" : "";
+    let body: string;
+    if (!st || st === "loading") body = `<p class="note">Checking…</p>`;
+    else if (st === "error") body = `<p class="note">Could not read TreClubVault. Reload to try again.</p>`;
+    else if (!st.on)
+      body = iAdmin
+        ? `<p class="note">Off. Turn it on, then accept each member's club link (they make it on their TrePerson page). Members you accept can see each other's profiles, even private ones; nobody outside the club can.</p><button class="primary" data-action="profiles-on" data-testid="treclub-profiles-on" ${dis}>Turn on profile sharing</button>`
+        : `<p class="note">Off. A club admin can turn it on.</p>`;
+    else {
+      const waiting = [...c.members, ...c.admins].filter((a, i, all) => all.findIndex((b) => same(a, b)) === i && !st.accepted.some((b) => same(a, b)));
+      body = `<p class="note" data-testid="treclub-profiles-accepted">On. ${st.accepted.length} accepted${waiting.length ? `; waiting for a club link from ${waiting.map((a) => esc(this.person(a).displayName)).join(", ")}` : ""}.</p>
+        ${iAdmin ? `<form data-form="accept-profile" class="inline"><input name="link" placeholder="Paste a member's club link (…/person/?id=…&mk=…#…)" data-testid="treclub-profile-link" /><button data-testid="treclub-accept-profile" ${dis}>Accept club link</button></form><p class="note">The link is a key to that member's profile: TreClub stores it encrypted to the club, and the club key encrypted to each accepted member.</p>` : `<p class="note">Open club-mates' profiles from <a href="../identity/#clubs">your TrePerson page</a>.</p>`}`;
+    }
+    return `<section data-testid="treclub-profiles"><h3>Profile sharing</h3>${body}</section>`;
   }
 
   private renderToasts(): void {

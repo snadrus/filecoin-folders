@@ -5,3 +5,4 @@ export * from "./schema.js";
 export * from "./resolve.js";
 export * from "./display.js";
 export * from "./dom.js";
+export * from "./club-links.js";
