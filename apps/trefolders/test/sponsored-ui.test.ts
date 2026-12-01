@@ -91,7 +91,7 @@ describe("gasless UI (sponsor configured)", () => {
 
   it("landing leads with sign-in; creating a named volume is second; a full wallet stays last and collapsed", () => {
     const choices = [
-      { rdns: PASSKEY_NEW, name: "Create a new volume" },
+      { rdns: PASSKEY_NEW, name: "Create a new Folder" },
       { rdns: PASSKEY_EXISTING, name: "Sign in with your passkey" },
       { rdns: "io.metamask", name: "MetaMask" },
     ];
@@ -111,7 +111,7 @@ describe("gasless UI (sponsor configured)", () => {
     expect(root.querySelector<HTMLInputElement>("[data-testid=volume-name]")!.value).toBe("My Folders");
     const make = root.querySelector<HTMLButtonElement>("[data-testid=passkey-new]")!;
     expect(make.className).toBe("");
-    expect(make.textContent).toBe("Create a new volume");
+    expect(make.textContent).toBe("Create a new Folder");
     expect([make.name, make.value, make.type]).toEqual(["wallet", PASSKEY_NEW, "submit"]);
     expect(signIn.contains(make)).toBe(false);
     expect(advanced.open).toBe(false);
@@ -130,7 +130,7 @@ describe("gasless UI (sponsor configured)", () => {
     expect(buttons[1]!.className).toBe("");
     expect(buttons[1]!.textContent).toBe("Use a passkey from another device");
     const make = root.querySelector<HTMLButtonElement>("[data-testid=passkey-new]")!;
-    expect(make.textContent).toBe("Create a new volume");
+    expect(make.textContent).toBe("Create a new Folder");
     expect(make.className).toBe("");
     expect(root.querySelector("[data-testid=create-volume]")!.contains(make)).toBe(true);
   });

@@ -27,7 +27,7 @@ const short = (a: string) => `${a.slice(0, 6)}…${a.slice(-4)}`;
 const DEPLOYABLE = ["FolderRegistryV2", "TreClub"] as const;
 type Deployable = (typeof DEPLOYABLE)[number];
 const PURPOSE: Record<ContractName, string> = {
-  FolderRegistryV2: "TreFolders folder pointers (one head per folder volume)",
+  FolderRegistryV2: "TreFolders folder pointers (one head per Folder)",
   TreClub: "on-chain groups: members, admins, 2-signature admin removal",
   SessionKeyRegistry: "Filecoin Pay session keys (shared, canonical; not deployed here)",
 };

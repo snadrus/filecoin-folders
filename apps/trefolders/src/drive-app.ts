@@ -870,7 +870,7 @@ export class DriveApp {
   private async finishRun(): Promise<boolean> {
     const merged = this.cas.takeMerged();
     this.busy = false;
-    if (merged) this.toast("Changes merged with a newer version of this volume.");
+    if (merged) this.toast("Changes merged with a newer version of this Folder.");
     await this.refresh();
     return true;
   }
@@ -2786,7 +2786,7 @@ export class DriveApp {
       await this.refresh();
       return;
     }
-    this.toast(op.pieceCid ? "Still waiting for that piece to show up in the volume." : "Upload interrupted. Choose the file again.");
+    this.toast(op.pieceCid ? "Still waiting for that piece to show up in the Folder." : "Upload interrupted. Choose the file again.");
     this.render();
   }
 
@@ -2849,7 +2849,7 @@ export class DriveApp {
       this.render();
       return;
     }
-    const plaintext = this.encrypted ? " This volume is encrypted, but adopted files stay plaintext (they are public on Filecoin already)." : "";
+    const plaintext = this.encrypted ? " This Folder is encrypted, but adopted files stay plaintext (they are public on Filecoin already)." : "";
     this.dialog = {
       mode: "adopt",
       title: `Add ${files} ${files === 1 ? "file" : "files"} to your folders`,
@@ -3147,7 +3147,7 @@ export class DriveApp {
   private async editingVolume(): Promise<Volume> {
     await this.ensureDraft();
     const volume = this.viewVolume();
-    if (!volume) throw new Error("Open a volume first.");
+    if (!volume) throw new Error("Open a Folder first.");
     return volume;
   }
 

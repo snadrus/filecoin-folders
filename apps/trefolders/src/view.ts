@@ -276,12 +276,12 @@ function renderConnect(model: ViewModel): string {
       <h1>TreFolders</h1>
       ${isSponsored()
         ? `<p class="lede">Sign in to your folders on Filecoin.</p>${sponsoredSignIn(model)}`
-        : `<p class="lede">A folder volume on Filecoin. Files live in pieces. The registry head is the current snapshot.</p>
-      <label class="field">Volume name
+        : `<p class="lede">A Folder on Filecoin. Files live in pieces. The registry head is the current snapshot.</p>
+      <label class="field">Folder name
         <input data-testid="volume-name" name="volume" value="${escapeHtml(volumeLabel(model.volumeName))}" autocomplete="off" />
       </label>
       ${walletPicker(model)}
-      <label class="check"><input data-testid="encrypt" name="encrypt" type="checkbox" ${model.encrypt ? "checked" : ""}/> Encrypt this volume</label>
+      <label class="check"><input data-testid="encrypt" name="encrypt" type="checkbox" ${model.encrypt ? "checked" : ""}/> Encrypt this Folder</label>
       <button class="primary" data-testid="connect-wallet" type="submit">Connect wallet</button>`}
       <p class="note" data-testid="mainnet-note" ${model.mainnetBlocked ? "" : "hidden"}>Registry not deployed</p>
       ${model.connectError ? `<p class="error" data-testid="connect-error">${escapeHtml(friendlyError(model.connectError))}</p>` : ""}
@@ -311,17 +311,17 @@ function sponsoredSignIn(model: ViewModel): string {
       ${passkeys.length ? `<p class="note">Use the passkey (Face ID, Touch ID, Windows Hello or a security key) that already owns your storage account. No crypto needed.</p>` : `<p class="note" data-testid="passkey-unavailable">This browser has no passkey support. Connect a full wallet below.</p>`}
     </div>
     <div class="connect-option" data-testid="create-volume">
-      <h2 class="connect-option-title">Create a new volume</h2>
-      <label class="field">Volume name
+      <h2 class="connect-option-title">Create a new Folder</h2>
+      <label class="field">Folder name
         <input data-testid="volume-name" name="volume" value="${escapeHtml(volumeLabel(model.volumeName))}" autocomplete="off" />
       </label>
-      ${button("passkey:new", "Create a new volume", false, "passkey-new")}
-      ${passkeys.length ? `<p class="note">Creates a new passkey on this device and a volume with this name.</p>` : ""}
+      ${button("passkey:new", "Create a new Folder", false, "passkey-new")}
+      ${passkeys.length ? `<p class="note">Creates a new passkey on this device and a Folder with this name.</p>` : ""}
     </div>
     <details class="advanced" data-testid="advanced" ${passkeys.length && !model.preferFullWallet ? "" : "open"}>
       <summary>Connect full wallet</summary>
       ${wallets.length ? `<label class="field">Wallet <select name="wallet-pick" data-testid="wallet-pick">${walletOptions}</select></label>` : `<p class="note">No browser wallet found.</p>`}
-      <label class="check"><input data-testid="encrypt" name="encrypt" type="checkbox" ${model.encrypt ? "checked" : ""}/> Encrypt this volume (wallet only)</label>
+      <label class="check"><input data-testid="encrypt" name="encrypt" type="checkbox" ${model.encrypt ? "checked" : ""}/> Encrypt this Folder (wallet only)</label>
       <button type="submit" name="wallet" value="" data-testid="connect-wallet">Connect full wallet</button>
     </details>`;
 }
@@ -425,7 +425,7 @@ function renderSetup(model: ViewModel): string {
       ${payment}
       ${session}
       <div class="datasets" data-testid="datasets">
-        <p class="note">Dataset for this wallet. Every volume stores its pieces here.</p>
+        <p class="note">Dataset for this wallet. Every Folder stores its pieces here.</p>
         ${datasets || `<p class="note">No datasets yet.</p>`}
         ${create}
       </div>
@@ -1005,7 +1005,7 @@ function renderAccount(model: ViewModel): string {
       <button type="button" data-action="create-dataset" data-testid="create-dataset">Create dataset</button>
       <p class="note">${escapeHtml(model.costs.datasetNote)}</p>
       ${privateFallbackBanner(model)}
-      <p class="account-line">Volume ${escapeHtml(volumeLabel(model.volumeName))} · encryption ${model.encrypted ? "on" : "off"}</p>
+      <p class="account-line">Folder ${escapeHtml(volumeLabel(model.volumeName))} · encryption ${model.encrypted ? "on" : "off"}</p>
       ${(() => {
         const d = panel.datasets.find((x) => x.id === panel.selectedDatasetId);
         const v = d?.visibility;

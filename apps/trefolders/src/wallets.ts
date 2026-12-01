@@ -30,7 +30,7 @@ export function walletConnectConfig(origin: string, network: ChainChoice, projec
     showQrModal: true,
     metadata: {
       name: "TreFolders",
-      description: "A folder volume on Filecoin.",
+      description: "A Folder on Filecoin.",
       url: origin,
       icons: [`${origin}/favicon.svg`],
     },

@@ -1057,7 +1057,7 @@ export function createLiveOnboarding(options: LiveOnboardingOptions = {}): Onboa
       if (isSponsored()) await resolvePayer();
       if (payer) {
         // Passkey sign-in has no secp256k1 wallet for the EIP-712 volume key; encryption stays wallet-only.
-        if (passkey && input.encrypt) throw new Error("Encrypted volumes need a wallet signature. Sign in with a wallet to encrypt, or turn encryption off.");
+        if (passkey && input.encrypt) throw new Error("Encrypted Folders need a wallet signature. Sign in with a wallet to encrypt, or turn encryption off.");
         const address = payer;
         const chain = chainOf(input.chain);
         const config = registryConfig(input.chain);
@@ -1223,7 +1223,7 @@ export function createLiveOnboarding(options: LiveOnboardingOptions = {}): Onboa
       );
       const cacheKey = `fifolders:volume-sig:${chain.id}:${address.toLowerCase()}:${config.address.toLowerCase()}:${input.volumeName}`;
       // Passkey sign-in has no secp256k1 wallet for the EIP-712 volume key; encryption stays wallet-only for now.
-      if (passkey && input.encrypt) throw new Error("Encrypted volumes need a wallet signature. Sign in with a wallet to encrypt, or turn encryption off.");
+      if (passkey && input.encrypt) throw new Error("Encrypted Folders need a wallet signature. Sign in with a wallet to encrypt, or turn encryption off.");
       const wallet = passkey ? null : await walletClient(input.chain);
       reportLoadStep("Reading your folders from Filecoin…");
       const volume = await openVolume({
