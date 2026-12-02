@@ -1,18 +1,17 @@
 # Former editor paths: one hop to the current ProvenPen/ProvenGrid URLs (path rest, query and hash kept).
-/trepen/*     /proofpen/:splat   301
-/trepen       /proofpen/         301
-/tregrid/*    /proofgrid/:splat  301
-/tregrid      /proofgrid/        301
-/fipen/*      /proofpen/:splat   301
-/fipen        /proofpen/         301
-/figrid/*     /proofgrid/:splat  301
-/figrid       /proofgrid/        301
-/felarumi/*   /proofpen/:splat   301
-/felarumi     /proofpen/         301
-/felanumio/*  /proofgrid/:splat  301
-/felanumio    /proofgrid/        301
-# Temporary: the editors are served at /proofpen/ and /proofgrid/ until collab-edit accepts /provenpen and /provengrid.
-/provenpen/*  /proofpen/:splat   302
-/provenpen    /proofpen/         302
-/provengrid/* /proofgrid/:splat  302
-/provengrid   /proofgrid/        302
+/proofpen/*    /provenpen/:splat  301
+/proofpen      /provenpen/        301
+/proofgrid/*   /provengrid/:splat 301
+/proofgrid     /provengrid/       301
+/trepen/*      /provenpen/:splat  301
+/trepen        /provenpen/        301
+/tregrid/*     /provengrid/:splat 301
+/tregrid       /provengrid/       301
+/fipen/*       /provenpen/:splat  301
+/fipen         /provenpen/        301
+/figrid/*      /provengrid/:splat 301
+/figrid        /provengrid/       301
+/felarumi/*    /provenpen/:splat  301
+/felarumi      /provenpen/        301
+/felanumio/*   /provengrid/:splat 301
+/felanumio     /provengrid/       301

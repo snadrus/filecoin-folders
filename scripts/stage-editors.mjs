@@ -10,21 +10,18 @@ if (!fs.existsSync(path.join(editorDist, "index.html"))) {
   process.exit(1);
 }
 
-const servedPen = path.join(site, "proofpen");
-const servedGrid = path.join(site, "proofgrid");
+const servedPen = path.join(site, "provenpen");
+const servedGrid = path.join(site, "provengrid");
 const legacyDoc = path.join(site, "felarumi");
 const legacySheet = path.join(site, "felanumio");
-// Pre-rename live paths. They keep working as redirects that carry the query string and hash.
+// Former editor paths. They keep working as one-hop redirects that carry the query string and hash.
 const oldPen = path.join(site, "fipen");
 const oldGrid = path.join(site, "figrid");
 const trepen = path.join(site, "trepen");
 const tregrid = path.join(site, "tregrid");
-// ProvenPen/ProvenGrid names. collab-edit 2a82ec6 (host-base.ts) only knows /proofpen and /proofgrid, so until it
-// accepts /provenpen and /provengrid the editors stay served at /proofpen/ and /proofgrid/ and these redirect there
-// (temporary 302 in _redirects). Flip once collab-edit lands; see docs/proven-rename.md.
-const aliasPen = path.join(site, "provenpen");
-const aliasGrid = path.join(site, "provengrid");
-for (const dir of [servedPen, servedGrid, legacyDoc, legacySheet, oldPen, oldGrid, trepen, tregrid, aliasPen, aliasGrid]) fs.rmSync(dir, { recursive: true, force: true });
+const proofPen = path.join(site, "proofpen");
+const proofGrid = path.join(site, "proofgrid");
+for (const dir of [servedPen, servedGrid, legacyDoc, legacySheet, oldPen, oldGrid, trepen, tregrid, proofPen, proofGrid]) fs.rmSync(dir, { recursive: true, force: true });
 copyTree(editorDist, servedPen, (name) => name === "sheets");
 copyTree(path.join(editorDist, "fonts"), path.join(servedGrid, "fonts"));
 copyTree(path.join(editorDist, "ui"), path.join(servedGrid, "ui"));
@@ -47,10 +44,10 @@ fs.writeFileSync(path.join(servedPen, "favicon.svg"), trepenSvg);
 fs.writeFileSync(path.join(servedGrid, "tregrid.svg"), tregridSvg);
 fs.writeFileSync(path.join(servedGrid, "favicon.svg"), tregridSvg);
 
-fs.writeFileSync(path.join(servedPen, "index.html"), brandDoc(relativize(fs.readFileSync(path.join(servedPen, "index.html"), "utf8"), "./", "../proofgrid/")));
+fs.writeFileSync(path.join(servedPen, "index.html"), brandDoc(relativize(fs.readFileSync(path.join(servedPen, "index.html"), "utf8"), "./", "../provengrid/")));
 fs.writeFileSync(
   path.join(servedGrid, "index.html"),
-  brandSheet(relativize(fs.readFileSync(path.join(editorDist, "sheets/index.html"), "utf8"), "../proofpen/", "./")),
+  brandSheet(relativize(fs.readFileSync(path.join(editorDist, "sheets/index.html"), "utf8"), "../provenpen/", "./")),
 );
 for (const dir of [servedPen, servedGrid]) {
   const css = path.join(dir, "fonts/fonts.css");
@@ -60,14 +57,14 @@ for (const dir of [servedPen, servedGrid]) {
 }
 
 for (const [dir, title, target] of [
-  [legacyDoc, "ProvenPen", "/proofpen/"],
-  [legacySheet, "ProvenGrid", "/proofgrid/"],
-  [oldPen, "ProvenPen", "/proofpen/"],
-  [oldGrid, "ProvenGrid", "/proofgrid/"],
-  [trepen, "ProvenPen", "/proofpen/"],
-  [tregrid, "ProvenGrid", "/proofgrid/"],
-  [aliasPen, "ProvenPen", "/proofpen/"],
-  [aliasGrid, "ProvenGrid", "/proofgrid/"],
+  [legacyDoc, "ProvenPen", "/provenpen/"],
+  [legacySheet, "ProvenGrid", "/provengrid/"],
+  [oldPen, "ProvenPen", "/provenpen/"],
+  [oldGrid, "ProvenGrid", "/provengrid/"],
+  [trepen, "ProvenPen", "/provenpen/"],
+  [tregrid, "ProvenGrid", "/provengrid/"],
+  [proofPen, "ProvenPen", "/provenpen/"],
+  [proofGrid, "ProvenGrid", "/provengrid/"],
 ]) {
   fs.mkdirSync(dir, { recursive: true });
   fs.writeFileSync(path.join(dir, "index.html"), redirectPage(title, target));
@@ -81,7 +78,7 @@ fs.writeFileSync(
 <script>
 (function () {
   var path = location.pathname;
-  var rules = [["/felanumio", "/proofgrid"], ["/felarumi", "/proofpen"], ["/figrid", "/proofgrid"], ["/fipen", "/proofpen"], ["/tregrid", "/proofgrid"], ["/trepen", "/proofpen"], ["/provengrid", "/proofgrid"], ["/provenpen", "/proofpen"], ["/proofgrid", "/proofgrid"], ["/proofpen", "/proofpen"]];
+  var rules = [["/felanumio", "/provengrid"], ["/felarumi", "/provenpen"], ["/figrid", "/provengrid"], ["/fipen", "/provenpen"], ["/tregrid", "/provengrid"], ["/trepen", "/provenpen"], ["/proofgrid", "/provengrid"], ["/proofpen", "/provenpen"], ["/provengrid", "/provengrid"], ["/provenpen", "/provenpen"]];
   var from = "";
   var to = "";
   for (var i = 0; i < rules.length; i++) {
@@ -116,7 +113,7 @@ function redirectPage(title, target) {
 
 function brandDoc(html) {
   return html
-    // collab-edit 2a82ec6 ships ProofPen/ProofGrid labels in its HTML; relabel (HTML only, editor JS unchanged).
+    // Safety: older editor builds still ship Proof*/Tre* labels; 79845fc already uses Proven*.
     .replaceAll("ProofPen", "ProvenPen")
     .replaceAll("ProofGrid", "ProvenGrid")
     .replaceAll("<title>TrePen</title>", "<title>ProvenPen</title>")

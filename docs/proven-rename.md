@@ -19,37 +19,15 @@ deploy pages were removed.
 | Visible names | ProvenStorage / ProvenPen / ProvenGrid / ProvenPerson / ProvenClub / ProvenDeploy |
 | Mainnet host `proofsilo.scionbase.ai` | `provenstorage.scionbase.ai` |
 
-## Editors (temporary)
+## Editors
 
-collab-edit `2a82ec6` (the Pages pin) only knows the `/proofpen`, `/proofgrid` (and older) prefixes and imports
-`proofperson` and `@proofsilo/sponsored-client`. Until it moves:
+collab-edit `79845fc` (PR #50 on `p2p`, the Pages pin) accepts `/provenpen` and `/provengrid` and still accepts
+`/proofpen`, `/proofgrid`, `/trepen` and `/tregrid`. Imports use `provenperson` and `@provenstorage/sponsored-client`.
 
-- The editors are served at `/proofpen/` and `/proofgrid/`. `/provenpen/` and `/provengrid/` are **302** to them
-  (`_redirects`, plus redirect pages and `404.html` rules). `stage-editors.mjs` relabels the editor HTML to
-  ProvenPen/ProvenGrid; the editor JS still says ProofPen/ProofGrid in places.
-- `DEFAULT_FELARUMI` / `DEFAULT_FELANUMIO` and private share links point at `./proofpen/` and `./proofgrid/`.
-- `pages.yml` installs this commit's `provenperson` and sponsored-client dist under both the Proven names and the
-  names collab-edit imports.
-
-### collab-edit change list (not pushed)
-
-1. `p2p/src/host-base.ts`: add `"/provengrid"`, `"/provenpen"` to `prefixes` (keep the rest).
-2. `apps/felanumio/src/client.ts:42`: add `base.endsWith("/provengrid")` to the book-link base check.
-3. `p2p/src/boot.ts:288`: `location.pathname.includes("/provengrid")` → app `"ProvenGrid"`; default `"ProvenPen"`.
-4. Imports: `proofperson/*` → `provenperson/*` (`src/client/chrome.ts`, `mentions.ts`, `layout.ts`,
-   `src/shared/person.ts`, `tests/guest-name.test.ts`); `@proofsilo/sponsored-client` → `@provenstorage/sponsored-client`
-   (`p2p/src/boot.ts`, `p2p/src/folder-save.ts`, comment in `p2p/serve.ts`).
-5. `scripts/install-fil-folders.mjs`: sparse path `packages/provenperson`, install as `node_modules/provenperson`;
-   `package.json` `fil-folders` pin → the filecoin-folders commit with this rename.
-6. Labels: ProofPen/ProofGrid/ProofSilo → ProvenPen/ProvenGrid/ProvenStorage in `public/index.html`,
-   `apps/felanumio/public/index.html`, `src/client/*`, `p2p/src/*` (tab title suffix, toasts),
-   `createPasskey("ProofSilo")` → `createPasskey("ProvenStorage")` (`p2p/src/boot.ts:803`), README, docs.
-7. Keep: `/TrePen`, `/TreGrid` folders, `.trepen`/`.tregrid`, `data-tregrid-*`, `treperson-pixel`, `fipen:*`
-   storage keys, `trepen.svg`/`tregrid.svg`, rpId `scionbase.ai`.
-
-After it lands here: pin `COLLAB_REF` to it, serve the editors at `/provenpen/` and `/provengrid/` in
-`stage-editors.mjs`, flip `DEFAULT_FELARUMI`/`DEFAULT_FELANUMIO` and `private/share-link.ts`, point the old editor
-paths at the new ones (one hop), and drop the old-name installs in `pages.yml`.
+The editors are **served at `/provenpen/` and `/provengrid/`**. `/proofpen/`, `/proofgrid/`, `/trepen/`, `/tregrid/`,
+`/fipen/`, `/figrid/`, `/felarumi/` and `/felanumio/` (and deep links via `404.html`) 301 there in one hop.
+`DEFAULT_FELARUMI` / `DEFAULT_FELANUMIO` and private share links are `./provenpen/` and `./provengrid/`.
+`pages.yml` installs only the Proven package names.
 
 ## Kept verbatim
 

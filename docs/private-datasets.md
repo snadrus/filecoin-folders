@@ -116,7 +116,7 @@ reproduce.
   volume is stored under the registry name `<volume> (private)`, so a public volume of the same name in
   another dataset is never mixed with it. Uploads keep one copy.
 - **Details → share link** for a file in a private folder is `…/share/#v=pf1&…` (ProvenPen / ProvenGrid files:
-  `…/proofpen/#fp=…`, `…/proofgrid/#fp=…` (old `/trepen/`, `/tregrid/` paths redirect there)). The guest page fetches the encrypted piece from `/download/` with the
+  `…/provenpen/#fp=…`, `…/provengrid/#fp=…` (old `/proofpen/`, `/proofgrid/`, `/trepen/`, `/tregrid/` paths redirect there)). The guest page fetches the encrypted piece from `/download/` with the
   link's own throwaway key and decrypts it in the browser.
 - Verified on Calibration (`e2e-stories/live-private.spec.ts`, dataset 58383 on ezpdpz): upload, link,
   guest open; anonymous `/piece/` of the same piece returns 404 and `/download/` without a grant returns 401.

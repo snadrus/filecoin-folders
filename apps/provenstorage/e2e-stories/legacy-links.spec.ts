@@ -5,14 +5,16 @@ import { LIVE, editorReady, focusDoc, newFromDrive, text, url } from "./helpers"
 
 test.describe("pre-rename links", () => {
   for (const [old, now] of [
-    ["fipen/", "proofpen/"],
-    ["figrid/", "proofgrid/"],
+    ["fipen/", "provenpen/"],
+    ["figrid/", "provengrid/"],
     ["ficlub/", "provenclub/"],
     ["fideploy/", "provendeploy/"],
-    ["felarumi/", "proofpen/"],
-    ["felanumio/", "proofgrid/"],
-    ["trepen/", "proofpen/"],
-    ["tregrid/", "proofgrid/"],
+    ["felarumi/", "provenpen/"],
+    ["felanumio/", "provengrid/"],
+    ["trepen/", "provenpen/"],
+    ["tregrid/", "provengrid/"],
+    ["proofpen/", "provenpen/"],
+    ["proofgrid/", "provengrid/"],
   ]) {
     test(`/${old} still opens: lands on /${now} and keeps the query and hash`, async ({ page }) => {
       await page.goto(url(`${old}?room=abc123#key=xyz`));
@@ -23,7 +25,7 @@ test.describe("pre-rename links", () => {
 
   test("an old /fipen/ share link opens the editor", async ({ page }) => {
     await page.goto(url("fipen/"));
-    await page.waitForURL(/\/proofpen\/$/);
+    await page.waitForURL(/\/provenpen\/$/);
     await expect(page.locator("#blank")).toBeVisible();
   });
 });

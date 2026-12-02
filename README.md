@@ -22,7 +22,7 @@ flowchart LR
 | `contracts/` | Foundry project. `FolderRegistry` plus Calibration and mainnet deploy scripts. |
 | `packages/fil-folders` | TypeScript ESM package. Browser and Node.js 22+. |
 | `examples/cli.ts` | `ls` / `put` / `get` against Calibration. |
-| `apps/provenstorage` | ProvenStorage, a static Vite file manager on `fil-folders`. ProvenPen documents and ProvenGrid spreadsheets are at `/proofpen/` and `/proofgrid/` (old `/trepen/`, `/tregrid/`, `/fipen/`, `/figrid/` paths redirect there). |
+| `apps/provenstorage` | ProvenStorage, a static Vite file manager on `fil-folders`. ProvenPen documents and ProvenGrid spreadsheets are at `/provenpen/` and `/provengrid/` (old `/proofpen/`, `/proofgrid/`, `/trepen/`, `/tregrid/`, `/fipen/`, `/figrid/` paths redirect there). |
 
 ## Registry
 

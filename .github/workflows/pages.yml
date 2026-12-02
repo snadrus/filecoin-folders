@@ -8,7 +8,7 @@ on:
       collab_ref:
         description: collab-edit ref to build (branch, tag, or commit)
         required: false
-        default: 2a82ec657e5629a90c35cd221745e0046f2d8e32
+        default: 79845fca3b851ff50d87b8e0672a5baaaa88d3cb
         type: string
   repository_dispatch:
     types: [collab-edit]
@@ -24,7 +24,7 @@ concurrency:
 
 env:
   COLLAB_REPO: snadrus/collab-edit
-  COLLAB_REF: 2a82ec657e5629a90c35cd221745e0046f2d8e32
+  COLLAB_REF: 79845fca3b851ff50d87b8e0672a5baaaa88d3cb
 
 jobs:
   build:
@@ -63,20 +63,14 @@ jobs:
           # commit's dist (like fil-folders) rather than a git or npm dependency, because
           # @provenstorage/sponsored-client is not published and the editors' pin cannot see this commit
           # until after the monorepo is pushed.
-          # Installed under the new names and the names collab-edit 2a82ec6 still imports (proofperson,
-          # @proofsilo/sponsored-client). Drop the old names once collab-edit imports the Proven names.
-          for name in provenperson proofperson; do
-            rm -rf "node_modules/$name"
-            mkdir -p "node_modules/$name"
-            cp ../packages/provenperson/package.json "node_modules/$name/"
-            cp -R ../packages/provenperson/dist "node_modules/$name/dist"
-          done
-          for scope in @provenstorage @proofsilo; do
-            rm -rf "node_modules/$scope/sponsored-client"
-            mkdir -p "node_modules/$scope/sponsored-client"
-            cp ../packages/sponsored-client/package.json "node_modules/$scope/sponsored-client/"
-            cp -R ../packages/sponsored-client/dist "node_modules/$scope/sponsored-client/dist"
-          done
+          rm -rf node_modules/provenperson
+          mkdir -p node_modules/provenperson
+          cp ../packages/provenperson/package.json node_modules/provenperson/
+          cp -R ../packages/provenperson/dist node_modules/provenperson/dist
+          rm -rf node_modules/@provenstorage/sponsored-client
+          mkdir -p node_modules/@provenstorage/sponsored-client
+          cp ../packages/sponsored-client/package.json node_modules/@provenstorage/sponsored-client/
+          cp -R ../packages/sponsored-client/dist node_modules/@provenstorage/sponsored-client/dist
           BUILD_ONLY=1 node --disable-warning=ExperimentalWarning --experimental-strip-types p2p/serve.ts
       - name: Build mainnet site
         env:

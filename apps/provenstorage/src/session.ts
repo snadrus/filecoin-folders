@@ -43,8 +43,8 @@ export {
   pickOpenVolumeName,
 };
 
-export const DEFAULT_FELARUMI = "./proofpen/";
-export const DEFAULT_FELANUMIO = "./proofgrid/";
+export const DEFAULT_FELARUMI = "./provenpen/";
+export const DEFAULT_FELANUMIO = "./provengrid/";
 
 export type ChainChoice = "calibration" | "mainnet";
 
