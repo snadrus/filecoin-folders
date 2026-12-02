@@ -20,6 +20,9 @@ function networkSitePlugin(): Plugin {
   };
 }
 
+// libProven connector (/provenconnect/). Built only when VITE_PROVENCONNECT=1 (Calibration first; mainnet once it passes).
+const provenconnect: Record<string, string> = process.env.VITE_PROVENCONNECT === "1" ? { provenconnect: resolve(__dirname, "provenconnect/index.html") } : {};
+
 export default defineConfig({
   base: "./",
   plugins: [networkSitePlugin()],
@@ -28,7 +31,7 @@ export default defineConfig({
     target: "es2022",
     rollupOptions: {
       // /identity/ is its own page and bundle; shared helpers split into common chunks.
-      input: { main: resolve(__dirname, "index.html"), identity: resolve(__dirname, "identity/index.html"), provenclub: resolve(__dirname, "provenclub/index.html"), provendeploy: resolve(__dirname, "provendeploy/index.html"), person: resolve(__dirname, "person/index.html"), share: resolve(__dirname, "share/index.html"), slack: resolve(__dirname, "slack/callback/index.html"), wallet: resolve(__dirname, "wallet/index.html") },
+      input: { main: resolve(__dirname, "index.html"), identity: resolve(__dirname, "identity/index.html"), provenclub: resolve(__dirname, "provenclub/index.html"), provendeploy: resolve(__dirname, "provendeploy/index.html"), person: resolve(__dirname, "person/index.html"), share: resolve(__dirname, "share/index.html"), slack: resolve(__dirname, "slack/callback/index.html"), wallet: resolve(__dirname, "wallet/index.html"), ...provenconnect },
     },
   },
 });

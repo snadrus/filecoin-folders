@@ -92,12 +92,15 @@ jobs:
           VITE_NETWORK: calibration
           VITE_SPONSOR_URL: https://fast-cal.scionbase.ai
           VITE_SPONSOR_NETWORKS: calibration
+          # libProven connector (/provenconnect/): Calibration only until it passes end to end there.
+          VITE_PROVENCONNECT: "1"
           VITE_STRIPE_PUBLISHABLE_KEY: pk_test_51Ug4s1AFTWNVBowWWqiKGCzkvif6rJKZQmzCHfLHobIBYyb82eWvIUg1jmLlk3A6k83AYGPd7BomXHwvGyFlqnGS00Pz8paxAS
         run: |
           pnpm --filter provenstorage build
           node scripts/stage-editors.mjs collab-edit/p2p/dist
           node scripts/verify-pages-dist.mjs apps/provenstorage/dist
           test -f apps/provenstorage/dist/robots.txt
+          test -f apps/provenstorage/dist/provenconnect/index.html
           grep -q 'noindex' apps/provenstorage/dist/index.html
           rm -rf "$RUNNER_TEMP/trefolders-calibration-dist"
           cp -a apps/provenstorage/dist "$RUNNER_TEMP/trefolders-calibration-dist"
