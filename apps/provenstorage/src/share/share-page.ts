@@ -2,6 +2,7 @@
 import { configuredNetwork, type ChainChoice } from "@provenstorage/sponsored-client";
 import { CAL_APP_HOST, PROD_APP_HOST, shareOrWalletRedirectUrl } from "../cal-redirect.js";
 import { gatewayPreviewLink } from "../links.js";
+import { guestName } from "provenperson/view";
 
 export interface ShareParams {
   cid: string;
@@ -99,7 +100,7 @@ export function sharePageHtml(p: ShareParams | null, owner: { name: string; avat
   if (!p) return `<section class="card"><p data-testid="share-missing">This share link is incomplete. Ask the sender for a new link.</p></section>`;
   const size = formatSize(p.size);
   const by = p.owner
-    ? `<a class="preview" data-testid="share-owner" href="../person/?id=${esc(p.owner.toLowerCase())}">${owner?.avatar ?? ""}<span><small>Shared by</small><strong data-testid="share-owner-name">${esc(owner?.name || `${p.owner.slice(0, 6)}…${p.owner.slice(-4)}`)}</strong></span></a>`
+    ? `<a class="preview" data-testid="share-owner" href="../person/?id=${esc(p.owner.toLowerCase())}">${owner?.avatar ?? ""}<span><small>Shared by</small><strong data-testid="share-owner-name">${esc(owner?.name || guestName(p.owner.toLowerCase()))}</strong></span></a>`
     : "";
   return `<section class="card" data-testid="share-page">
     <h2 data-testid="share-name" style="margin:0;word-break:break-word">${esc(p.name)}</h2>

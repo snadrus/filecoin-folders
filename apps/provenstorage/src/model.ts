@@ -110,7 +110,7 @@ export function copyName(name: string): string {
   return `${stem} (copy)${ext}`;
 }
 
-export function breadcrumbs(nav: NavId, cwd: string): { label: string; path: string }[] {
+export function breadcrumbs(nav: NavId, cwd: string, rootLabel = "My Folders"): { label: string; path: string }[] {
   if (nav === "recent") return [{ label: "Recent", path: "" }];
   if (nav === "starred") return [{ label: "Starred", path: "" }];
   if (nav === "loose") return [{ label: "Loose pieces", path: "" }];
@@ -124,7 +124,7 @@ export function breadcrumbs(nav: NavId, cwd: string): { label: string; path: str
     }
     return crumbs;
   }
-  const crumbs = [{ label: "My Folders", path: "/" }];
+  const crumbs = [{ label: rootLabel, path: "/" }];
   if (cwd !== "/") {
     let acc = "";
     for (const part of cwd.split("/").filter(Boolean)) {

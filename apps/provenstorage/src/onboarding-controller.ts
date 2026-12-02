@@ -10,6 +10,7 @@ import { isNoPrfError, PRIVATE_FALLBACK_NOTICE } from "./private/key-source.js";
 import { newDatasetId } from "./create-recovery.js";
 import { friendlyError } from "./friendly-error.js";
 import { shouldPeekOnResume } from "./boot-owner.js";
+import { clearNamingPending, markNamingPending } from "./folder-label.js";
 
 export async function prepareOnboarding(app: DriveApp, io: OnboardingIO): Promise<void> {
   try {
@@ -19,6 +20,24 @@ export async function prepareOnboarding(app: DriveApp, io: OnboardingIO): Promis
   }
   app.onConnect = async (input) => {
     await io.connect({ rdns: app.walletRdns || null, chain: input.chain });
+    if (input.create && isSponsored()) {
+      // "Create a new storage folder": the new passkey goes straight to Stripe Checkout (no setup screen in between).
+      // After Checkout the naming step runs while the account settles; see folder-label.ts.
+      app.setConnectStatus("Taking you to checkout…");
+      markNamingPending(input.chain);
+      try {
+        await io.fixPayments(input.chain, (step) => app.noteChain(step), false);
+      } catch (error) {
+        clearNamingPending(input.chain);
+        throw error;
+      }
+      // Normally the page is already leaving for Stripe. If payment was in fact ready (a returning account), carry on as a sign-in.
+      const ready = await io.snapshot(input).catch(() => null);
+      if (!ready?.paymentsReady) return;
+      clearNamingPending(input.chain);
+      await continueOnboarding(app, io, input, true);
+      return;
+    }
     // Lazy session key: Connect only shows the (public) drive; the key is authorized (and funded) at the first save.
     // Only when nothing can be shown without it (encrypted volume, no public read) does Connect ask for it.
     const peeked = await peekDrive(app, io, input.encrypt);

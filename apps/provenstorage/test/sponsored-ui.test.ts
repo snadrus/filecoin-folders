@@ -89,7 +89,7 @@ describe("gasless UI (sponsor configured)", () => {
   beforeEach(() => vi.stubEnv("VITE_SPONSOR_URL", "https://sponsor.example"));
   afterEach(() => vi.unstubAllEnvs());
 
-  it("landing leads with sign-in; creating a named volume is second; a full wallet stays last and collapsed", () => {
+  it("landing leads with sign-in; the $5 create box is second; a full wallet stays last and collapsed", () => {
     const choices = [
       { rdns: PASSKEY_NEW, name: "Create a new Folder" },
       { rdns: PASSKEY_EXISTING, name: "Sign in with your passkey" },
@@ -104,14 +104,13 @@ describe("gasless UI (sponsor configured)", () => {
     expect(create.compareDocumentPosition(advanced) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
     const existing = root.querySelector<HTMLButtonElement>("[data-testid=passkey-existing]")!;
     expect(existing.className).toBe("primary");
-    expect(existing.textContent).toBe("Sign in with your passkey");
+    expect(existing.textContent).toBe("Sign in to an existing storage folder");
     expect([existing.name, existing.value, existing.type]).toEqual(["wallet", PASSKEY_EXISTING, "submit"]);
     expect(root.querySelector("[data-testid=passkey-continue]")).toBeNull();
-    expect(create.contains(root.querySelector("[data-testid=volume-name]"))).toBe(true);
-    expect(root.querySelector<HTMLInputElement>("[data-testid=volume-name]")!.value).toBe("My Folders");
+    expect(root.querySelector("[data-testid=volume-name]")).toBeNull(); // named after Checkout
     const make = root.querySelector<HTMLButtonElement>("[data-testid=passkey-new]")!;
-    expect(make.className).toBe("");
-    expect(make.textContent).toBe("Create a new Folder");
+    expect(make.className).toBe("primary");
+    expect(make.textContent).toBe("Create a new storage folder");
     expect([make.name, make.value, make.type]).toEqual(["wallet", PASSKEY_NEW, "submit"]);
     expect(signIn.contains(make)).toBe(false);
     expect(advanced.open).toBe(false);
@@ -126,12 +125,12 @@ describe("gasless UI (sponsor configured)", () => {
     const buttons = [...root.querySelectorAll<HTMLButtonElement>("[data-testid=passkey-signin] button")];
     expect(buttons.map((b) => b.dataset.testid)).toEqual(["passkey-continue", "passkey-existing"]);
     expect(buttons[0]!.className).toBe("primary");
-    expect(buttons[0]!.textContent).toBe("Sign in");
+    expect(buttons[0]!.textContent).toBe("Sign in to an existing storage folder");
     expect(buttons[1]!.className).toBe("");
     expect(buttons[1]!.textContent).toBe("Use a passkey from another device");
     const make = root.querySelector<HTMLButtonElement>("[data-testid=passkey-new]")!;
-    expect(make.textContent).toBe("Create a new Folder");
-    expect(make.className).toBe("");
+    expect(make.textContent).toBe("Create a new storage folder");
+    expect(make.className).toBe("primary");
     expect(root.querySelector("[data-testid=create-volume]")!.contains(make)).toBe(true);
   });
 

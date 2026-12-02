@@ -2,7 +2,7 @@ import { visibilityBadge } from "./private/visibility.js";
 import { isDriveSource } from "./drive-pieces.js";
 import { LEGACY_NAME_KEY, SESSION_NAME_KEYS, WALLET_KEY, avatarHtml, cachedIdentity, isAddress, pickDisplayName, type ResolvedIdentity } from "provenperson/view";
 import { friendlyError, isOutOfCreditError } from "./friendly-error.js";
-import { isSponsored } from "./sponsored.js";
+import { DEFAULT_SPONSOR_LIMITS, isSponsored, sponsoredPurchaseUsd } from "./sponsored.js";
 import type { HistoryEntry, Stat } from "fil-folders";
 import type { ChainStepView } from "./chain-step.js";
 import { felanumioSvg, felarumiSvg, logoSvg } from "./icons.js";
@@ -190,6 +190,12 @@ export interface ViewModel {
   setupNote: string;
   loadState?: "idle" | "loading" | "ok" | "error";
   loadStep?: string;
+  /** Landing card status while "Create a new storage folder" / Sign in is in flight. */
+  connectStatus?: string;
+  /** Naming step after Checkout: shown while the account settles, then as a banner over the open drive. */
+  naming?: { active: boolean; value: string; submitted: boolean };
+  /** Display name of the open folder; "My Folders" until the owner names it. */
+  folderLabel?: string;
   loadSlow?: boolean;
   loadError?: string;
   setupStep: { action: string; label: string } | null;
@@ -239,7 +245,17 @@ export interface WalletPromptView {
   state: "waiting" | "rejected";
 }
 
+/** True while the post-Checkout naming card should stand in for the landing / the "Opening…" shell (never over a setup problem). */
+function namingScreen(model: ViewModel): boolean {
+  if (model.connected || !model.naming?.active) return false;
+  const panel = model.panel;
+  if (!panel) return true;
+  const ready = Boolean(panel.selectedDatasetId && panel.paymentsReady && (panel.sessionReady || isSponsored()));
+  return ready && !model.setupError && model.loadState !== "error";
+}
+
 function renderScreen(model: ViewModel): string {
+  if (namingScreen(model)) return renderNaming(model);
   if (!model.connected) return model.panel ? renderSetupShell(model) : renderConnect(model);
   return `<div class="shell" data-drawer="${model.drawerOpen ? "open" : "closed"}">
     ${renderTop(model)}
@@ -266,6 +282,38 @@ function renderScreen(model: ViewModel): string {
   </div>`;
 }
 
+/** After Checkout: name the folder while the account settles. The drive replaces this card the moment it is usable. */
+function renderNaming(model: ViewModel): string {
+  const naming = model.naming!;
+  const status = naming.submitted
+    ? `Saved. It will be applied the moment your storage is ready.`
+    : model.loadStep || "Setting up your storage account…";
+  return `<div class="connect">
+    <form class="connect-card naming-card" data-testid="naming">
+      ${logoSvg(56)}
+      <h1>Payment received</h1>
+      <p class="lede">Name your new storage folder while we finish setting it up.</p>
+      <label class="field">Folder name
+        <input data-testid="folder-name-input" name="folder-name" maxlength="60" value="${escapeHtml(naming.value)}" autocomplete="off" ${naming.submitted ? "disabled" : ""} />
+      </label>
+      ${naming.submitted ? "" : `<button class="primary" type="submit" data-testid="folder-name-save">Save name</button>`}
+      <p class="note naming-status" data-testid="naming-status" role="status"><span class="spinner" aria-hidden="true"></span> <span>${escapeHtml(status)}</span></p>
+    </form>
+  </div>`;
+}
+
+/** The drive got ready before a name was saved: ask without blocking anything. */
+function renderNameBanner(model: ViewModel): string {
+  const naming = model.naming!;
+  return `<form class="name-banner" data-testid="naming" role="region" aria-label="Name your storage folder">
+    <label>Name your storage folder
+      <input data-testid="folder-name-input" name="folder-name" maxlength="60" value="${escapeHtml(naming.value)}" autocomplete="off" />
+    </label>
+    <button class="primary slim" type="submit" data-testid="folder-name-save">Save name</button>
+    <button type="button" class="slim" data-action="naming-skip" data-testid="folder-name-skip">Not now</button>
+  </form>`;
+}
+
 function renderConnect(model: ViewModel): string {
   return `<div class="connect">
     <form class="connect-card" data-testid="connect">
@@ -281,6 +329,7 @@ function renderConnect(model: ViewModel): string {
       <label class="check"><input data-testid="encrypt" name="encrypt" type="checkbox" ${model.encrypt ? "checked" : ""}/> Encrypt this Folder</label>
       <button class="primary" data-testid="connect-wallet" type="submit">Connect wallet</button>`}
       <p class="note" data-testid="mainnet-note" ${model.mainnetBlocked ? "" : "hidden"}>Registry not deployed</p>
+      ${model.connectStatus && !model.connectError ? `<p class="note connect-status" data-testid="connect-status" role="status"><span class="spinner" aria-hidden="true"></span> <span>${escapeHtml(model.connectStatus)}</span></p>` : ""}
       ${model.connectError ? `<p class="error" data-testid="connect-error">${escapeHtml(friendlyError(model.connectError))}</p>` : ""}
     </form>
   </div>`;
@@ -292,6 +341,8 @@ const isPasskeyRdns = (rdns: string) => rdns === "passkey" || rdns.startsWith("p
  * Gasless landing: sign in with an existing passkey is first and primary; creating a named volume is second;
  * a full wallet (and wallet-only options like encryption) stays under "Connect full wallet".
  */
+const SIGN_IN_LABEL = "Sign in to an existing storage folder";
+
 function sponsoredSignIn(model: ViewModel): string {
   const passkeys = model.wallets.filter((wallet) => isPasskeyRdns(wallet.rdns));
   const wallets = model.wallets.filter((wallet) => !isPasskeyRdns(wallet.rdns));
@@ -300,21 +351,20 @@ function sponsoredSignIn(model: ViewModel): string {
     passkeys.some((wallet) => wallet.rdns === rdns) ? `<button class="${primary ? "primary" : ""}" type="submit" name="wallet" value="${rdns}" data-testid="${testid}">${label}</button>` : "";
   const walletOptions = wallets.map((wallet) => `<option value="${escapeHtml(wallet.rdns)}" ${wallet.rdns === model.walletRdns ? "selected" : ""}>${escapeHtml(wallet.name)}</option>`).join("");
   const signIn = saved
-    ? `${button("passkey", "Sign in", true, "passkey-continue")}${button("passkey:existing", "Use a passkey from another device", false, "passkey-existing")}`
-    : button("passkey:existing", "Sign in with your passkey", true, "passkey-existing");
+    ? `${button("passkey", SIGN_IN_LABEL, true, "passkey-continue")}${button("passkey:existing", "Use a passkey from another device", false, "passkey-existing")}`
+    : button("passkey:existing", SIGN_IN_LABEL, true, "passkey-existing");
+  const price = sponsoredPurchaseUsd(DEFAULT_SPONSOR_LIMITS, true);
   return `<div class="connect-option passkey-signin" data-testid="passkey-signin">
-      <h2 class="connect-option-title">Sign in</h2>
       ${signIn}
-      ${passkeys.length ? `<p class="note">Use the passkey (Face ID, Touch ID, Windows Hello or a security key) that already owns your storage account. No crypto needed.</p>` : `<p class="note" data-testid="passkey-unavailable">This browser has no passkey support. Connect a full wallet below.</p>`}
+      ${passkeys.length ? `<p class="note">Use the passkey (Face ID, Touch ID, Windows Hello or a security key) that already owns your storage account.</p>` : `<p class="note" data-testid="passkey-unavailable">This browser has no passkey support. Connect a full wallet below.</p>`}
     </div>
-    <div class="connect-option" data-testid="create-volume">
-      <h2 class="connect-option-title">Create a new Folder</h2>
-      <label class="field">Folder name
-        <input data-testid="volume-name" name="volume" value="${escapeHtml(volumeLabel(model.volumeName))}" autocomplete="off" />
-      </label>
-      ${button("passkey:new", "Create a new Folder", false, "passkey-new")}
-      ${passkeys.length ? `<p class="note">Creates a new passkey on this device and a Folder with this name.</p>` : ""}
-    </div>
+    ${passkeys.some((wallet) => wallet.rdns === "passkey:new")
+      ? `<div class="connect-option create-box" data-testid="create-volume">
+      <h2 class="connect-option-title" data-testid="create-title">Create a new storage folder, just $${price}</h2>
+      <p class="note create-pitch" data-testid="create-pitch">No need for a crypto wallet.</p>
+      ${button("passkey:new", "Create a new storage folder", true, "passkey-new")}
+    </div>`
+      : ""}
     <details class="advanced" data-testid="advanced" ${passkeys.length && !model.preferFullWallet ? "" : "open"}>
       <summary>Connect full wallet</summary>
       ${wallets.length ? `<label class="field">Wallet <select name="wallet-pick" data-testid="wallet-pick">${walletOptions}</select></label>` : `<p class="note">No browser wallet found.</p>`}
@@ -414,7 +464,7 @@ function renderSetup(model: ViewModel): string {
     <div class="setup-card" data-testid="setup">
       ${logoSvg(56)}
       <h1>ProvenStorage</h1>
-      <p class="account-line" data-testid="setup-address">${escapeHtml(panel.address)}</p>
+      <p class="account-line" data-testid="setup-address">${escapeHtml(/^0x[0-9a-fA-F]{40}$/.test(panel.address) ? panel.address : "Your account is created when your payment goes through.")}</p>
       ${isSponsored() ? "" : `<p class="balances" data-testid="balances"><span>${escapeHtml(panel.fil)} FIL</span><span>${escapeHtml(panel.usdfc)} USDFC</span></p>`}
       ${model.setupError ? `<p class="error" data-testid="setup-error" role="alert">${escapeHtml(friendlyError(model.setupError))}${isOutOfCreditError(model.setupError) ? ` <button type="button" data-action="add-funds" data-testid="add-credits-from-error">Add credits</button>` : ""}</p>` : ""}
       ${legacy}
@@ -502,7 +552,8 @@ export function personOf(owner: string): ResolvedIdentity {
 function renderTop(model: ViewModel): string {
   const isWallet = /^0x[0-9a-fA-F]{40}$/.test(model.owner);
   const who = isWallet ? personOf(model.owner) : null;
-  const label = who?.displayName || model.panel?.ens || shortAddress(model.owner);
+  // Before the sponsor binds the account there is no address to name: say so instead of printing "Passkey 0x…".
+  const label = who?.displayName || model.panel?.ens || (isWallet || !model.owner ? shortAddress(model.owner) : "New account");
   const secondary = isWallet ? model.panel?.ens || shortAddress(model.owner) : "";
   const pending = txlogPending(model);
   const attention = model.activity.some((item) => item.status === "error");
@@ -519,7 +570,7 @@ function renderTop(model: ViewModel): string {
     </label>
     ${model.activityPending ? `<span class="activity-dot" data-testid="activity-indicator" title="Saving"></span>` : ""}
     ${renderStaged(model)}
-    <button class="account" data-action="account" data-testid="account" type="button" title="${escapeHtml(model.owner)}">${who ? avatarHtml(who, 28) : identiconSvg(model.owner)}<span class="account-text"><span data-testid="account-label">${escapeHtml(label)}</span>${secondary ? `<small data-testid="account-address">${escapeHtml(secondary)}</small>` : ""}</span></button>
+    <button class="account" data-action="account" data-testid="account" type="button" title="${escapeHtml(isWallet ? model.owner : "")}">${who ? avatarHtml(who, 28) : identiconSvg(model.owner)}<span class="account-text"><span data-testid="account-label">${escapeHtml(label)}</span>${secondary ? `<small data-testid="account-address">${escapeHtml(secondary)}</small>` : ""}</span></button>
     ${model.connected ? `<span class="sr-only" data-testid="wallet-signatures">${model.panel?.signatures ?? 0}</span>` : ""}
   </header>`;
 }
@@ -560,7 +611,7 @@ function renderNav(model: ViewModel): string {
       <span class="material-symbols-outlined" aria-hidden="true">add</span> New
     </button>
     <nav class="places">
-      ${navItem("drive", "folder", "My Folders", model.nav)}
+      ${navItem("drive", "folder", model.folderLabel || "My Folders", model.nav)}
       ${navItem("recent", "schedule", "Recent", model.nav)}
       ${navItem("starred", "star", "Starred", model.nav)}
       ${navItem("loose", "inventory_2", "Loose pieces", model.nav)}
@@ -669,6 +720,7 @@ function renderBrowser(model: ViewModel): string {
   const restored = model.restoreNote ? `<p class="restore-banner" data-testid="staged-restore">${escapeHtml(model.restoreNote)}</p>` : "";
   // The setup note sits at the top of the file list (a sibling in the flex row squeezed the list into a column).
   return `<section class="browser ${model.dragging ? "dragover" : ""}" data-testid="browser" data-view="${model.view}">
+      ${model.naming?.active ? renderNameBanner(model) : ""}
       ${model.setupNote ? `<div class="setup-note" data-testid="setup-note" role="status"><span class="spinner" aria-hidden="true"></span>${escapeHtml(model.setupNote)}${
         model.setupStep
           ? ` <button type="button" class="text-button" data-action="account" data-testid="setup-open-wallet">Wallet &amp; setup</button>`
@@ -1011,7 +1063,7 @@ function renderAccount(model: ViewModel): string {
       <button type="button" data-action="create-dataset" data-testid="create-dataset">Create dataset</button>
       <p class="note">${escapeHtml(model.costs.datasetNote)}</p>
       ${privateFallbackBanner(model)}
-      <p class="account-line">Folder ${escapeHtml(volumeLabel(model.volumeName))} · encryption ${model.encrypted ? "on" : "off"}</p>
+      <p class="account-line">Folder ${escapeHtml(model.folderLabel && model.folderLabel !== "My Folders" ? model.folderLabel : volumeLabel(model.volumeName))} · encryption ${model.encrypted ? "on" : "off"}${model.folderLabel !== undefined && model.connected ? ` <button type="button" class="text" data-action="naming-open" data-testid="folder-rename">Rename</button>` : ""}</p>
       ${(() => {
         const d = panel.datasets.find((x) => x.id === panel.selectedDatasetId);
         const v = d?.visibility;
@@ -1024,7 +1076,7 @@ function renderAccount(model: ViewModel): string {
     </section>`
     : "";
   return `<div class="menu account-menu" data-menu="account" data-testid="account-menu">
-    <p class="account-line">${escapeHtml(panel?.ens || model.owner)}</p>
+    <p class="account-line">${escapeHtml(panel?.ens || (/^0x[0-9a-fA-F]{40}$/.test(model.owner) ? model.owner : "Your account is being set up"))}</p>
     ${renderIdentity(model.owner)}
     ${renderDatasetSection(model)}
     ${setup}

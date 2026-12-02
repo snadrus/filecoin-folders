@@ -2,6 +2,7 @@ import { SAVE_ROLLED_BACK_EVENT } from "./save-ui.js";
 import { withTransientRetry } from "fil-folders";
 import { friendlyError } from "./friendly-error.js";
 import { onLoadStep } from "./load-steps.js";
+import { DEFAULT_FOLDER_LABEL, applyPendingFolderLabel, cleanFolderLabel, clearNamingPending, clearPendingFolderLabel, loadFolderLabel, namingPending, setPendingFolderLabel } from "./folder-label.js";
 import { PieceUnavailableError } from "./piece-fallback.js";
 import { askUploadConflict } from "./upload-conflict.js";
 import { showVersions } from "./versions-dialog.js";
@@ -99,7 +100,8 @@ export interface DriveAppOptions {
   felanumioUrl: string;
   encryptPref?: boolean;
   panel?: WalletPanel | null;
-  onConnect?: (input: { chain: ChainChoice; volumeName: string; encrypt: boolean }) => Promise<void>;
+  /** `create`: "Create a new storage folder" — passkey, then straight to Checkout. */
+  onConnect?: (input: { chain: ChainChoice; volumeName: string; encrypt: boolean; create?: boolean }) => Promise<void>;
   onSetupAction?: (action: string, value?: string) => Promise<void>;
   onDisconnect?: () => void;
   /** Dataset the attached volume was opened against (uploads go here). */
@@ -282,6 +284,12 @@ export class DriveApp {
 
   /** Latest load step ("Finding your folders…") and when the current load started (for the slow-load Retry). */
   loadStep = "";
+  /** Status line on the landing card while a sign-in or create is in flight ("Taking you to checkout…"). */
+  connectStatus = "";
+  /** Name for the storage folder, chosen right after Checkout while the account settles. */
+  naming = { active: false, value: DEFAULT_FOLDER_LABEL, submitted: false };
+  /** Display name of the open folder ("My Folders" until the owner names it). */
+  folderLabel = "";
   #loadSince = 0;
   #loadSlowShown = false;
 
@@ -295,7 +303,7 @@ export class DriveApp {
     }
     onLoadStep((text) => {
       this.loadStep = text;
-      if (this.isLoading()) this.render();
+      if (this.isLoading() || (this.naming.active && !this.volume)) this.render();
     });
     setInterval(() => {
       const slow = this.isLoading() && this.#loadSince > 0 && Date.now() - this.#loadSince > LOAD_SLOW_MS;
@@ -308,6 +316,11 @@ export class DriveApp {
     this.owner = options.owner;
     rememberSelf(this.owner);
     this.chain = options.chain;
+    // Back from the Checkout that created this folder: offer the name step while the account settles.
+    if (typeof location !== "undefined" && namingPending(options.chain)) {
+      if (/[?&]checkout=success\b/.test(location.search)) this.naming.active = true;
+      else if (/[?&]checkout=cancel\b/.test(location.search)) clearNamingPending(options.chain);
+    }
     this.encrypted = options.encrypted;
     this.volumeName = options.volumeName;
     this.cas = options.cas;
@@ -433,6 +446,8 @@ export class DriveApp {
     this.setupError = "";
     if (options.panel) this.panel = options.panel;
     if (options.onConnect) this.onConnect = options.onConnect;
+    this.folderLabel = loadFolderLabel(this.owner, this.chain);
+    this.applyQueuedFolderName();
     this.refreshIdentity();
     if (options.onSetupAction) this.onSetupAction = options.onSetupAction;
     if (options.onDisconnect) this.onDisconnect = options.onDisconnect;
@@ -448,6 +463,37 @@ export class DriveApp {
     this.#restoredFromDisk = loadStaged(this.owner, this.volumeName).ops.length > 0;
     if (this.root) void this.enqueue(() => this.refresh());
     if (options.volume) void this.recoverPendingUpload();
+  }
+
+  /** The name picked after Checkout waits here until the drive is ready, then binds to the account. No network, no await. */
+  private applyQueuedFolderName(): void {
+    if (!this.volume || !/^0x[0-9a-fA-F]{40}$/.test(this.owner)) return;
+    const label = applyPendingFolderLabel(this.owner, this.chain);
+    if (!label) return;
+    this.folderLabel = label;
+    this.naming = { active: false, value: label, submitted: true };
+    clearNamingPending(this.chain);
+  }
+
+  /** Naming form: remember the name now; it is applied as soon as the drive is ready (immediately when it already is). */
+  submitFolderName(raw: string): void {
+    const label = cleanFolderLabel(raw);
+    setPendingFolderLabel(label, this.chain);
+    this.naming = { active: true, value: label, submitted: true };
+    this.applyQueuedFolderName();
+    this.render();
+  }
+
+  skipFolderName(): void {
+    clearPendingFolderLabel(this.chain);
+    clearNamingPending(this.chain);
+    this.naming = { active: false, value: DEFAULT_FOLDER_LABEL, submitted: false };
+    this.render();
+  }
+
+  setConnectStatus(text: string): void {
+    this.connectStatus = text;
+    if (this.root) this.render();
   }
 
   /** Swap the public read for the writable volume, keep staged edits, then run any save that waited. */
@@ -555,6 +601,8 @@ export class DriveApp {
     this.volume = null;
     this.panel = null;
     this.owner = "";
+    this.folderLabel = "";
+    this.connectStatus = "";
     this.setupError = "";
     this.connectError = "";
     this.privateFallbackNotice = "";
@@ -620,6 +668,11 @@ export class DriveApp {
         const name = form.querySelector<HTMLInputElement>("[data-testid=dialog-input]")?.value ?? this.dialog.value;
         const kind: FelKind = this.dialog.mode === "new-felarumi" ? "felarumi" : "felanumio";
         this.openNewFel(kind, name);
+        return;
+      }
+      if (form?.matches("[data-testid=naming]")) {
+        // Not queued: naming must never wait behind the drive open (it only records the name; applying it is local and instant).
+        this.submitFolderName(form.querySelector<HTMLInputElement>("[data-testid=folder-name-input]")?.value ?? this.naming.value);
         return;
       }
       if (form?.matches("[data-testid=connect]")) {
@@ -1526,7 +1579,7 @@ export class DriveApp {
   }
 
   private async openMove(paths: string[]): Promise<void> {
-    const folders = [{ path: "/", label: "My Folders" }];
+    const folders = [{ path: "/", label: this.folderLabel || DEFAULT_FOLDER_LABEL }];
     for (const entry of await this.walk("/")) {
       if (entry.type === "dir" && !isTrashPath(entry.path)) folders.push({ path: entry.path, label: entry.path });
     }
@@ -1694,6 +1747,16 @@ export class DriveApp {
       this.accountMenu = !this.accountMenu;
       this.newMenu = false;
       this.render();
+      return;
+    }
+    if (action === "naming-open") {
+      this.naming = { active: true, value: this.folderLabel || DEFAULT_FOLDER_LABEL, submitted: false };
+      this.accountMenu = false;
+      this.render();
+      return;
+    }
+    if (action === "naming-skip") {
+      this.skipFolderName();
       return;
     }
     if (action === "costs-close") {
@@ -2272,10 +2335,16 @@ export class DriveApp {
         this.render();
         return;
       }
+      const create = submitter?.value === "passkey:new";
+      this.connectError = "";
+      if (create) this.connectStatus = "Creating your passkey…";
+      else this.connectStatus = "";
+      this.render();
       try {
-        await this.onConnect({ chain: this.chain, volumeName, encrypt });
+        await this.onConnect({ chain: this.chain, volumeName, encrypt, ...(create ? { create: true } : {}) });
       } catch (error) {
         this.connectError = errorText(error);
+        this.connectStatus = "";
         this.render();
       }
       return;
@@ -2414,6 +2483,8 @@ export class DriveApp {
     if (felanumio) this.felanumioUrl = felanumio.value;
     const dialogInput = root.querySelector<HTMLInputElement>("[data-testid=dialog-input]");
     if (dialogInput && this.dialog && this.dialog.mode !== "move") this.dialog.value = dialogInput.value;
+    const folderName = root.querySelector<HTMLInputElement>("[data-testid=folder-name-input]");
+    if (folderName && !this.naming.submitted) this.naming.value = folderName.value;
   }
 
   readonly #enhancer = new PreviewEnhancer();
@@ -3032,6 +3103,9 @@ export class DriveApp {
       loadState: !this.volume && this.panel && this.loadState === "idle" ? "loading" : this.loadState,
       loadError: this.loadError,
       loadStep: this.loadStep,
+      connectStatus: this.connectStatus,
+      naming: { ...this.naming },
+      folderLabel: this.folderLabel || DEFAULT_FOLDER_LABEL,
       loadSlow: this.isLoading() && this.#loadSince > 0 && Date.now() - this.#loadSince > LOAD_SLOW_MS,
       setupStep: this.readOnly ? this.readOnlyStep() : null,
       txlogOpen: this.txlogOpen,
@@ -3055,7 +3129,7 @@ export class DriveApp {
       owner: this.owner,
       nav: this.nav,
       cwdLabel: this.cwd,
-      crumbs: breadcrumbs(this.nav, this.nav === "trash" ? this.cwd : this.nav === "drive" ? this.cwd : "/"),
+      crumbs: breadcrumbs(this.nav, this.nav === "trash" ? this.cwd : this.nav === "drive" ? this.cwd : "/", this.folderLabel || DEFAULT_FOLDER_LABEL),
       query: this.query,
       view: this.view,
       sortKey: this.sortKey,

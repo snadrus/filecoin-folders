@@ -166,7 +166,7 @@ button:disabled { cursor: default; opacity: 0.45; }
 .list { display: flex; flex-direction: column; }
 .row, .entry.list {
   display: grid;
-  grid-template-columns: minmax(180px, 1.6fr) 0.8fr 0.9fr 0.6fr;
+  grid-template-columns: minmax(120px, 1.4fr) minmax(210px, 1fr) minmax(100px, 0.8fr) minmax(64px, 0.5fr);
   align-items: center;
   min-height: 48px;
   border-bottom: 1px solid var(--row-line);
@@ -175,7 +175,8 @@ button:disabled { cursor: default; opacity: 0.45; }
 }
 .head-cell { text-align: left; color: var(--muted); font-weight: 500; }
 .name-cell { display: flex; align-items: center; min-width: 0; color: var(--ink); gap: 4px; }
-.entry.list .name, .entry.grid .name { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+/* No ellipsis anywhere: long names wrap (the screen has room). */
+.entry.list .name, .entry.grid .name { white-space: normal; overflow-wrap: anywhere; min-width: 0; }
 .entry.list .file-icon, .entry.list .fel-icon { margin-right: 8px; }
 .entry[data-selected="true"] { background: var(--select); }
 .entry:hover { background: var(--hover); }
@@ -312,10 +313,10 @@ button:disabled { cursor: default; opacity: 0.45; }
   .topbar { flex-wrap: wrap; height: auto; gap: 4px 8px; padding: 6px 8px; min-height: 56px; }
   .brand { min-width: 0; font-size: 18px; }
   .brand > span { display: none; } /* logo only; the drawer names the app */
-  .search { order: 0; flex: 1 1 120px; height: 44px; padding: 0 12px; min-width: 0; }
+  .search { order: 6; flex: 1 1 100%; max-width: none; height: 44px; padding: 0 12px; min-width: 0; } /* own row: the account name needs the room above */
   .search input { min-width: 0; font-size: 16px; } /* 16px: iOS does not zoom the page on focus */
-  .account { padding: 4px; min-width: 44px; min-height: 44px; justify-content: center; }
-  .topbar .account-text { display: none; }
+  .account { padding: 4px 12px 4px 4px; min-width: 44px; min-height: 44px; justify-content: flex-start; margin-left: auto; max-width: 100%; }
+  .topbar .account-text { display: inline-flex; min-width: 0; overflow-wrap: anywhere; } /* the random name stays visible on phones */
   .topbar .activity-dot { display: none; } /* the menu button carries the pending indicator */
   .staged-changes { order: 5; flex: 1 1 100%; justify-content: flex-end; }
   .nav {
@@ -351,14 +352,14 @@ button:disabled { cursor: default; opacity: 0.45; }
   .toolbar .tools { margin-left: auto; min-width: 0; }
   .tools button { width: 44px; height: 44px; }
   .sort-label { font-size: 0; gap: 0; } /* keep the select, drop the "Sort" word */
-  .sort-label select { font-size: 14px; max-width: 130px; min-height: 44px; }
+  .sort-label select { font-size: 14px; min-height: 44px; }
   .row.head { display: none; } /* the sort menu replaces column headers */
   .entry.list {
     grid-template-columns: minmax(0, 1fr) 44px; grid-template-areas: "name more" "meta more";
     min-height: 64px; padding: 6px 0 6px 8px; row-gap: 0; border-radius: 12px;
   }
   .entry.list .name-cell { grid-area: name; font-size: 15px; }
-  .entry.list .meta-line { display: block; grid-area: meta; font-size: 12px; padding-left: 32px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .entry.list .meta-line { display: block; grid-area: meta; font-size: 12px; padding-left: 32px; white-space: normal; overflow-wrap: anywhere; }
   .entry.list .owner, .entry.list .mtime, .entry.list .size { display: none; }
   .loose-drive.entry.list, .unixfs-entry.entry.list, [data-testid=loose-row].entry.list { grid-template-columns: minmax(0, 1fr) 44px; grid-template-areas: "name more" "meta more"; }
   .row-more { display: grid; place-items: center; grid-area: more; width: 44px; height: 44px; border-radius: 50%; color: var(--muted); }
@@ -378,7 +379,7 @@ button:disabled { cursor: default; opacity: 0.45; }
     z-index: 61; animation: sheet-up 0.16s ease-out;
   }
   .menu.floating[data-menu="context"] button, .menu.anchored[data-menu="new"] button { min-height: 52px; padding: 0 24px; font-size: 15px; gap: 20px; }
-  .sheet-title { display: block; padding: 12px 24px 10px; font-weight: 500; color: var(--muted); border-bottom: 1px solid var(--line); margin-bottom: 4px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .sheet-title { display: block; padding: 12px 24px 10px; font-weight: 500; color: var(--muted); border-bottom: 1px solid var(--line); margin-bottom: 4px; white-space: normal; overflow-wrap: anywhere; }
   .account-menu { position: fixed; top: 8px; left: 8px; right: 8px; width: auto; max-height: calc(100vh - 16px); }
   .account-menu button { min-height: 44px; }
   .menu button { min-height: 44px; }
@@ -409,7 +410,7 @@ button:disabled { cursor: default; opacity: 0.45; }
   .loose-adopt-all .primary { width: 100%; min-height: 44px; }
   .loose-drive .expander { min-width: 36px; min-height: 36px; }
   .entry.grid { min-height: 112px; padding: 12px; }
-  .entry.grid .name { max-width: 100%; }
+  .entry.grid .name { max-width: 100%; overflow-wrap: anywhere; }
   .nav .storage p { overflow-wrap: anywhere; }
   .toast button, .uploads header button { min-width: 40px; min-height: 40px; }
 }
@@ -508,7 +509,7 @@ button:disabled { cursor: default; opacity: 0.45; }
 @keyframes skeleton { from { background-position: 200% 0; } to { background-position: -200% 0; } }
 .account-text { display: inline-flex; flex-direction: column; align-items: flex-start; line-height: 1.15; }
 .account-text small { color: var(--muted); font-size: 11px; }
-.cell.owner { display: inline-flex; align-items: center; gap: 6px; }
+.cell.owner { display: inline-flex; align-items: center; gap: 6px; min-width: 0; overflow-wrap: anywhere; }
 
 .participant-copies { margin: 8px 0 12px; padding: 10px 14px; border: 1px solid #dadce0; border-radius: 8px; background: #f8fafd; }
 .participant-copies h3 { margin: 0 0 6px; font-size: 14px; font-weight: 600; }
@@ -529,7 +530,7 @@ a.place { text-decoration: none; font-size: 14px; }
   .toolbar { flex-wrap: wrap; gap: 4px 8px; }
   .toolbar .tools { margin-left: auto; min-width: 0; }
   .sort-label { font-size: 0; gap: 0; } /* keep the select, drop the "Sort" word */
-  .sort-label select { font-size: 14px; max-width: 130px; }
+  .sort-label select { font-size: 14px; }
 }
 .offline-chip { position: fixed; left: 50%; top: 72px; transform: translateX(-50%); z-index: 65; background: #323232; color: #fff; border-radius: 8px; padding: 10px 16px; box-shadow: var(--shadow); max-width: calc(100% - 32px); }
 .versions { width: min(520px, 100%); }
@@ -547,3 +548,19 @@ a.place { text-decoration: none; font-size: 14px; }
 @media (max-width: 800px) {
   .visibility-pick .check { min-height: 44px; }
 }
+
+/* Landing: sign in, then a box that sells the product. */
+.create-box { border: 1px solid var(--line); border-radius: 16px; padding: 16px 16px 12px; margin-top: 16px; background: var(--nav); }
+.create-box .connect-option-title { font-size: 18px; line-height: 1.3; }
+.create-box .create-pitch { margin: 0 0 4px; }
+.connect-option { border-top: 0; }
+.passkey-signin + .create-box { border-top: 1px solid var(--line); }
+.connect-status { display: flex; align-items: center; gap: 8px; margin: 12px 0 0; }
+.naming-card .field { margin: 12px 0 8px; }
+.naming-status { display: flex; align-items: center; gap: 8px; margin: 12px 0 0; }
+.name-banner { display: flex; flex-wrap: wrap; align-items: end; gap: 8px 12px; padding: 10px 16px; margin: 0 0 12px; background: var(--restore); border-radius: 12px; }
+.name-banner label { display: flex; flex-direction: column; gap: 4px; flex: 1 1 240px; font-size: 13px; color: var(--accent-dark); }
+.name-banner input { font-size: 16px; min-height: 40px; padding: 0 12px; border: 1px solid var(--line); border-radius: 8px; background: #fff; }
+.name-banner button { min-height: 40px; border-radius: 999px; padding: 0 16px; border: 1px solid var(--line); }
+.name-banner button.primary { border-color: transparent; }
+button.text { color: var(--accent-dark); text-decoration: underline; padding: 0 4px; font-size: inherit; }

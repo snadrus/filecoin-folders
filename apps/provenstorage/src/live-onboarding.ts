@@ -164,6 +164,8 @@ export const PASSKEY_NEW = "passkey:new";
 export const PASSKEY_EXISTING = "passkey:existing";
 export const isPasskeyChoice = (rdns: string | null | undefined): boolean => rdns === PASSKEY_RDNS || Boolean(rdns?.startsWith(`${PASSKEY_RDNS}:`));
 const PASSKEY_KEY = "fifolders:passkey";
+/** Credential id of a passkey made by "Create a new storage folder" that has not paid yet. */
+const UNPAID_PASSKEY_KEY = "fifolders:passkey-unpaid";
 const PERMITTED_KEY = "fifolders:wallet-permitted";
 
 function loadPasskey(): PasskeyPublicKey | null {
@@ -202,6 +204,8 @@ export function createLiveOnboarding(options: LiveOnboardingOptions = {}): Onboa
   /** Gasless mode: the sponsor-created LockedSignerAccount that pays and owns the volume. `root` only signs. */
   let payer: Address | null = null;
   let checkoutSessionId: string | null = rememberedCheckoutSession();
+  /** Set while this page created the passkey itself and it has no account yet. */
+  let freshPasskey = false;
   let sponsoredCreditReady = false;
 
   function handoverProgress(status: { account?: string | null; finality?: string | null; status?: string } | undefined, elapsedSec = 0): string {
@@ -345,6 +349,7 @@ export function createLiveOnboarding(options: LiveOnboardingOptions = {}): Onboa
       onProgress: (current, elapsedSec) => reportLoadStep(handoverProgress(current, elapsedSec)),
     }).catch(() => undefined);
     if (status && creditLooksReady(status) && status.account) {
+      removeNamespacedStorage(UNPAID_PASSKEY_KEY);
       // Capture the account: a Sign in click during the awaits below runs connect()/silent(), which reset `payer`.
       const account = getAddress(status.account);
       sponsoredCreditReady = true;
@@ -387,7 +392,8 @@ export function createLiveOnboarding(options: LiveOnboardingOptions = {}): Onboa
   async function resolvePayer(): Promise<Address | null> {
     if (!isSponsored()) return null;
     await settleReturnedCheckout();
-    if (!payer) payer = passkey ? await findPasskeyAccount(passkey) : await findSponsoredAccount(requireRoot());
+    // A passkey created a moment ago in this page has no account: skip the on-chain lookup on the way to Checkout.
+    if (!payer && !(freshPasskey && passkey)) payer = passkey ? await findPasskeyAccount(passkey) : await findSponsoredAccount(requireRoot());
     return payer;
   }
 
@@ -804,13 +810,23 @@ export function createLiveOnboarding(options: LiveOnboardingOptions = {}): Onboa
             byCredential: findPasskeyByCredential,
             hasAccount: async (key) => Boolean(await findPasskeyAccount(key)),
           });
+        // A passkey made for "Create a new storage folder" whose Checkout was cancelled has no account yet: reuse it, no orphans.
+        const saved = loadPasskey();
+        const unpaid = Boolean(saved && readNamespacedStorage(UNPAID_PASSKEY_KEY) === saved.credentialId);
+        freshPasskey = false;
         passkey =
           input.rdns === PASSKEY_NEW
-            ? await createPasskey(`ProvenStorage ${new Date().toISOString().slice(0, 10)}`)
+            ? unpaid && saved
+              ? saved
+              : await createPasskey(`ProvenStorage ${new Date().toISOString().slice(0, 10)}`)
             : input.rdns === PASSKEY_EXISTING
               ? await existing()
               : (loadPasskey() ?? (await existing()));
         writeNamespacedStorage(PASSKEY_KEY, JSON.stringify(passkey));
+        if (input.rdns === PASSKEY_NEW) {
+          writeNamespacedStorage(UNPAID_PASSKEY_KEY, passkey.credentialId);
+          freshPasskey = !(unpaid && saved);
+        }
         root = null;
         payer = null;
         provider = null;
