@@ -1,7 +1,8 @@
 import { withTransientRetry } from "fil-folders";
 import { createPublicClient, custom, formatEther, getAddress, http, parseAbi, type Address, type Hex, type PublicClient } from "viem";
 import { onWalletPrompts, watchWalletPrompts, withWalletIntent, INTENTS, type WalletPrompt } from "../wallet-prompts.js";
-import { discoverWallets, safeOn } from "../eip6963.js";
+import { discoverWallets, safeOn, type AnnouncedWallet } from "../eip6963.js";
+import { createLedgerProvider, openWebHidTransport, webHidSupported, type LedgerProvider } from "./ledger.js";
 import { configuredNetwork } from "@provenstorage/sponsored-client";
 import { ARTIFACTS, chainInfo, codeStatus, deployData, deploymentsJson, formatCost, loadPrivate, savePrivate, type ChainInfo, type CodeStatus, type ContractName, type DeploymentRecord } from "./core.js";
 import {
@@ -48,10 +49,28 @@ interface ApprovalView {
   signing?: boolean;
 }
 
-export interface DeployPageOptions { walletConnect?: () => Promise<Provider> }
+export interface DeployPageOptions { walletConnect?: () => Promise<Provider>; openLedger?: typeof openWebHidTransport; hidSupported?: () => boolean }
+type WalletKind = "ledger" | "injected" | "walletconnect";
+const CHAIN_PARAMS: Record<number, { chainName: string; nativeCurrency: { name: string; symbol: string; decimals: number }; rpcUrls: string[]; blockExplorerUrls: string[] }> = {
+  314: { chainName: "Filecoin Mainnet", nativeCurrency: { name: "Filecoin", symbol: "FIL", decimals: 18 }, rpcUrls: ["https://api.node.glif.io/rpc/v1"], blockExplorerUrls: ["https://filfox.info"] },
+  314159: { chainName: "Filecoin Calibration", nativeCurrency: { name: "Filecoin", symbol: "tFIL", decimals: 18 }, rpcUrls: ["https://api.calibration.node.glif.io/rpc/v1"], blockExplorerUrls: ["https://calibration.filfox.info"] },
+};
+/** Wallet name for the chooser: Brave's wallet and the unlabeled legacy provider get readable names. */
+export function walletLabel(w: { name: string; rdns: string; provider: unknown }): string {
+  let brave = false;
+  try { brave = Boolean((w.provider as { isBraveWallet?: boolean }).isBraveWallet) || w.rdns === "com.brave.wallet"; } catch { /* hostile proxy */ }
+  if (brave) return "Brave Wallet";
+  return w.name === "Browser wallet" ? "Browser wallet" : w.name;
+}
 
 export class DeployPage {
   private provider: Provider | null = null;
+  private kind: WalletKind | null = null;
+  private walletName = "";
+  private walletChainId: number | null = null;
+  private ledger: LedgerProvider | null = null;
+  private connection = 0;
+  private wallets: AnnouncedWallet[] = [];
   private me: Address | null = null;
   private chainId = configuredNetwork() === "mainnet" ? 314 : 314159;
   private customRpc = "";
@@ -72,6 +91,7 @@ export class DeployPage {
       this.prompts = p;
       this.renderToasts();
     });
+    this.wallets = await discoverWallets().catch(() => []);
     this.root.addEventListener("click", (e) => void this.onClick(e));
     this.root.addEventListener("change", (e) => void this.onChange(e));
     await this.refresh();
@@ -86,36 +106,97 @@ export class DeployPage {
     return createPublicClient({ transport }) as PublicClient;
   }
 
-  private async connect(kind: "injected" | "walletconnect"): Promise<void> {
+  private get locked(): boolean {
+    return configuredNetwork() !== undefined && configuredNetwork() !== null;
+  }
+
+  /** Nothing is connected until the user picks a wallet here. A locked (mainnet/Calibration) site keeps its own chain whatever the wallet is on. */
+  private async connect(kind: WalletKind, uuid = ""): Promise<void> {
     this.error = "";
+    const id = ++this.connection;
     let raw: Provider | undefined;
-    if (kind === "walletconnect") {
+    let name = "";
+    if (kind === "ledger") {
+      const transport = await (this.opts.openLedger ?? openWebHidTransport)();
+      const owner = expectedOwnerOf(catalogForChain(this.catalogChainId()));
+      try {
+        this.ledger = await createLedgerProvider({ transport, chain: () => ({ id: this.chainId, rpc: this.customRpc || this.chain.rpc }), preferAddress: owner });
+      } catch (e) {
+        await transport.close().catch(() => undefined);
+        throw e;
+      }
+      raw = this.ledger as unknown as Provider;
+      name = "Ledger";
+    } else if (kind === "walletconnect") {
       if (!this.opts.walletConnect) throw new Error("WalletConnect is not configured.");
       raw = await this.opts.walletConnect();
+      name = "WalletConnect";
     } else {
-      const wallets = await discoverWallets().catch(() => []);
-      raw = (wallets[0]?.provider as Provider | undefined) ?? (window as unknown as { ethereum?: Provider }).ethereum;
+      const w = this.wallets.find((x) => x.uuid === uuid) ?? this.wallets[0];
+      raw = (w?.provider as Provider | undefined) ?? (window as unknown as { ethereum?: Provider }).ethereum;
+      name = w ? walletLabel(w) : "Browser wallet";
     }
-    if (!raw) throw new Error("No browser wallet found. Install MetaMask (Ledger works through MetaMask) or use WalletConnect.");
+    if (!raw) throw new Error("No browser wallet found. Use Ledger (USB), install a wallet such as MetaMask or Brave Wallet, or use WalletConnect.");
     this.provider = watchWalletPrompts(raw);
+    this.kind = kind;
+    this.walletName = name;
     const accounts = (await withWalletIntent(INTENTS.connect, () => this.provider!.request({ method: "eth_requestAccounts" }))) as string[];
     if (!accounts?.[0]) throw new Error("The wallet returned no account.");
     this.me = getAddress(accounts[0]);
-    this.chainId = Number(await this.provider.request({ method: "eth_chainId" }));
-    safeOn(raw, "chainChanged", (id) => {
-      this.chainId = Number(id);
+    this.walletChainId = Number(await this.provider.request({ method: "eth_chainId" }));
+    if (!this.locked && kind !== "ledger") this.chainId = this.walletChainId;
+    safeOn(raw, "chainChanged", (cid) => {
+      if (id !== this.connection) return;
+      this.walletChainId = Number(cid);
+      if (!this.locked) this.chainId = this.walletChainId;
       void this.refresh();
     });
     safeOn(raw, "accountsChanged", (a) => {
+      if (id !== this.connection) return;
       const list = a as string[];
       this.me = list?.[0] ? getAddress(list[0]) : null;
       void this.refresh();
     });
   }
 
+  private async disconnect(): Promise<void> {
+    this.connection++;
+    const raw = this.provider as unknown as { disconnect?: () => Promise<void> } | null;
+    this.provider = null;
+    this.kind = null;
+    this.walletName = "";
+    this.walletChainId = null;
+    this.me = null;
+    this.error = "";
+    const ledger = this.ledger;
+    this.ledger = null;
+    await (ledger ? ledger.disconnect() : raw?.disconnect?.())?.catch?.(() => undefined);
+    this.wallets = await discoverWallets().catch(() => this.wallets);
+    await this.refresh();
+  }
+
+  private async switchWalletChain(id: number): Promise<void> {
+    if (this.kind === "injected" || this.kind === "walletconnect") {
+      const hex = `0x${id.toString(16)}`;
+      try {
+        await this.provider!.request({ method: "wallet_switchEthereumChain", params: [{ chainId: hex }] });
+      } catch (e) {
+        const code = (e as { code?: number })?.code;
+        if ((code === 4902 || /unrecognized chain|not added|add.*chain/i.test(String((e as Error)?.message))) && CHAIN_PARAMS[id]) {
+          await this.provider!.request({ method: "wallet_addEthereumChain", params: [{ chainId: hex, ...CHAIN_PARAMS[id] }] });
+        } else throw e;
+      }
+    }
+    this.walletChainId = id;
+  }
+
   private async refresh(): Promise<void> {
     const seq = ++this.seq; // a slower earlier read (e.g. the pre-connect public RPC) must not overwrite this one
-    if (this.provider && !this.customRpc) this.chainId = Number(await this.provider.request({ method: "eth_chainId" }).catch(() => this.chainId));
+    if (this.provider && !this.customRpc) {
+      const wc = Number(await this.provider.request({ method: "eth_chainId" }).catch(() => this.walletChainId ?? this.chainId));
+      this.walletChainId = wc;
+      if (!this.locked && this.kind !== "ledger") this.chainId = wc;
+    }
     if (this.customRpc && !this.provider) this.chainId = await this.client().getChainId().catch(() => this.chainId);
     this.records = loadPrivate(this.chainId);
     const client = this.client();
@@ -185,7 +266,9 @@ export class DeployPage {
     if (!el) return;
     const action = el.dataset.action!;
     try {
-      if (action === "connect") await this.connect("injected"), await this.refresh();
+      if (action === "connect") await this.connect("injected", el.dataset.uuid ?? ""), await this.refresh();
+      else if (action === "connect-ledger") await this.connect("ledger"), await this.refresh();
+      else if (action === "disconnect") await this.disconnect();
       else if (action === "walletconnect") await this.connect("walletconnect"), await this.refresh();
       else if (action === "deploy") await this.deploy(el.dataset.name as Deployable);
       else if (action === "copy") await navigator.clipboard.writeText(this.json());
@@ -197,16 +280,16 @@ export class DeployPage {
       } else if (action === "switch") {
         if (configuredNetwork()) return;
         const id = Number(el.dataset.chain);
-        if (this.provider) await this.provider.request({ method: "wallet_switchEthereumChain", params: [{ chainId: `0x${id.toString(16)}` }] });
         this.chainId = id;
         this.customRpc = "";
+        if (this.provider) await this.switchWalletChain(id);
         await this.refresh();
       } else if (action === "approve") {
         await this.signApproval(el.dataset.id ?? "");
       } else if (action === "switch-approval-chain") {
         const id = Number(el.dataset.chain);
-        if (this.provider) await this.provider.request({ method: "wallet_switchEthereumChain", params: [{ chainId: `0x${id.toString(16)}` }] });
-        this.chainId = id;
+        if (this.provider) await this.switchWalletChain(id);
+        if (!this.locked) this.chainId = id;
         await this.refresh();
       }
     } catch (err) {
@@ -286,7 +369,7 @@ export class DeployPage {
     if (!view) throw new Error("Unknown approval.");
     if (!this.provider || !this.me) throw new Error("Connect a wallet first.");
     const owner = expectedOwnerOf(catalogForChain(this.catalogChainId()));
-    if (!canSign({ entry: view.entry, holds: view.holds, account: this.me, walletChainId: this.chainId, expectedOwner: owner })) {
+    if (!canSign({ entry: view.entry, holds: view.holds, account: this.me, walletChainId: this.walletChainId ?? this.chainId, expectedOwner: owner })) {
       throw new Error("This approval cannot be signed with the connected wallet and chain.");
     }
     const { entry } = view;
@@ -387,7 +470,7 @@ export class DeployPage {
           .map((view) => {
             const entry = view.entry;
             const status = displayStatus(entry, view.holds);
-            const warnings = approvalWarnings({ account: this.me, walletChainId: this.chainId, entry, expectedOwner: owner });
+            const warnings = approvalWarnings({ account: this.me, walletChainId: this.walletChainId ?? this.chainId, entry, expectedOwner: owner });
             const targetUrl = explorerAddressUrl(explorer, entry.target);
             const target = targetUrl ? `<a href="${esc(targetUrl)}" target="_blank" rel="noopener">${esc(entry.target)}</a>` : esc(entry.target);
             const args = view.decoded
@@ -409,9 +492,9 @@ export class DeployPage {
                   txUrl ? `<a href="${esc(txUrl)}" target="_blank" rel="noopener">${esc(view.txHash)}</a>` : esc(view.txHash)
                 }${view.postAfter ? ` · post-check ${view.postAfter.holds ? "passed" : "did not match"} (${esc(view.postAfter.current || "empty")})` : ""}</p>`
               : "";
-            const signable = canSign({ entry, holds: view.holds, account: this.me, walletChainId: this.chainId, expectedOwner: owner });
+            const signable = canSign({ entry, holds: view.holds, account: this.me, walletChainId: this.walletChainId ?? this.chainId, expectedOwner: owner });
             const switchBtn =
-              this.me && this.chainId !== entry.chainId
+              this.me && (this.walletChainId ?? this.chainId) !== entry.chainId && this.kind !== "ledger"
                 ? `<button type="button" data-action="switch-approval-chain" data-chain="${entry.chainId}" data-testid="approval-switch-${esc(entry.id)}">Switch wallet to chain ${entry.chainId}</button>`
                 : "";
             const sign =
@@ -468,9 +551,14 @@ export class DeployPage {
       ? `<div class="card" data-testid="provendeploy-records"><h2>Deployments from this browser</h2><ul class="list">${this.records.map((r) => `<li>${r.contract} · ${c.explorer ? `<a href="${c.explorer}${r.address}" target="_blank" rel="noopener">${r.address}</a>` : r.address} · ${r.verified === "match" ? "✓ bytecode verified" : r.verified}</li>`).join("")}</ul>
         <pre data-testid="provendeploy-json">${esc(this.json())}</pre><div class="inline"><button data-action="copy" data-testid="provendeploy-copy">Copy JSON</button><button data-action="download" data-testid="provendeploy-download">Download JSON</button></div><p class="note">Commit it as <code>deployments/&lt;network&gt;.json</code>.</p></div>`
       : "";
+    const hid = (this.opts.hidSupported ?? webHidSupported)();
+    const injected = this.wallets
+      .filter((w) => w.rdns !== "walletconnect")
+      .map((w, n) => `<button data-action="connect" data-uuid="${esc(w.uuid)}" data-testid="${n === 0 ? "provendeploy-connect" : `provendeploy-connect-${esc(w.rdns)}`}">${esc(walletLabel(w))}</button>`)
+      .join("");
     const wallet = this.me
-      ? `<p data-testid="provendeploy-account">Connected <strong>${short(this.me)}</strong> on <strong>${esc(c.name)}</strong> (chain ${c.id})</p>`
-      : `<div class="inline"><button class="primary" data-action="connect" data-testid="provendeploy-connect">Connect wallet</button>${this.opts.walletConnect ? `<button data-action="walletconnect" data-testid="provendeploy-wc">WalletConnect</button>` : ""}</div><p class="note">MetaMask, Ledger through MetaMask, or a mobile wallet via WalletConnect. Nothing is sent until you press Sign or Deploy.</p>`;
+      ? `<p data-testid="provendeploy-account">Connected <strong>${short(this.me)}</strong> via <strong>${esc(this.walletName)}</strong> on <strong>${esc(c.name)}</strong> (chain ${c.id}) <button type="button" data-action="disconnect" data-testid="provendeploy-disconnect">Disconnect</button></p>${this.kind !== "ledger" && this.walletChainId !== null && this.walletChainId !== c.id && this.locked ? `<p class="note" data-testid="provendeploy-wallet-chain">Your wallet is on chain ${this.walletChainId}; this site uses ${esc(c.name)}. <button type="button" data-action="switch-approval-chain" data-chain="${c.id}" data-testid="provendeploy-switch-wallet">Switch wallet to ${esc(c.name)}</button></p>` : ""}`
+      : `<p class="note"><strong>Choose how to connect</strong></p><div class="inline"><button class="primary" data-action="connect-ledger" data-testid="provendeploy-connect-ledger" ${hid ? "" : "disabled"}>Ledger (USB)</button>${injected}${this.opts.walletConnect ? `<button data-action="walletconnect" data-testid="provendeploy-wc">WalletConnect</button>` : ""}</div><p class="note" data-testid="provendeploy-ledger-help">${hid ? "Ledger: plug it in, unlock it, open the Ethereum app (turn on Blind signing in its settings), then press Ledger (USB) and pick it in the browser prompt. Close Ledger Live first." : "Ledger over USB needs Chrome, Edge or Brave on a computer."} Nothing is sent until you press Sign or Deploy.</p>${injected ? "" : `<p class="note">No browser wallet detected.</p>`}`;
     const locked = configuredNetwork();
     const switcher = locked
       ? `<p class="note" data-testid="provendeploy-network">Network: ${esc(c.name)}${locked === "mainnet" ? " (this site is mainnet-only)" : ""}</p>${locked === "calibration" ? `<input data-testid="provendeploy-rpc" placeholder="Custom RPC (devnet)" value="${esc(this.customRpc)}" />` : ""}`

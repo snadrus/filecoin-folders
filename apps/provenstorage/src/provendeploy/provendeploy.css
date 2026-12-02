@@ -32,3 +32,5 @@ pre { background: #f8f9fa; border: 1px solid #dadce0; border-radius: 8px; paddin
 .status-line { margin: 0; font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-size: 13px; font-weight: 600; overflow-wrap: anywhere; }
 .status-line.ok { color: #137333; }
 .status-line.warn { color: #b06000; }
+[data-testid="provendeploy-account"], [data-testid="provendeploy-wallet-chain"], [data-testid="provendeploy-ledger-help"] { overflow-wrap: anywhere; }
+.inline { flex-wrap: wrap; }

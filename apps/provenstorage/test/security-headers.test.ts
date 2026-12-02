@@ -66,6 +66,16 @@ describe("Pages anti-framing headers", () => {
     }
   });
 
+  it("never blocks WebHID/WebUSB or the page's own scripts on /provendeploy/ (Ledger connect)", () => {
+    for (const path of ["/provendeploy/", "/provendeploy/index.html"]) {
+      const { headers } = effective(blocks, path);
+      const pp = headers["Permissions-Policy"] ?? "";
+      for (const feature of ["hid", "usb"]) expect(pp, `${path} ${feature}`).not.toMatch(new RegExp(`${feature}=\\(\\)`));
+      const csp = headers["Content-Security-Policy"] ?? "";
+      expect(csp, path).not.toMatch(/(^|;)\s*(default-src|script-src|connect-src)/);
+    }
+  });
+
   it("lets third-party dApps embed /wallet/ (no frame-ancestors or X-Frame-Options)", () => {
     for (const path of ["/wallet", "/wallet/", "/wallet/index.html"]) {
       const { headers } = effective(blocks, path);

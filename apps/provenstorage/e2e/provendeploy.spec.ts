@@ -89,3 +89,43 @@ test("ProvenStorage sidebar links to ProvenClub and ProvenDeploy", async ({ page
     await expect(page.locator("h1")).toBeVisible();
   }
 });
+
+test("S60 ProvenDeploy: explicit wallet choice, Ledger first, no auto-grab of the injected wallet, Disconnect", async ({ page }) => {
+  await page.addInitScript(() => {
+    const w = window as any;
+    w.__asked = [] as string[];
+    const orig = w.ethereum.request;
+    w.ethereum.request = (a: any) => (w.__asked.push(a.method), orig(a));
+    w.__hid = [] as unknown[];
+    Object.defineProperty(navigator, "hid", { configurable: true, value: { requestDevice: async (o: unknown) => (w.__hid.push(o), []) } });
+    // Two EIP-6963 wallets: Brave's and MetaMask's.
+    window.addEventListener("eip6963:requestProvider", () => {
+      for (const [uuid, name, rdns] of [["u-brave", "Brave Wallet", "com.brave.wallet"], ["u-mm", "MetaMask", "io.metamask"]]) {
+        window.dispatchEvent(new CustomEvent("eip6963:announceProvider", { detail: { info: { uuid, name, rdns, icon: "" }, provider: w.ethereum } }));
+      }
+    });
+  });
+  await page.goto("/provendeploy/");
+  const buttons = page.locator('[data-action="connect-ledger"], [data-action="connect"], [data-action="walletconnect"]');
+  await expect(buttons).toHaveText(["Ledger (USB)", "Brave Wallet", "MetaMask", "WalletConnect"]);
+  await page.waitForTimeout(500);
+  const asked = await page.evaluate(() => (window as any).__asked as string[]);
+  expect(asked).not.toContain("eth_requestAccounts");
+  await page.getByTestId("provendeploy-connect-ledger").click();
+  await expect.poll(() => page.evaluate(() => (window as any).__hid.length)).toBe(1);
+  expect(await page.evaluate(() => (window as any).__hid[0])).toEqual({ filters: [{ vendorId: 0x2c97 }] });
+  await expect(page.getByTestId("provendeploy-error")).toContainText("No Ledger selected");
+  expect(await page.evaluate(() => (window as any).__asked)).not.toContain("eth_requestAccounts");
+  await page.getByTestId("provendeploy-connect-io.metamask").click();
+  await expect(page.getByTestId("provendeploy-account")).toContainText("via MetaMask");
+  await page.getByTestId("provendeploy-disconnect").click();
+  await expect(page.getByTestId("provendeploy-connect-ledger")).toBeVisible();
+  await expect(page.getByTestId("provendeploy-account")).toHaveCount(0);
+});
+
+test("S61 ProvenDeploy: Ledger option is disabled with a reason when the browser has no WebHID", async ({ page }) => {
+  await page.addInitScript(() => Object.defineProperty(navigator, "hid", { configurable: true, value: undefined }));
+  await page.goto("/provendeploy/");
+  await expect(page.getByTestId("provendeploy-connect-ledger")).toBeDisabled();
+  await expect(page.getByTestId("provendeploy-ledger-help")).toContainText("Chrome, Edge or Brave");
+});
