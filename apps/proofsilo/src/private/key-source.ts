@@ -11,7 +11,7 @@ import { concat, keccak256, toHex, type Address, type Hex } from "viem";
 import { privateKeyToAccount } from "viem/accounts";
 import type { WalletSigner } from "./private-volume.js";
 
-const LABEL = "proofsilo/private-owner/v1";
+const LABEL = "trefolders/private-owner/v1";
 /** PRF input ("salt"). Fixed: changing it changes every passkey user's private-folder key. */
 export const PRF_SALT = new TextEncoder().encode(LABEL);
 

@@ -129,7 +129,7 @@ separate key that only the browser holds; Curio checks grants against `foc/own`,
 
 - **Wallet sign-in:** the wallet itself is the owner (same group key as filecoin-pin and Filecoin Drive).
 - **Passkey sign-in:** a secp256k1 key derived in the tab from the passkey's WebAuthn PRF output
-  (`keccak256("proofsilo/private-owner/v1" ‖ prf)`, PRF input `"proofsilo/private-owner/v1"`). Only the public
+  (`keccak256("trefolders/private-owner/v1" ‖ prf)`, PRF input `"trefolders/private-owner/v1"`). Only the public
   address is stored (`trefolders:private-owner:<credentialId>`); the key lives in memory for the page. Passkeys without
   PRF are refused with a message suggesting a PRF-capable passkey or a wallet; there are no device-only keys.
 - **New devices:** a synced passkey (iCloud Keychain, Google Password Manager) or the same wallet gives the same key,

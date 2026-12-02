@@ -16,6 +16,12 @@ function fakeGet(output: Uint8Array | null) {
   });
 }
 
+describe("private owner key label", () => {
+  it("is pinned: changing it changes every passkey user's private-folder key (keep across product renames)", () => {
+    expect(new TextDecoder().decode(PRF_SALT)).toBe("trefolders/private-owner/v1");
+  });
+});
+
 describe("private-folder key from a passkey (PRF)", () => {
   beforeEach(() => {
     localStorage.clear();

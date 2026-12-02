@@ -48,7 +48,7 @@ describe("proofdeploy contract status", () => {
     const beacon = specs.find((s) => s.key === "account-beacon")!;
     expect(beacon).toMatchObject({ address: CAL_BEACON, intended: CAL_V3 });
     expect(approvalFor(catalogForChain(314159).entries, beacon, CAL_V3)?.id).toBe("calibration-beacon-v3-42beba");
-    expect(specs.map((s) => s.key)).toContain("proofclub-vault");
+    expect(specs.map((s) => s.key)).toContain("treclub-vault");
     expect(importantContracts(31337)).toEqual([]);
   });
 
