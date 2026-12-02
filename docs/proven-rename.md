@@ -21,11 +21,13 @@ deploy pages were removed.
 
 ## Editors
 
-collab-edit `79845fc` (PR #50 on `p2p`, the Pages pin) accepts `/provenpen` and `/provengrid` and still accepts
-`/proofpen`, `/proofgrid`, `/trepen` and `/tregrid`. Imports use `provenperson` and `@provenstorage/sponsored-client`.
+collab-edit `74d5bdc` (PR #52 on `p2p`, the Pages pin; includes PR #51 phone More tools sheet) accepts
+`/provenpen` and `/provengrid` and still accepts `/trepen` and `/tregrid`. It no longer handles `/proofpen` or
+`/proofgrid`. Imports use `provenperson` and `@provenstorage/sponsored-client`.
 
 The editors are **served at `/provenpen/` and `/provengrid/`**. `/proofpen/`, `/proofgrid/`, `/trepen/`, `/tregrid/`,
-`/fipen/`, `/figrid/`, `/felarumi/` and `/felanumio/` (and deep links via `404.html`) 301 there in one hop.
+`/fipen/`, `/figrid/`, `/felarumi/` and `/felanumio/` (and deep links via `404.html`) 301 there in one hop
+(Pages `_redirects`; collab-edit itself no longer recognizes the Proof* prefixes).
 `DEFAULT_FELARUMI` / `DEFAULT_FELANUMIO` and private share links are `./provenpen/` and `./provengrid/`.
 `pages.yml` installs only the Proven package names.
 
