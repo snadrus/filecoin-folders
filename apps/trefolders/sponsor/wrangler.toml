@@ -60,8 +60,8 @@ SPONSOR_FACTORY_LEGACY_MAINNET = "0xaaA1795A150BA01F7A5894A3D1A95334B695F067"
 SPONSOR_BEACON_MAINNET = "0xcF97b581b8e6045173eeA187AbBAF87547e19EC1"
 SPONSOR_PROVIDER_ID_MAINNET = "5"
 SPONSOR_POOL_SIZE_MAINNET = "2"
-# trefolder is the mainnet site; fifolders 301s there but stays allowed so tabs opened before the move can still check out.
-SPONSOR_ALLOWED_ORIGINS_MAINNET = "https://trefolder.scionbase.ai/,https://fifolders.scionbase.ai/"
+# proofsilo is the mainnet site (ProofSilo); trefolder and fifolders stay allowed so tabs opened before the move can still check out.
+SPONSOR_ALLOWED_ORIGINS_MAINNET = "https://proofsilo.scionbase.ai/,https://trefolder.scionbase.ai/,https://fifolders.scionbase.ai/"
 SPONSOR_REGISTRY_MAINNET = "0x0ADf3E4fc709EAC4973Ca5D17FCfEB10eB7b01EB"
 
 [[durable_objects.bindings]]
