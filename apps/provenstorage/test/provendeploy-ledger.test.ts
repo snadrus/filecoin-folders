@@ -3,7 +3,7 @@ import { bytesToHex, hexToBytes, keccak256, parseTransaction, type Hex } from "v
 import { privateKeyToAccount } from "viem/accounts";
 import { createFrameReader, createLedgerProvider, frameApdu, ledgerError, openWebHidTransport, pathToBytes, webHidSupported, type LedgerTransport } from "../src/provendeploy/ledger.js";
 
-const acct = privateKeyToAccount("0x" + "11".repeat(32));
+const acct = privateKeyToAccount(`0x${"11".repeat(32)}`);
 
 /** A software "Ledger": Ethereum-app GET_ADDRESS and SIGN over the same APDUs the device speaks. */
 function fakeLedger(opts: { reject?: boolean } = {}) {
