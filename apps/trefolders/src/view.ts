@@ -392,7 +392,7 @@ function renderSetup(model: ViewModel): string {
   const session = panel.sessionReady
     ? `<p class="status ok" data-testid="session-status">Session key ready${panel.sessionExpiry ? ` until ${escapeHtml(panel.sessionExpiry)}` : ""}</p>
        <button type="button" data-testid="session-refresh" data-action="refresh-session">Refresh session key</button>`
-    : isSponsored() && panel.paymentsReady
+    : isSponsored() && panel.paymentsReady && panel.sessionPending
     ? `<p class="status" data-testid="session-status" role="status">Registering this browser on Filecoin… You can open your folders now.</p>`
     : `<button class="primary" type="button" data-testid="authorize-session" data-action="authorize">Authorize session key</button>
        <p class="note">One wallet confirmation. Uploads and registry commits then stay in the browser.</p>`;
@@ -1009,7 +1009,7 @@ function renderAccount(model: ViewModel): string {
       ${panel.sessionReady
         ? `<button type="button" data-action="refresh-session" data-testid="session-refresh">Refresh session key</button>
            <button type="button" data-action="refund-session" data-testid="refund-session" title="Send the session key's leftover tFIL/FIL back to your wallet and forget the key in this browser">${isSponsored() ? "Disconnect session" : "Disconnect session and refund"}</button>`
-        : isSponsored() && panel.paymentsReady && !panel.sessionReady
+        : isSponsored() && panel.paymentsReady && panel.sessionPending
         ? `<p class="account-line" data-testid="session-progress" role="status">Registering this browser on Filecoin… first save waits until the key lands.</p>`
         : `<button type="button" class="primary slim" data-action="authorize" data-testid="authorize-session">${escapeHtml(step?.action === "authorize" ? step.label : "Authorize session key")}</button>
            <p class="note" data-testid="session-lazy-note">Not needed to browse. Your first save asks for it (1 signature).</p>`}

@@ -119,6 +119,8 @@ export interface WalletPanel {
   ens?: string;
   paymentsReady: boolean;
   sessionReady: boolean;
+  /** No local key yet, but this browser's registration (authorize) is in flight. */
+  sessionPending?: boolean;
   sessionExpiry: string;
   datasets: DatasetRecord[];
   selectedDatasetId: string;
@@ -140,15 +142,23 @@ export function sponsoredPermissions(): Hex[] {
   return [AddPiecesPermission, SchedulePieceRemovalsPermission];
 }
 
+/** Storage keys are per account. No account yet (null root) is a clear error, never a `toLowerCase` TypeError. */
+export const NO_ACCOUNT_ERROR = "No storage account is bound to this browser yet. Sign in again in a moment.";
+function accountKey(root: string | null | undefined): string {
+  if (!root) throw new Error(NO_ACCOUNT_ERROR);
+  return root.toLowerCase();
+}
+
 export function sessionStorageKey(chainId: number, root: string): string {
-  return `fifolders:session:${chainId}:${root.toLowerCase()}`;
+  return `fifolders:session:${chainId}:${accountKey(root)}`;
 }
 
 export function datasetStorageKey(chainId: number, root: string): string {
-  return `fifolders:dataset:${chainId}:${root.toLowerCase()}`;
+  return `fifolders:dataset:${chainId}:${accountKey(root)}`;
 }
 
 export function loadSession(chainId: number, root: string): StoredSession | null {
+  if (!root) return null;
   const raw = localStorage.getItem(sessionStorageKey(chainId, root));
   if (!raw) return null;
   try {
@@ -165,6 +175,7 @@ export function saveSession(session: StoredSession): void {
 }
 
 export function clearSession(chainId: number, root: string): void {
+  if (!root) return;
   localStorage.removeItem(sessionStorageKey(chainId, root));
   clearFreshLogin(chainId, root);
 }
@@ -195,6 +206,8 @@ export function clearPendingSession(chainId: number): void {
 
 /** After handover: attach the pre-checkout session key to the assigned account. */
 export function bindPendingSession(chainId: number, root: Address): StoredSession | null {
+  // No account yet: keep the pending key for the next bind instead of throwing.
+  if (!root) return null;
   const pending = loadPendingSession(chainId);
   if (!pending) return null;
   const bound: StoredSession = { ...pending, root };
@@ -243,6 +256,7 @@ export async function waitForSessionLogin(input: {
 }
 
 export function loadLastDataset(chainId: number, root: string): string | null {
+  if (!root) return null;
   return localStorage.getItem(datasetStorageKey(chainId, root));
 }
 

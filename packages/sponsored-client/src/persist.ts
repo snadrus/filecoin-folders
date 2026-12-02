@@ -39,15 +39,23 @@ export interface StoredWallet {
   chain: "calibration" | "mainnet";
 }
 
+/** Storage keys are per account. No account yet (null root) is a clear error, never a `toLowerCase` TypeError. */
+export const NO_ACCOUNT_ERROR = "No storage account is bound to this browser yet. Sign in again in a moment.";
+function accountKey(root: string | null | undefined): string {
+  if (!root) throw new Error(NO_ACCOUNT_ERROR);
+  return root.toLowerCase();
+}
+
 export function sessionStorageKey(chainId: number, root: string): string {
-  return `fifolders:session:${chainId}:${root.toLowerCase()}`;
+  return `fifolders:session:${chainId}:${accountKey(root)}`;
 }
 
 export function datasetStorageKey(chainId: number, root: string): string {
-  return `fifolders:dataset:${chainId}:${root.toLowerCase()}`;
+  return `fifolders:dataset:${chainId}:${accountKey(root)}`;
 }
 
 export function loadSession(chainId: number, root: string): StoredSession | null {
+  if (!root) return null;
   const raw = localStorage.getItem(sessionStorageKey(chainId, root));
   if (!raw) return null;
   try {
@@ -64,6 +72,7 @@ export function saveSession(session: StoredSession): void {
 }
 
 export function clearSession(chainId: number, root: string): void {
+  if (!root) return;
   localStorage.removeItem(sessionStorageKey(chainId, root));
   clearFreshLogin(chainId, root);
 }
@@ -72,7 +81,7 @@ export function clearSession(chainId: number, root: string): void {
 export const FRESH_LOGIN_MS = 10 * 60 * 1000;
 
 export function sessionLoginStorageKey(chainId: number, root: string): string {
-  return `fifolders:session-login:${chainId}:${root.toLowerCase()}`;
+  return `fifolders:session-login:${chainId}:${accountKey(root)}`;
 }
 
 /** Persist the fresh-login receipt so a reload still trusts it (in-memory confirmedLogins is lost). */
@@ -81,10 +90,12 @@ export function markFreshLogin(chainId: number, root: string, atMs: number = Dat
 }
 
 export function clearFreshLogin(chainId: number, root: string): void {
+  if (!root) return;
   localStorage.removeItem(sessionLoginStorageKey(chainId, root));
 }
 
 export function isFreshLogin(chainId: number, root: string, nowMs: number = Date.now()): boolean {
+  if (!root) return false;
   const raw = localStorage.getItem(sessionLoginStorageKey(chainId, root));
   if (!raw) return false;
   const at = Number(raw);
@@ -101,6 +112,7 @@ export function sessionUsable(session: StoredSession | null, nowSec: bigint): bo
 }
 
 export function loadLastDataset(chainId: number, root: string): string | null {
+  if (!root) return null;
   return localStorage.getItem(datasetStorageKey(chainId, root));
 }
 
@@ -159,6 +171,8 @@ export function clearPendingSession(chainId: number): void {
 
 /** After handover: move the pre-checkout session key onto the assigned account address. */
 export function bindPendingSession(chainId: number, root: Address): StoredSession | null {
+  // No account yet: keep the pending key for the next bind instead of throwing.
+  if (!root) return null;
   const pending = loadPendingSession(chainId);
   if (!pending) return null;
   const bound: StoredSession = { ...pending, root };

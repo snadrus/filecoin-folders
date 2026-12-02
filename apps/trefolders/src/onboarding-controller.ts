@@ -26,10 +26,27 @@ export async function prepareOnboarding(app: DriveApp, io: OnboardingIO): Promis
   };
   app.onRetryLoad = async () => {
     const peeked = await peekDrive(app, io);
-    // Session already set up: Retry reopens the writable folders too (no new signature).
-    if (!peeked && !app.volume && app.panel && canEnter(app.panel)) {
-      await openDrive(app, io, { chain: app.chain, volumeName: app.volumeName, encrypt: app.encryptPref }).catch(() => undefined);
+    if (peeked || app.volume) return;
+    const input = { chain: app.chain, volumeName: app.volumeName, encrypt: app.encryptPref };
+    let panel = app.panel;
+    if (isSponsored() && panel?.paymentsReady) {
+      // New device or cleared site data: no session key in this browser. Retry registers one
+      // (joins an in-flight authorize) before reopening, instead of reopening into the same error.
+      panel = await io.snapshot(input).catch(() => panel);
+      if (panel && !panel.sessionReady && panel.selectedDatasetId) {
+        try {
+          await io.authorize(app.chain, false, (step) => app.noteChain(step));
+          panel = await io.snapshot(input);
+          app.showPanel(panel);
+        } catch (error) {
+          console.error("TreFolders authorize", error);
+          app.notePublicReadError(error instanceof Error ? error.message : "The session key was not authorized.");
+          return;
+        }
+      }
     }
+    // Session already set up: Retry reopens the writable folders too (no new signature).
+    if (panel && canEnter(panel)) await openDrive(app, io, input).catch(() => undefined);
   };
   app.onPickDataset = (id) => io.selectDataset(id, app.chain);
   app.onSwitchDataset = async (id) => {
@@ -295,10 +312,18 @@ async function continueOnboarding(
     // otherwise the menu has no setup section and the runway says "Connect a wallet" while connected.
     app.showPanel(panel);
     if (isSponsored()) {
-      // Don't hold the drive open on SKR login / assign inclusion. authorize continues in the background.
-      void io.authorize(input.chain, false, (step) => app.noteChain(step)).catch((error) => {
-        console.error("TreFolders authorize", error);
-      });
+      // Don't hold the drive open on SKR login / assign inclusion. authorize continues in the background;
+      // enter waits (bounded) only for this browser's key to be stored, then the menu refreshes.
+      const authorizing = io.authorize(input.chain, false, (step) => app.noteChain(step));
+      app.showPanel({ ...panel, sessionPending: true });
+      void authorizing.then(
+        async () => app.showPanel(await io.snapshot(input)),
+        async (error) => {
+          console.error("TreFolders authorize", error);
+          const message = error instanceof Error ? error.message : "The session key was not authorized.";
+          app.showPanel(await io.snapshot(input).catch(() => panel), message);
+        },
+      ).catch(() => undefined);
     } else {
       try {
         await io.authorize(input.chain, false, (step) => app.noteChain(step));

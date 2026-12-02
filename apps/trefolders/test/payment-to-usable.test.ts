@@ -112,6 +112,8 @@ describe("payment-to-usable budget (mocked chain)", () => {
         lockupRate: "0",
         paymentsReady: true,
         sessionReady: false,
+        // This browser's key registration is in flight (authorize running in the background).
+        sessionPending: true,
         sessionExpiry: "",
         datasets: [{ id: "59223", label: "Private dataset", visibility: "private" }],
         selectedDatasetId: "59223",
@@ -139,6 +141,13 @@ describe("payment-to-usable budget (mocked chain)", () => {
       failLatency("account menu still uses a blocking Finishing account setup spinner after payment");
     }
     expect(open.querySelector("[data-testid=session-progress]")?.textContent).toMatch(/Registering this browser/);
+  
+    // Paid, but no key in this browser and nothing registering (new device / cleared data): offer Authorize,
+    // never a "Registering…" line that hides the only way forward.
+    const stuck = document.createElement("div");
+    stuck.innerHTML = renderApp({ ...model, connected: true, loadState: "ready", entries: [], panel: { ...(model.panel as object), sessionPending: false } } as never);
+    expect(stuck.querySelector("[data-testid=session-progress]")).toBeNull();
+    expect(stuck.querySelector("[data-testid=authorize-session]")).toBeTruthy();
   });
 
   it("resumeOnboarding opens the sponsored drive when payments and dataset are ready even if the session key is not on chain yet", async () => {

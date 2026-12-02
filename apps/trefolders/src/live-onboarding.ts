@@ -319,57 +319,69 @@ export function createLiveOnboarding(options: LiveOnboardingOptions = {}): Onboa
     return { address, signTypedData: async (args) => (await walletClient(choice)).signTypedData({ account: address, ...args }) };
   }
 
-  /** Back from Stripe (`?checkout=success&session_id=…`): wait for the sponsor to apply the payment, once. */
+  /**
+   * Back from Stripe (`?checkout=success&session_id=…`): wait for the sponsor to apply the payment, once per page.
+   * A rejected settle is not memoized, so the next Sign in retries instead of replaying the failure.
+   */
   let checkoutSettle: Promise<void> | undefined;
-  async function settleReturnedCheckout(): Promise<void> {
+  function settleReturnedCheckout(): Promise<void> {
     if (checkoutSettle) return checkoutSettle;
-    checkoutSettle = (async () => {
-      if (typeof window === "undefined" || !window.location?.search) return;
-      const params = new URLSearchParams(window.location.search);
-      const sessionId = params.get("session_id");
-      if (params.get("checkout") !== "success" || !sessionId) return;
-      checkoutSessionId = sessionId;
-      rememberCheckoutSession(sessionId);
-      reportLoadStep("Applying your payment…");
-      const status = await waitForCredit(sessionId, {
-        onProgress: (current, elapsedSec) => reportLoadStep(handoverProgress(current, elapsedSec)),
-      }).catch(() => undefined);
-      if (status && creditLooksReady(status) && status.account) {
-        sponsoredCreditReady = true;
-        payer = getAddress(status.account);
-        adoptPoolDataset(status, readNetworkPreference());
-        const choice = readNetworkPreference();
-        const chain = chainOf(choice);
-        let claimed = false;
-        try {
-          const poolKey = await claimSponsoredSessionKey(await sponsorSigner(choice, false), chain.id, sessionId, choice);
-          if (poolKey?.privateKey) {
-            saveSession({ v: 1, chainId: chain.id, root: payer, privateKey: poolKey.privateKey as Hex, sessionAddress: poolKey.address, expiry: poolKey.expiry || String(Math.floor(Date.now() / 1000) + SESSION_TTL_SEC) });
-            rememberLogin({ chainId: chain.id, root: payer, sessionAddress: poolKey.address });
-            claimed = true;
-          }
-        } catch (error) {
-          console.warn("TreFolders claim pool session", error instanceof Error ? error.message : error);
+    const run = settleReturnedCheckoutOnce();
+    checkoutSettle = run;
+    run.catch(() => {
+      if (checkoutSettle === run) checkoutSettle = undefined;
+    });
+    return run;
+  }
+  async function settleReturnedCheckoutOnce(): Promise<void> {
+    if (typeof window === "undefined" || !window.location?.search) return;
+    const params = new URLSearchParams(window.location.search);
+    const sessionId = params.get("session_id");
+    if (params.get("checkout") !== "success" || !sessionId) return;
+    checkoutSessionId = sessionId;
+    rememberCheckoutSession(sessionId);
+    reportLoadStep("Applying your payment…");
+    const status = await waitForCredit(sessionId, {
+      onProgress: (current, elapsedSec) => reportLoadStep(handoverProgress(current, elapsedSec)),
+    }).catch(() => undefined);
+    if (status && creditLooksReady(status) && status.account) {
+      // Capture the account: a Sign in click during the awaits below runs connect()/silent(), which reset `payer`.
+      const account = getAddress(status.account);
+      sponsoredCreditReady = true;
+      payer = account;
+      adoptPoolDataset(status, readNetworkPreference());
+      const choice = readNetworkPreference();
+      const chain = chainOf(choice);
+      let claimed = false;
+      try {
+        const poolKey = await claimSponsoredSessionKey(await sponsorSigner(choice, false), chain.id, sessionId, choice);
+        if (poolKey?.privateKey) {
+          saveSession({ v: 1, chainId: chain.id, root: account, privateKey: poolKey.privateKey as Hex, sessionAddress: poolKey.address, expiry: poolKey.expiry || String(Math.floor(Date.now() / 1000) + SESSION_TTL_SEC) });
+          rememberLogin({ chainId: chain.id, root: account, sessionAddress: poolKey.address });
+          claimed = true;
         }
-        if (!claimed) {
-          for (const chainId of [calibration.id, mainnet.id]) {
-            if (loadPendingSession(chainId)) {
-              const stored = bindPendingSession(chainId, payer);
-              if (stored) rememberLogin(stored);
-            }
-          }
-        }
-        followHandover(sessionId, status.account, status.finality);
-      } else if (status && creditReturnedToPending(status)) {
-        sponsoredCreditReady = false;
-        followHandover(sessionId, null, status.finality);
+      } catch (error) {
+        console.warn("TreFolders claim pool session", error instanceof Error ? error.message : error);
       }
-      params.delete("checkout");
-      params.delete("session_id");
-      const query = params.toString();
-      window.history?.replaceState?.(null, "", `${window.location.pathname ?? "/"}${query ? `?${query}` : ""}${window.location.hash ?? ""}`);
-    })();
-    return checkoutSettle;
+      if (!claimed) {
+        for (const chainId of [calibration.id, mainnet.id]) {
+          if (loadPendingSession(chainId)) {
+            const stored = bindPendingSession(chainId, account);
+            if (stored) rememberLogin(stored);
+          }
+        }
+      }
+      // connect()/silent() may have cleared it while the claim was in flight; this checkout's account still owns it.
+      if (!payer) payer = account;
+      followHandover(sessionId, status.account, status.finality);
+    } else if (status && creditReturnedToPending(status)) {
+      sponsoredCreditReady = false;
+      followHandover(sessionId, null, status.finality);
+    }
+    params.delete("checkout");
+    params.delete("session_id");
+    const query = params.toString();
+    window.history?.replaceState?.(null, "", `${window.location.pathname ?? "/"}${query ? `?${query}` : ""}${window.location.hash ?? ""}`);
   }
 
   async function resolvePayer(): Promise<Address | null> {
@@ -391,6 +403,89 @@ export function createLiveOnboarding(options: LiveOnboardingOptions = {}): Onboa
     if (passkey) return passkeySigner(passkey);
     const client = await walletClient(choice);
     return walletSponsorSigner(requireRoot(), (typed) => withWalletIntent(INTENTS.sponsoredRequest, () => client.signTypedData({ account: requireRoot(), ...typed })));
+  }
+
+  /** This browser's in-flight session-key registration (authorize), if any. */
+  let authorizing: Promise<void> | null = null;
+  /** Longest a drive open waits for that registration: one passkey prompt plus a sponsored /execute. */
+  const SESSION_OPEN_WAIT_MS = 90_000;
+
+  /**
+   * New device / cleared site data: the drive opens while authorize is still registering this browser's key.
+   * Wait (bounded) for it instead of failing with "Authorize the session key first". Returns at once when the key
+   * is already stored (same-browser Stripe return: the claimed pool key is saved before the drive opens).
+   */
+  async function awaitLocalSession(chainId: number, address: Address): Promise<void> {
+    if (loadSession(chainId, address)) return;
+    const pending = authorizing;
+    if (!pending) return;
+    reportLoadStep("Registering this browser…");
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    await Promise.race([
+      pending.catch(() => undefined),
+      new Promise<void>((resolve) => {
+        timer = setTimeout(resolve, SESSION_OPEN_WAIT_MS);
+      }),
+    ]);
+    if (timer) clearTimeout(timer);
+  }
+
+  async function authorizeNow(choice: ChainChoice, force: boolean, report?: ChainReporter): Promise<void> {
+    if (isSponsored()) await ensurePayer();
+    const address = owner();
+    const chain = chainOf(choice);
+    const now = BigInt(Math.floor(Date.now() / 1000));
+    const existing = loadSession(chain.id, address);
+    if (!force && existing && (await gateFor(choice)) !== "expired") return;
+    if (payer) return authorizeSponsored(choice, payer, existing?.privateKey ?? generatePrivateKey(), now + BigInt(SESSION_TTL_SEC), report);
+    const privateKey = existing?.privateKey ?? generatePrivateKey();
+    const sessionKey = fromSecp256k1({
+      privateKey,
+      root: address,
+      chain,
+      transport: withTransientRetry(http(rpcOf(choice))),
+    });
+    const expiresAt = now + BigInt(SESSION_TTL_SEC);
+    const permissions = trefoldersPermissions();
+    const client = await walletClient(choice);
+    const intent = sessionIntent();
+    report?.({ flow: "session", phase: "signing", label: intentText(intent) });
+    // Same browser, key still holds gas from an earlier login: re-authorize it without sending more tFIL.
+    const leftover = existing ? await publicClient(choice).getBalance({ address: sessionKey.address }).catch(() => 0n) : 0n;
+    const reuse = leftover >= SESSION_FUND_WEI / 2n;
+    const hash = await withWalletIntent(intent, () => reuse
+      ? client.writeContract({
+          address: chain.contracts.sessionKeyRegistry.address,
+          abi: chain.contracts.sessionKeyRegistry.abi,
+          functionName: "login",
+          args: [sessionKey.address, expiresAt, permissions, SESSION_ORIGIN],
+          account: address,
+          chain,
+        })
+      : client.writeContract({
+          address: chain.contracts.sessionKeyRegistry.address,
+          abi: chain.contracts.sessionKeyRegistry.abi,
+          functionName: "loginAndFund",
+          args: [sessionKey.address, expiresAt, permissions, SESSION_ORIGIN],
+          value: SESSION_FUND_WEI,
+          account: address,
+          chain,
+        }));
+    signatures += SIGNATURES.sessionLogin;
+    const receipt = await watchReceipt(choice, hash, "session", report);
+    if (receipt.status !== "success") throw new Error("Session key login failed.");
+    report?.({ flow: "session", phase: "done", hash });
+    await sessionKey.syncExpirations(permissions);
+    const stored: StoredSession = {
+      v: 1,
+      chainId: chain.id,
+      root: address,
+      privateKey,
+      sessionAddress: sessionKey.address,
+      expiry: expiresAt.toString(),
+    };
+    saveSession(stored);
+    rememberLogin(stored);
   }
 
   /** Gasless: the caller's account. The first card purchase creates it (warm-pool handover or a fresh account). */
@@ -820,6 +915,7 @@ export function createLiveOnboarding(options: LiveOnboardingOptions = {}): Onboa
         lockupRate: pay.lockupRate.toString(),
         paymentsReady: paymentsReady(pay.deposited, pay.approved) || (isSponsored() && sponsoredCreditReady),
         sessionReady,
+        sessionPending: !sessionReady && authorizing !== null,
         sessionExpiry: sessionReady ? formatExpiry(soonest) : "",
         datasets,
         selectedDatasetId: selectedDataset,
@@ -830,62 +926,17 @@ export function createLiveOnboarding(options: LiveOnboardingOptions = {}): Onboa
         connectPrompts,
       };
     },
-    async authorize(choice, force = false, report?: ChainReporter) {
-      if (isSponsored()) await ensurePayer();
-      const address = owner();
-      const chain = chainOf(choice);
-      const now = BigInt(Math.floor(Date.now() / 1000));
-      const existing = loadSession(chain.id, address);
-      if (!force && existing && (await gateFor(choice)) !== "expired") return;
-      if (payer) return authorizeSponsored(choice, payer, existing?.privateKey ?? generatePrivateKey(), now + BigInt(SESSION_TTL_SEC), report);
-      const privateKey = existing?.privateKey ?? generatePrivateKey();
-      const sessionKey = fromSecp256k1({
-        privateKey,
-        root: address,
-        chain,
-        transport: withTransientRetry(http(rpcOf(choice))),
-      });
-      const expiresAt = now + BigInt(SESSION_TTL_SEC);
-      const permissions = trefoldersPermissions();
-      const client = await walletClient(choice);
-      const intent = sessionIntent();
-      report?.({ flow: "session", phase: "signing", label: intentText(intent) });
-      // Same browser, key still holds gas from an earlier login: re-authorize it without sending more tFIL.
-      const leftover = existing ? await publicClient(choice).getBalance({ address: sessionKey.address }).catch(() => 0n) : 0n;
-      const reuse = leftover >= SESSION_FUND_WEI / 2n;
-      const hash = await withWalletIntent(intent, () => reuse
-        ? client.writeContract({
-            address: chain.contracts.sessionKeyRegistry.address,
-            abi: chain.contracts.sessionKeyRegistry.abi,
-            functionName: "login",
-            args: [sessionKey.address, expiresAt, permissions, SESSION_ORIGIN],
-            account: address,
-            chain,
-          })
-        : client.writeContract({
-            address: chain.contracts.sessionKeyRegistry.address,
-            abi: chain.contracts.sessionKeyRegistry.abi,
-            functionName: "loginAndFund",
-            args: [sessionKey.address, expiresAt, permissions, SESSION_ORIGIN],
-            value: SESSION_FUND_WEI,
-            account: address,
-            chain,
-          }));
-      signatures += SIGNATURES.sessionLogin;
-      const receipt = await watchReceipt(choice, hash, "session", report);
-      if (receipt.status !== "success") throw new Error("Session key login failed.");
-      report?.({ flow: "session", phase: "done", hash });
-      await sessionKey.syncExpirations(permissions);
-      const stored: StoredSession = {
-        v: 1,
-        chainId: chain.id,
-        root: address,
-        privateKey,
-        sessionAddress: sessionKey.address,
-        expiry: expiresAt.toString(),
+    authorize(choice, force = false, report?: ChainReporter) {
+      // One registration at a time: Retry, the first save or a second Sign in join the in-flight one
+      // instead of minting (and paying /execute for) another session key.
+      if (authorizing && !force) return authorizing;
+      const run = authorizeNow(choice, force, report);
+      authorizing = run;
+      const done = () => {
+        if (authorizing === run) authorizing = null;
       };
-      saveSession(stored);
-      rememberLogin(stored);
+      run.then(done, done);
+      return run;
     },
     sessionGate(choice) {
       return gateFor(choice);
@@ -1060,6 +1111,7 @@ export function createLiveOnboarding(options: LiveOnboardingOptions = {}): Onboa
         if (passkey && input.encrypt) throw new Error("Encrypted Folders need a wallet signature. Sign in with a wallet to encrypt, or turn encryption off.");
         const address = payer;
         const chain = chainOf(input.chain);
+        await awaitLocalSession(chain.id, address);
         const config = registryConfig(input.chain);
         const datasetId = selectedDataset || loadLastDataset(chain.id, address) || "";
         if (datasetId) saveLastDataset(chain.id, address, datasetId);
@@ -1417,12 +1469,15 @@ export function createLiveOnboarding(options: LiveOnboardingOptions = {}): Onboa
         }),
       );
     } catch (error) {
-      // A 500 after the relayer broadcast still advances the account nonce. If the key is on chain, treat it as success.
-      if (!(error instanceof ExecuteSubmittedError) || !error.nonceAdvanced) throw error;
+      // A 500 (or a dropped response) after the relayer broadcast still advances the account nonce.
+      // If the key is on chain, treat it as success and keep it, whatever the client-side error was.
+      if (error instanceof ExecuteSubmittedError && !error.nonceAdvanced) throw error;
       const expiry = await sessionSignerExpiry(publicClient(choice), account, sessionAddress).catch(() => 0n);
-      if (expiry <= 0n) throw error;
+      // This Execute's expiry, not an older registration of a reused key.
+      if (expiry < expiresAt) throw error;
       signatures += SIGNATURES.sessionLogin;
-      report?.({ flow: "session", phase: "done", ...(error.hash ? { hash: error.hash } : {}) });
+      const submitted = error instanceof ExecuteSubmittedError ? error.hash : undefined;
+      report?.({ flow: "session", phase: "done", ...(submitted ? { hash: submitted } : {}) });
       saveSession({ v: 1, chainId: chain.id, root: account, privateKey, sessionAddress, expiry: expiresAt.toString() });
       rememberLogin({ chainId: chain.id, root: account, sessionAddress });
       return;
@@ -1436,7 +1491,9 @@ export function createLiveOnboarding(options: LiveOnboardingOptions = {}): Onboa
     const landing = (async () => {
       try {
         const receipt = await watchReceipt(choice, hash!, "session", report);
-        if (receipt.status !== "success") {
+        // Only drop the key when the chain agrees it was never registered (a successful Execute keeps it).
+        const registered = receipt.status === "success" || (await sessionSignerExpiry(publicClient(choice), account, sessionAddress).catch(() => 0n)) > 0n;
+        if (!registered) {
           clearSession(chain.id, account);
           forgetLogin({ chainId: chain.id, root: account, sessionAddress });
           report?.({ flow: "session", phase: "signing", label: "Session key was not registered; sign in again" });

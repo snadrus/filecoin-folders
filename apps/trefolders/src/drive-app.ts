@@ -3045,7 +3045,7 @@ export class DriveApp {
         title: intent.title,
         detail: [intent.purpose, `(${intent.cost})`].filter(Boolean).join(" "),
       })),
-      setupNote: isSponsored() && this.panel?.paymentsReady && !this.panel?.sessionReady
+      setupNote: isSponsored() && this.panel?.paymentsReady && !this.panel?.sessionReady && this.panel?.sessionPending
         ? "Registering this browser on Filecoin… You can browse and stage uploads; the first save waits until the key lands."
         : this.readOnly
         ? this.sessionPending
