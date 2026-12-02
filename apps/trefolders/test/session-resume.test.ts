@@ -164,6 +164,16 @@ describe("Fix 2: fresh browser on an already-paid sponsored account", () => {
     expect(mocks.relayExecute).toHaveBeenCalledTimes(1);
   });
 
+  it("a failed registration surfaces its own error on the drive, not 'Authorize the session key first'", async () => {
+    mocks.relayExecute.mockRejectedValue(new Error("lifetime gas cap reached; a purchase raises it"));
+    const io = createLiveOnboarding();
+    await io.connect({ rdns: PASSKEY_RDNS, chain: "calibration" });
+    const authorizing = io.authorize("calibration");
+    authorizing.catch(() => undefined);
+    await expect(io.enter(INPUT)).rejects.toThrow(/lifetime gas cap/);
+    expect(mocks.openSponsoredVolume).not.toHaveBeenCalled();
+  });
+
   it("same-browser path: a stored key opens at once and never waits on authorize", async () => {
     const key = generatePrivateKey();
     localStorage.setItem(sessionStorageKey(CAL, ACCOUNT), JSON.stringify({ v: 1, chainId: CAL, root: ACCOUNT, privateKey: key, sessionAddress: privateKeyToAccount(key).address, expiry: "9999999999" }));

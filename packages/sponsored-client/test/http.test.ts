@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { isTransientSponsorError, retryTransientSponsor, sponsorCall, SponsorCallError } from "../src/http.js";
+import { isTransientSponsorError, retryTransientSponsor, sponsorCall, sponsorCallRetry, SponsorCallError, SponsorRateLimitError } from "../src/http.js";
 
 afterEach(() => {
   vi.unstubAllEnvs();
@@ -97,5 +97,17 @@ describe("sponsorCall", () => {
     const err = new SponsorCallError("open failed", 502, "/dataset", { code: "dataset_open_failed", stage: "allow" });
     expect(isTransientSponsorError(err)).toBe(false);
     expect(isTransientSponsorError(new SponsorCallError("upstream", 503, "/pricing"))).toBe(true);
+  });
+});
+
+describe("sponsorCallRetry", () => {
+  it("fails at once on a lifetime gas cap instead of waiting out Retry-After", async () => {
+    vi.stubEnv("VITE_SPONSOR_URL", "https://sponsor.example");
+    const fetchMock = vi.fn(async () => new Response(JSON.stringify({ error: "lifetime gas cap reached; a purchase raises it", limit: "lifetime", retryAfter: 86400 }), { status: 429, headers: { "content-type": "application/json", "retry-after": "86400" } }));
+    vi.stubGlobal("fetch", fetchMock);
+    const started = Date.now();
+    await expect(sponsorCallRetry("/execute", { a: 1 }, "calibration")).rejects.toBeInstanceOf(SponsorRateLimitError);
+    expect(fetchMock).toHaveBeenCalledTimes(1);
+    expect(Date.now() - started).toBeLessThan(2_000);
   });
 });

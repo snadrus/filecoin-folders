@@ -421,13 +421,21 @@ export function createLiveOnboarding(options: LiveOnboardingOptions = {}): Onboa
     if (!pending) return;
     reportLoadStep("Registering this browser…");
     let timer: ReturnType<typeof setTimeout> | undefined;
+    let failure: unknown;
     await Promise.race([
-      pending.catch(() => undefined),
+      pending.then(
+        () => undefined,
+        (error: unknown) => {
+          failure = error;
+        },
+      ),
       new Promise<void>((resolve) => {
         timer = setTimeout(resolve, SESSION_OPEN_WAIT_MS);
       }),
     ]);
     if (timer) clearTimeout(timer);
+    // Show why registration failed (e.g. the sponsor's gas cap), not a generic "Authorize the session key first".
+    if (failure && !loadSession(chainId, address)) throw failure;
   }
 
   async function authorizeNow(choice: ChainChoice, force: boolean, report?: ChainReporter): Promise<void> {

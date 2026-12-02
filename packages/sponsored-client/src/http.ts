@@ -105,6 +105,8 @@ export async function sponsorCallRetry<T>(path: string, body?: unknown, chain?: 
     } catch (error) {
       last = error;
       if (!(error instanceof SponsorRateLimitError) || i === attempts - 1) throw error;
+      // A lifetime cap only lifts with a purchase: waiting minutes per attempt just hides it behind a spinner.
+      if (error.limit === "lifetime") throw error;
       const wait = Math.min(maxWaitMs, Math.max(500, error.retryAfter * 1000));
       await new Promise((resolve) => setTimeout(resolve, wait));
     }
