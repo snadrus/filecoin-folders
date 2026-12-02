@@ -1,9 +1,9 @@
-# Slack app for TrePerson notifications (TrePen @-mentions → "Notify <name>?").
+# Slack app for ProofPerson notifications (ProofPen @-mentions → "Notify <name>?").
 # Create at https://api.slack.com/apps → Create New App → From a manifest → paste this.
 # User-token only (no bot), PKCE public client: no client secret is ever used or shipped.
 display_information:
-  name: TreFolders
-  description: Lets TrePen send a Slack DM, as you, when you @-mention someone in a document.
+  name: ProofSilo
+  description: Lets ProofPen send a Slack DM, as you, when you @-mention someone in a document.
   background_color: "#1a73e8"
 oauth_config:
   redirect_urls:

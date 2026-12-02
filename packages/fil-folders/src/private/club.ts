@@ -1,10 +1,10 @@
 /**
- * Club (TreClub) shared private folders: the crypto half. Chain I/O lives in `treperson/groups`.
+ * Club (ProofClub) shared private folders: the crypto half. Chain I/O lives in `proofperson/groups`.
  *
  * Accept (admin, who owns the folder's data set): sign one ReadGrant root claim on the folder's group, naming
  * the member's derived key as bearer, and wrap the group's key to the member's published wrap key. The
- * resulting Delivery is stored on-chain (TreClubVault) — inert to everyone but the member. The admin also
- * encrypts the member's directory entry (their TrePerson identity link) under the folder key, so every
+ * resulting Delivery is stored on-chain (ProofClubVault) — inert to everyone but the member. The admin also
+ * encrypts the member's directory entry (their ProofPerson identity link) under the folder key, so every
  * member can read the club directory but outsiders cannot.
  *
  * Find my groups (member): re-derive the member key from the wallet, open the Delivery, and use the key
@@ -22,7 +22,7 @@ export interface ClubFolderDescriptor {
   groupKeyId: Hex;
   /** Keysmith group of the folder (opaque `FiFolders/v…`). */
   group: string;
-  /** TreFolders volume name (shown to members). */
+  /** ProofSilo volume name (shown to members). */
   volume: string;
   dataSetId?: string;
   providers?: string[];
@@ -103,7 +103,7 @@ async function directoryKey(folderKey: Uint8Array): Promise<CryptoKey> {
   );
 }
 
-/** A member's directory entry (e.g. their TrePerson identity share link), readable by club members only. */
+/** A member's directory entry (e.g. their ProofPerson identity share link), readable by club members only. */
 export interface DirectoryEntry {
   member: Address;
   name?: string;

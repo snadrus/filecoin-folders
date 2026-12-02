@@ -1,6 +1,0 @@
-# Deploy: CLOUDFLARE_API_TOKEN=... CLOUDFLARE_ACCOUNT_ID=b10ebe4ff9e05d7cca47b48a805b828f npx wrangler@4 deploy -c apps/trefolders/redirect/wrangler.toml
-name = "fifolders-redirect"
-main = "worker.js"
-compatibility_date = "2026-11-01"
-workers_dev = false
-routes = [{ pattern = "fifolders.scionbase.ai/*", zone_name = "scionbase.ai" }]

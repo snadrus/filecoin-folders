@@ -1,13 +1,13 @@
 # Wallet identity (`/identity/`)
 
-One profile per wallet, shared by TreFolders, TrePen and TreGrid, and the base for a future address book.
+One profile per wallet, shared by ProofSilo, ProofPen and ProofGrid, and the base for a future address book.
 
 ## Where it lives
 
 | Part | Value |
 |---|---|
-| Page | `https://trefolder.scionbase.ai/identity/` on mainnet and `https://cal.scionbase.ai/identity/` on Calibration (own Vite entry `apps/trefolders/identity/index.html`, own bundle; not part of your folders UI). `?return=<same-origin URL>` sends the user back after Save. TreClub on the mainnet build is shown as coming soon until a mainnet TreClub is deployed. |
-| Piece | JSON document stored with Synapse in the wallet's existing TreFolders dataset (same path as folder uploads). |
+| Page | `https://trefolder.scionbase.ai/identity/` on mainnet and `https://cal.scionbase.ai/identity/` on Calibration (own Vite entry `apps/proofsilo/identity/index.html`, own bundle; not part of your folders UI). `?return=<same-origin URL>` sends the user back after Save. ProofClub on the mainnet build is shown as coming soon until a mainnet ProofClub is deployed. |
+| Piece | JSON document stored with Synapse in the wallet's existing ProofSilo dataset (same path as folder uploads). |
 | Chain pointer | Existing **FolderRegistry** (`calibration 0x4893FfF3611240fbB4Be68eFe4AA0Ec634279331`), `commit(ns, key, pieceCid, prevPieceCid)` from the wallet itself. No new contract. |
 | `ns` | `keccak256("fil-identity")` (`identityNamespace()`) |
 | `key` | `keccak256("profile")` (`identityProfileKey()`) |
@@ -45,11 +45,11 @@ Same namespace, key `keccak256("contacts")` (`identityContactsKey()`), pointing 
 { "v": 1, "schema": "fil-identity/contacts", "address": "0xowner", "contacts": [ { "address": "0x…", "label": "Mom", "note": "" } ], "updatedAt": "…" }
 ```
 
-Each contact's name/avatar resolves through `resolveIdentity(contact.address)`; `label` is the owner's private override (encrypt the piece if needed, as TreFolders does for encrypted volumes).
+Each contact's name/avatar resolves through `resolveIdentity(contact.address)`; `label` is the owner's private override (encrypt the piece if needed, as ProofSilo does for encrypted volumes).
 
-## Library: `packages/treperson`
+## Library: `packages/proofperson`
 
-See packages/treperson/README.md. Readers use `treperson/view`; the /identity/ page uses `treperson/edit`. The API list below is historical (it now lives in treperson):
+See packages/proofperson/README.md. Readers use `proofperson/view`; the /identity/ page uses `proofperson/edit`. The API list below is historical (it now lives in proofperson):
 
 - `buildIdentity(address, draft)`, `parseIdentity`, `encodeIdentity` / `decodeIdentity`
 - `resolveIdentity(address, { head, fetchPiece, cache?, maxAgeMs?, force? })` → `{ displayName, avatar, bio, source: "chain" | "cache" | "guest", identity, pieceCid, version }`
@@ -66,8 +66,8 @@ All entry pages reload once on `vite:preloadError`, so a tab opened before a dep
 
 ## Costs and prompts
 
-Save = (1) free EIP-712 signature to add the piece to the existing dataset (a few hundred bytes, billed from the existing storage deposit, far below $0.01/month) and (2) one `commit` transaction (gas ~0.01 FIL). The page never deposits, approves payments or creates a dataset: if those are missing it stops and links to TreFolders setup.
+Save = (1) free EIP-712 signature to add the piece to the existing dataset (a few hundred bytes, billed from the existing storage deposit, far below $0.01/month) and (2) one `commit` transaction (gas ~0.01 FIL). The page never deposits, approves payments or creates a dataset: if those are missing it stops and links to ProofSilo setup.
 
 ## Notification contacts (optional)
 
-`notify: { preferred: "slack", contacts: [{ channel: "slack", team: "T…", user: "U…", domain?: "acme" }] }` (max 4, invalid entries dropped on read). Public. Used by `treperson/notify`; see [slack-app.md](slack-app.md).
+`notify: { preferred: "slack", contacts: [{ channel: "slack", team: "T…", user: "U…", domain?: "acme" }] }` (max 4, invalid entries dropped on read). Public. Used by `proofperson/notify`; see [slack-app.md](slack-app.md).

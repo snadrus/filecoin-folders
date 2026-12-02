@@ -3,7 +3,7 @@ import path from "node:path";
 
 const root = path.resolve(path.dirname(new URL(import.meta.url).pathname), "..");
 const editorDist = path.resolve(process.argv[2] || path.join(root, "collab-edit/p2p/dist"));
-const site = path.join(root, "apps/trefolders/dist");
+const site = path.join(root, "apps/proofsilo/dist");
 
 if (!fs.existsSync(path.join(editorDist, "index.html"))) {
   console.error(`missing editor build at ${editorDist}`);
@@ -17,7 +17,11 @@ const legacySheet = path.join(site, "felanumio");
 // Pre-rename live paths. They keep working as redirects that carry the query string and hash.
 const oldPen = path.join(site, "fipen");
 const oldGrid = path.join(site, "figrid");
-for (const dir of [trepen, tregrid, legacyDoc, legacySheet, oldPen, oldGrid]) fs.rmSync(dir, { recursive: true, force: true });
+// ProofPen/ProofGrid names. The editors stay served at /trepen/ and /tregrid/ until collab-edit's host-base.ts
+// knows the /proofpen and /proofgrid prefixes; until then these are aliases that redirect there.
+const proofPen = path.join(site, "proofpen");
+const proofGrid = path.join(site, "proofgrid");
+for (const dir of [trepen, tregrid, legacyDoc, legacySheet, oldPen, oldGrid, proofPen, proofGrid]) fs.rmSync(dir, { recursive: true, force: true });
 copyTree(editorDist, trepen, (name) => name === "sheets");
 copyTree(path.join(editorDist, "fonts"), path.join(tregrid, "fonts"));
 copyTree(path.join(editorDist, "ui"), path.join(tregrid, "ui"));
@@ -27,14 +31,14 @@ for (const name of fs.readdirSync(editorDist)) {
   fs.copyFileSync(from, path.join(tregrid, name));
 }
 fs.copyFileSync(path.join(editorDist, "sheets/app.css"), path.join(tregrid, "app.css"));
-// TreGrid's bundle lives one level up from its build folder: rewrite every chunk reference (from, side-effect, dynamic).
+// ProofGrid's bundle lives one level up from its build folder: rewrite every chunk reference (from, side-effect, dynamic).
 const sheetJs = fs
   .readFileSync(path.join(editorDist, "sheets/app.js"), "utf8")
   .replace(/(\bfrom\s*|\bimport\s*\(?\s*)(["'])\.\.\//g, "$1$2./");
 fs.writeFileSync(path.join(tregrid, "app.js"), sheetJs);
 
-const trepenSvg = fs.readFileSync(path.join(root, "apps/trefolders/public/trepen.svg"));
-const tregridSvg = fs.readFileSync(path.join(root, "apps/trefolders/public/tregrid.svg"));
+const trepenSvg = fs.readFileSync(path.join(root, "apps/proofsilo/public/trepen.svg"));
+const tregridSvg = fs.readFileSync(path.join(root, "apps/proofsilo/public/tregrid.svg"));
 fs.writeFileSync(path.join(trepen, "trepen.svg"), trepenSvg);
 fs.writeFileSync(path.join(trepen, "favicon.svg"), trepenSvg);
 fs.writeFileSync(path.join(tregrid, "tregrid.svg"), tregridSvg);
@@ -54,22 +58,26 @@ for (const dir of [trepen, tregrid]) {
 
 fs.mkdirSync(legacyDoc, { recursive: true });
 fs.mkdirSync(legacySheet, { recursive: true });
-fs.writeFileSync(path.join(legacyDoc, "index.html"), redirectPage("TrePen", "/trepen/"));
-fs.writeFileSync(path.join(legacySheet, "index.html"), redirectPage("TreGrid", "/tregrid/"));
+fs.writeFileSync(path.join(legacyDoc, "index.html"), redirectPage("ProofPen", "/trepen/"));
+fs.writeFileSync(path.join(legacySheet, "index.html"), redirectPage("ProofGrid", "/tregrid/"));
 fs.mkdirSync(oldPen, { recursive: true });
 fs.mkdirSync(oldGrid, { recursive: true });
-fs.writeFileSync(path.join(oldPen, "index.html"), redirectPage("TrePen", "/trepen/"));
-fs.writeFileSync(path.join(oldGrid, "index.html"), redirectPage("TreGrid", "/tregrid/"));
+fs.writeFileSync(path.join(oldPen, "index.html"), redirectPage("ProofPen", "/trepen/"));
+fs.writeFileSync(path.join(oldGrid, "index.html"), redirectPage("ProofGrid", "/tregrid/"));
+fs.mkdirSync(proofPen, { recursive: true });
+fs.mkdirSync(proofGrid, { recursive: true });
+fs.writeFileSync(path.join(proofPen, "index.html"), redirectPage("ProofPen", "/trepen/"));
+fs.writeFileSync(path.join(proofGrid, "index.html"), redirectPage("ProofGrid", "/tregrid/"));
 
 fs.writeFileSync(
   path.join(site, "404.html"),
   `<!doctype html>
 <meta charset="utf-8">
-<title>TreFolders</title>
+<title>ProofSilo</title>
 <script>
 (function () {
   var path = location.pathname;
-  var rules = [["/felanumio", "/tregrid"], ["/felarumi", "/trepen"], ["/figrid", "/tregrid"], ["/fipen", "/trepen"], ["/tregrid", "/tregrid"], ["/trepen", "/trepen"]];
+  var rules = [["/felanumio", "/tregrid"], ["/felarumi", "/trepen"], ["/figrid", "/tregrid"], ["/fipen", "/trepen"], ["/proofgrid", "/tregrid"], ["/proofpen", "/trepen"], ["/tregrid", "/tregrid"], ["/trepen", "/trepen"]];
   var from = "";
   var to = "";
   for (var i = 0; i < rules.length; i++) {
@@ -104,11 +112,16 @@ function redirectPage(title, target) {
 
 function brandDoc(html) {
   return html
-    .replaceAll("<title>Felarumi</title>", "<title>TrePen</title>")
-    .replaceAll('alt="Felarumi"', 'alt="TrePen"')
-    .replaceAll("Felarumi home", "TrePen home")
-    .replaceAll(">Felanumio<", ">TreGrid<")
-    .replaceAll("Felarumi (.felarumi)", "TrePen (.trepen)")
+    .replaceAll("<title>TrePen</title>", "<title>ProofPen</title>")
+    .replaceAll('alt="TrePen"', 'alt="ProofPen"')
+    .replaceAll("TrePen home", "ProofPen home")
+    .replaceAll(">TreGrid<", ">ProofGrid<")
+    .replaceAll("TrePen (.trepen)", "ProofPen (.trepen)")
+    .replaceAll("<title>Felarumi</title>", "<title>ProofPen</title>")
+    .replaceAll('alt="Felarumi"', 'alt="ProofPen"')
+    .replaceAll("Felarumi home", "ProofPen home")
+    .replaceAll(">Felanumio<", ">ProofGrid<")
+    .replaceAll("Felarumi (.felarumi)", "ProofPen (.trepen)")
     .replaceAll('accept=".felarumi,', 'accept=".fipen,.trepen,.felarumi,')
     .replaceAll('href="favicon.png" type="image/png"', 'href="favicon.svg" type="image/svg+xml"')
     .replaceAll('href="favicon.png"', 'href="favicon.svg"')
@@ -118,10 +131,14 @@ function brandDoc(html) {
 
 function brandSheet(html) {
   let next = html
-    .replaceAll("<title>Felanumio</title>", "<title>TreGrid</title>")
-    .replaceAll("<strong>Felanumio</strong>", "<strong>TreGrid</strong>")
-    .replaceAll(">Felarumi<", ">TrePen<")
-    .replaceAll('<a class="mark" href="./">F</a>', '<a class="mark" href="./" aria-label="TreGrid home"><img src="tregrid.svg" alt=""></a>');
+    .replaceAll("<title>TreGrid</title>", "<title>ProofGrid</title>")
+    .replaceAll("<strong>TreGrid</strong>", "<strong>ProofGrid</strong>")
+    .replaceAll("TreGrid home", "ProofGrid home")
+    .replaceAll(">TrePen<", ">ProofPen<")
+    .replaceAll("<title>Felanumio</title>", "<title>ProofGrid</title>")
+    .replaceAll("<strong>Felanumio</strong>", "<strong>ProofGrid</strong>")
+    .replaceAll(">Felarumi<", ">ProofPen<")
+    .replaceAll('<a class="mark" href="./">F</a>', '<a class="mark" href="./" aria-label="ProofGrid home"><img src="tregrid.svg" alt=""></a>');
   if (!next.includes('rel="icon"')) {
     next = next.replace("<head>", '<head>\n  <link rel="icon" href="favicon.svg" type="image/svg+xml">');
   }

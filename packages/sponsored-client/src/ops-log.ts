@@ -1,4 +1,4 @@
-/** Write unconfirmed sponsored work into the TreFolders Transaction log (`fifolders:ops`). */
+/** Write unconfirmed sponsored work into the ProofSilo Transaction log (`fifolders:ops`). */
 import { namespacedChannel, readNamespacedStorage, writeNamespacedStorage } from "./storage-keys.js";
 
 export const SPONSORED_OPS_KEY = "fifolders:ops";

@@ -1,6 +1,6 @@
 #!/usr/bin/env node
 /**
- * Apply the same anti-framing policy as apps/trefolders/public/_headers to
+ * Apply the same anti-framing policy as apps/proofsilo/public/_headers to
  * fifolders.scionbase.ai (GitHub Pages origin). Cloudflare Pages already honors
  * _headers on cal.scionbase.ai. This script:
  *   1. Orange-clouds the fifolders CNAME so zone rules can run
@@ -11,7 +11,7 @@
  */
 const ZONE_NAME = "scionbase.ai";
 const HOST = "fifolders.scionbase.ai";
-const RULE_PREFIX = "trefolders-anti-framing";
+const RULE_PREFIX = "proofsilo-anti-framing";
 const APP_CSP = "frame-ancestors 'self'; base-uri 'self'; object-src 'none'";
 const WALLET_CSP = "base-uri 'self'; object-src 'none'; form-action 'none'";
 const APP_EXPR =

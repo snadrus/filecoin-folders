@@ -25,11 +25,11 @@ jobs:
           node-version: 22
           cache: pnpm
       - run: pnpm install --frozen-lockfile
-      - run: pnpm --filter fil-folders build && pnpm --filter treperson build && pnpm --filter @trefolders/sponsored-client build
+      - run: pnpm --filter fil-folders build && pnpm --filter proofperson build && pnpm --filter @proofsilo/sponsored-client build
       - name: Payment-to-usable unit tests
-        run: pnpm --filter trefolders exec vitest run test/payment-to-usable.test.ts test/sponsored-ui.test.ts test/onboarding.test.ts
+        run: pnpm --filter proofsilo exec vitest run test/payment-to-usable.test.ts test/sponsored-ui.test.ts test/onboarding.test.ts
       - name: Sponsored-client credit tests
-        run: pnpm --filter @trefolders/sponsored-client exec vitest run
+        run: pnpm --filter @proofsilo/sponsored-client exec vitest run
       - name: Latency guard (diff)
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}

@@ -1,11 +1,11 @@
-# TreFolders requirements (stable IDs)
+# ProofSilo requirements (stable IDs)
 
 Every behavior Andy has asked for, with a stable ID so tests can name it. A test covers a requirement by putting the ID
 in its title (`it("R-SEC-01: ...")`); `pnpm test:devnet` prints a pass/fail row per ID from this table.
 
 Sources: **A** = Andy in chat (date), **audit** = `fil-gasless/audit-2026-11-27.md`, **S##** = `docs/user-stories.md`,
-**commit** = the commit that implemented his decision. Coverage: `devnet:` = `apps/trefolders/integration/*.devnet.test.ts`
-against FOC devnet; `unit:`/`e2e:`/`forge:` = existing suites (`apps/trefolders/test`, `e2e*`, `contracts/test`);
+**commit** = the commit that implemented his decision. Coverage: `devnet:` = `apps/proofsilo/integration/*.devnet.test.ts`
+against FOC devnet; `unit:`/`e2e:`/`forge:` = existing suites (`apps/proofsilo/test`, `e2e*`, `contracts/test`);
 **NONE** = nothing checks it yet.
 
 ## Security (sponsored accounts)
@@ -97,7 +97,7 @@ against FOC devnet; `unit:`/`e2e:`/`forge:` = existing suites (`apps/trefolders/
 | R-FILE-03 | Move between folders keeps content. | S10s | devnet:30-files, 40-private; fil-folders:mv-rm |
 | R-FILE-04 | Share links work for a guest with nothing else (public piece / private key in the fragment). | A 2026-11-02, 2026-11-28 | devnet:30-files, 40-private; unit:share-page |
 | R-FILE-05 | Delete goes to trash (restorable); delete forever schedules piece removal on chain. | S20s | devnet:30-files; unit:drive-app |
-| R-FILE-06 | TrePen (`.trepen`) and TreGrid (`.tregrid`) documents save and reopen unchanged. | A 2026-11-27 (#88) | devnet:30-files, 40-private; e2e-stories:trepen-* |
+| R-FILE-06 | ProofPen (`.trepen`) and ProofGrid (`.tregrid`) documents save and reopen unchanged. | A 2026-11-27 (#88) | devnet:30-files, 40-private; e2e-stories:trepen-* |
 | R-FILE-07 | History: older versions can be read (getAt) and restored. | S30s | devnet:30-files (getAt); fil-folders:history |
 | R-FILE-08 | The tree loads from chain on a fresh browser (no local state needed). | A 2026-11-02 | devnet:30-files; unit:recover |
 | R-FILE-09 | Concurrent edits from two devices merge or surface a conflict, never silently lose data. | S40s | unit:conflict; fil-folders:conflict |
@@ -112,10 +112,10 @@ against FOC devnet; `unit:`/`e2e:`/`forge:` = existing suites (`apps/trefolders/
 | R-UX-03 | A transaction log shows what was sent on the user's behalf. | A 2026-11-26 | unit:sponsored-ui |
 | R-UX-04 | Dataset picker shows "My Folders" for the default volume. | A 2026-11-28 (#102) | unit:dataset-picker |
 | R-UX-05 | Mobile: the ⋮ menu reaches every action. | A 2026-11-27 | e2e-stories:mobile |
-| R-UX-06 | Product names are Tre* (TreFolders, TrePen, TreGrid, …); old links keep working. | A 2026-11-27 (#88) | unit:legacy-names; e2e-stories:legacy-links |
+| R-UX-06 | Product names are Tre* (ProofSilo, ProofPen, ProofGrid, …); old links keep working. | A 2026-11-27 (#88) | unit:legacy-names; e2e-stories:legacy-links |
 | R-UX-07 | Grid attribute renamed `data-figrid` → `data-tregrid` with old docs still opening. | A 2026-11-27 | unit:legacy-names |
 | R-UX-08 | Accessibility and perf budgets hold on the main pages. | S70s | e2e-stories:a11y, perf |
-| R-UX-09 | All user stories S01–S75 have a story test. | docs/user-stories.md | e2e-stories:trefolders (partial) |
+| R-UX-09 | All user stories S01–S75 have a story test. | docs/user-stories.md | e2e-stories:proofsilo (partial) |
 | R-UX-10 | The drive opens right after Stripe confirms; chain steps (assign, session key, finality) show as background progress, not a blocking wait. | A 2026-11-28; af8b9f7 | devnet:20-sponsor (sponsor: /credits done + dataSetId instantly, sessionSigners may still be 0, finality in background); unit:sponsor-backend; UI: NONE |
 | R-SESSION-01 | A session key stays in the browser across reloads (no chain wait). A fresh browser/device signs in with its passkey: the sponsor accepts the new session key off-chain at once and registers it on chain in the background (server-retried, background progress). POST /execute never answers 500 for the relay's own nonce collisions or after broadcast; session-signed calls wait for the grant to land. Scope unchanged: dataset/piece work only, no USDFC movement. | A 2026-11-28 (t125u) | devnet:20-sponsor; unit:sponsor-backend; UI: NONE |
 
@@ -125,18 +125,18 @@ against FOC devnet; `unit:`/`e2e:`/`forge:` = existing suites (`apps/trefolders/
 |---|---|---|---|
 | R-PERF-01 | A save is one chain round: the file piece(s) and the new folder JSON (manifest) go up together as ONE piece with ONE addPieces transaction; several edits issued together (uploads, rename, move) coalesce into one piece and one commit, per open dataset. | A 2026-11-28 | unit:fil-folders save-batch; devnet:50-perf |
 | R-PERF-02 | A failed upload, addPieces or commit retries automatically with backoff; saves not confirmed at reload are kept (IndexedDB) and resume. Only after retries are exhausted does the save fail / roll back, visibly. | A 2026-11-28 (t130u) | unit:fil-folders save-batch; UI: NONE |
-| R-PERF-03 | Concurrent folder-JSON changes (several uploads, rename+move, two tabs/devices) merge into one manifest: ops apply onto the latest manifest, 3-way merge against the base, deterministic rule (delete beside edit keeps the edit; two edits of a file keep the later; same-name adds keep both, the later renamed `name (conflict xxxxxx)`). | A 2026-11-28 (t130u) | unit:fil-folders conflict + save-batch; unit:trefolders conflict, drive-app |
+| R-PERF-03 | Concurrent folder-JSON changes (several uploads, rename+move, two tabs/devices) merge into one manifest: ops apply onto the latest manifest, 3-way merge against the base, deterministic rule (delete beside edit keeps the edit; two edits of a file keep the later; same-name adds keep both, the later renamed `name (conflict xxxxxx)`). | A 2026-11-28 (t130u) | unit:fil-folders conflict + save-batch; unit:proofsilo conflict, drive-app |
 | R-PERF-04 | A save shows as done once the piece is parked at the provider and the commit is broadcast; chain confirmation is background progress; a chain failure retries, then rolls back visibly (toast, tree refresh, ops log). | A 2026-11-28 | unit:fil-folders save-batch; UI: NONE |
 | R-PERF-05 | No eth_estimateGas in the save path: the sponsor sizes registry commits with a fixed/derived gas limit and POST /execute answers at broadcast with {hash, txHash, status:'sent'}; receipt accounting runs in the background (a mined revert is seen by the client's receipt and handled by retry/rollback). | A 2026-11-28 (t131u) | unit:sponsor-backend; devnet:50-perf |
 | R-PERF-06 | A save confirms within about one epoch after the upload (devnet measurement reported; Calibration epoch is ~30 s). | A 2026-11-28 (t131u) | devnet:50-perf |
 | R-PERF-07 | The upload to the provider proceeds in parallel with a fresh session key landing on chain; only the addPieces request waits for the key. | A 2026-11-28 | unit:fil-folders save-batch; UI: NONE |
-| R-PERF-08 | Every private piece (including the folder JSON) is one encryption envelope; piece metadata is only label + ipfsRootCID; gkid/kc live in the FEE header (legacy pieces/datasets that still have gkid/kc metadata still decrypt). Adoption is client-only. | A 2026-11-28 (t133u, t134u) | unit:trefolders private-batch, fil-folders private; devnet:40-private |
+| R-PERF-08 | Every private piece (including the folder JSON) is one encryption envelope; piece metadata is only label + ipfsRootCID; gkid/kc live in the FEE header (legacy pieces/datasets that still have gkid/kc metadata still decrypt). Adoption is client-only. | A 2026-11-28 (t133u, t134u) | unit:proofsilo private-batch, fil-folders private; devnet:40-private |
 
 ## Collaborative editing (Collab-Edit owns code)
 
 | ID | Requirement | Source | Coverage |
 |---|---|---|---|
-| R-EDIT-01 | Two people editing a TrePen doc see each other's changes live (p2p). | A 2026-11-27 | e2e-stories:trepen-collab |
+| R-EDIT-01 | Two people editing a ProofPen doc see each other's changes live (p2p). | A 2026-11-27 | e2e-stories:trepen-collab |
 | R-EDIT-02 | The caret stays put while remote edits arrive. | A 2026-11-27 | e2e-stories:trepen-caret |
 | R-EDIT-03 | The title edits like the body and syncs. | A 2026-11-27 | e2e-stories:trepen-title |
 | R-EDIT-04 | Collaborative saves land on chain as one file version (no edit lost). | A 2026-11-27 | NONE (needs devnet + 2 browsers) |
