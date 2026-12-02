@@ -8,7 +8,7 @@ test("costs open from the storage view, the new button is prominent, and a docum
   // Lazy session key: authorize from the wallet menu so the log has chain steps.
   await page.getByTestId("account").click();
   await page.getByTestId("authorize-session").click();
-  await expect(page.getByTestId("session-status")).toContainText("Session key until");
+  await expect(page.getByTestId("session-status")).toContainText("Session key ready");
   await page.keyboard.press("Escape");
   await page.getByTestId("txlog-toggle").click();
   await expect(page.getByTestId("txlog").getByTestId("chain-steps")).toContainText("Authorized");

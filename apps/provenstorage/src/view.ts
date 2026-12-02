@@ -1005,7 +1005,7 @@ function renderAccount(model: ViewModel): string {
         ? `<p class="account-line status ok" data-testid="payment-status">Storage payment approved</p>`
         : `<button type="button" class="primary slim" data-action="fix-payments" data-testid="fix-payments">${escapeHtml(step?.action === "fix-payments" ? step.label : "Enable storage payment")}</button>
            <p class="note">${escapeHtml(model.costs.depositNote)}</p>`}
-      <p class="account-line" data-testid="session-status">${panel.sessionReady ? `Session key until ${escapeHtml(panel.sessionExpiry || "soon")}` : "Session key missing"}</p>
+      <p class="account-line" data-testid="session-status">${panel.sessionReady ? `Session key ready${panel.sessionExpiry ? ` until ${escapeHtml(panel.sessionExpiry)}` : ""}` : "Session key missing"}</p>
       ${panel.sessionReady
         ? `<button type="button" data-action="refresh-session" data-testid="session-refresh">Refresh session key</button>
            <button type="button" data-action="refund-session" data-testid="refund-session" title="Send the session key's leftover tFIL/FIL back to your wallet and forget the key in this browser">${isSponsored() ? "Disconnect session" : "Disconnect session and refund"}</button>`

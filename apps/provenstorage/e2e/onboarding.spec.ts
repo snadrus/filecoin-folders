@@ -4,7 +4,7 @@ import { expect, test, type Page } from "@playwright/test";
 async function authorize(page: Page): Promise<void> {
   await page.getByTestId("account").click();
   await page.getByTestId("authorize-session").click();
-  await expect(page.getByTestId("session-status")).toContainText("Session key until");
+  await expect(page.getByTestId("session-status")).toContainText("Session key ready");
   await page.keyboard.press("Escape");
 }
 

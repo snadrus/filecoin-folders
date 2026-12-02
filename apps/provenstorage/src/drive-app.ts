@@ -1486,15 +1486,16 @@ export class DriveApp {
           chain: this.chain,
         })
       : undefined;
-    // Private folders: a link whose key lives only in the URL fragment (no wallet prompt).
+    // Private files: a link whose key lives only in the URL fragment (no wallet prompt).
+    // Private folders get no link yet: /share/ opens file links only, so a folder (group) link would be a dead
+    // link that still carries the whole folder's read key. Share the files inside instead.
+    const privateDir = stat.type === "dir" && Boolean(privateFolderShareMaker());
     const privateUrl =
       stat.type === "file" && privateShareMaker()
         ? await privateShareMaker()!(path, location.href).catch(() => undefined)
-        : stat.type === "dir" && privateFolderShareMaker()
-          ? await privateFolderShareMaker()!(location.href, path).catch(() => undefined)
-          : undefined;
+        : undefined;
     const publicFolderUrl =
-      !privateUrl && stat.type === "dir"
+      !privateUrl && !privateDir && stat.type === "dir"
         ? folderShareLink({
             name: stat.name,
             cid: stat.ipfs,
