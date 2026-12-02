@@ -19,7 +19,7 @@ Suites: **mock** = local build with the mock chain (`VITE_E2E=1`) + staged edito
 | S09 | Loose pieces add up. | "N pieces: X in folders, Y manifests, Z loose" with X+Y+Z = N and Z rows listed; hidden when nothing is loose. Clicking Loose pieces switches view at once with a spinner/skeleton; rows appear as each piece resolves ("Reading pieces k of N…"). | mock |
 | S10 | Refresh keeps my tree. | A folder created before reload is listed after reload. | mock |
 | S10b | A fresh browser/origin recovers my tree from chain (FolderRegistry manifest). | New profile, same wallet → same tree. | live (spend: STORIES_SPEND=1) |
-| S11 | Old links still work. | `/felarumi/…` → `/trepen/…`, `/felanumio/…` → `/tregrid/…`, query and hash preserved. | mock |
+| S11 | Old links still work. | `/felarumi/…` → `/proofpen/…`, `/felanumio/…` → `/proofgrid/…`, query and hash preserved. | mock |
 | S40 | Slow signature. | Connect: "Check your wallet — Connect wallet (free)" toast while waiting; UI stays usable; folders open; toast clears. No session-key request at Connect (it comes at the first save). | live |
 | S41 | I reject a signature. | Plain error with Retry (or Connect again); approving next time opens your folders with no further prompt (no session-key request at Connect); nothing stuck. | live |
 | S42 | My wallet is locked. | Clear error; connect works after unlock. | live |

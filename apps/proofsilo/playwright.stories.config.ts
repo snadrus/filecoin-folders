@@ -11,5 +11,5 @@ export default defineConfig({
   use: { viewport: { width: 1280, height: 800 }, baseURL: live || `http://127.0.0.1:${port}`, trace: "retain-on-failure", permissions: ["clipboard-read", "clipboard-write"] },
   webServer: live
     ? undefined
-    : { command: "../../scripts/stories-serve.sh", url: `http://127.0.0.1:${port}/trepen/`, reuseExistingServer: true, timeout: 300_000 },
+    : { command: "../../scripts/stories-serve.sh", url: `http://127.0.0.1:${port}/proofpen/`, reuseExistingServer: true, timeout: 300_000 },
 });

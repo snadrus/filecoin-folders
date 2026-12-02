@@ -47,5 +47,4 @@ copy buffers).
 - `apps/fifolders` → `apps/trefolders`, `packages/fiperson` → `packages/treperson`, `@fifolders/sponsored-client` →
   `@trefolders/sponsored-client`. GitHub Pages still publishes `apps/trefolders/dist` with the same CNAME.
 - Transition: `pages.yml` installs this commit's `treperson` and sponsored-client dist under both the new and the old
-  package names for the collab-edit build, so a collab-edit ref from before its rename still builds. Remove the block
-  once collab-edit `p2p` imports the new names.
+  package names for the collab-edit build. That dual install was removed after collab-edit 2a82ec6.

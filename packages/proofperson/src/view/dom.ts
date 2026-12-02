@@ -7,7 +7,7 @@ export function escapeHtml(text: string): string {
   return text.replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" })[c]!);
 }
 
-/** Where to configure the identity, returning here after Save. Pages live one level under the site root (/trepen/, /tregrid/), the drive at the root. */
+/** Where to configure the identity, returning here after Save. Pages live one level under the site root (/proofpen/, /proofgrid/), the drive at the root. */
 export function identityUrl(here: string = location.href, page = "../identity/"): string {
   const url = new URL(page, here);
   url.searchParams.set("return", here);

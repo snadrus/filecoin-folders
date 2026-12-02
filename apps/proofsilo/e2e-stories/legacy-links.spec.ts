@@ -5,12 +5,14 @@ import { LIVE, editorReady, focusDoc, newFromDrive, text, url } from "./helpers"
 
 test.describe("pre-rename links", () => {
   for (const [old, now] of [
-    ["fipen/", "trepen/"],
-    ["figrid/", "tregrid/"],
+    ["fipen/", "proofpen/"],
+    ["figrid/", "proofgrid/"],
     ["ficlub/", "proofclub/"],
     ["fideploy/", "proofdeploy/"],
-    ["felarumi/", "trepen/"],
-    ["felanumio/", "tregrid/"],
+    ["felarumi/", "proofpen/"],
+    ["felanumio/", "proofgrid/"],
+    ["trepen/", "proofpen/"],
+    ["tregrid/", "proofgrid/"],
   ]) {
     test(`/${old} still opens: lands on /${now} and keeps the query and hash`, async ({ page }) => {
       await page.goto(url(`${old}?room=abc123#key=xyz`));
@@ -21,7 +23,7 @@ test.describe("pre-rename links", () => {
 
   test("an old /fipen/ share link opens the editor", async ({ page }) => {
     await page.goto(url("fipen/"));
-    await page.waitForURL(/\/trepen\/$/);
+    await page.waitForURL(/\/proofpen\/$/);
     await expect(page.locator("#blank")).toBeVisible();
   });
 });

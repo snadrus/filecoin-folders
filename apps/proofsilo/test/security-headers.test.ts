@@ -56,7 +56,7 @@ describe("Pages anti-framing headers", () => {
   const blocks = parsePagesHeaders(file);
 
   it("locks ordinary app pages to same-origin framing", () => {
-    for (const path of ["/", "/identity/", "/share/", "/person/", "/trepen/", "/tregrid/", "/proofdeploy/"]) {
+    for (const path of ["/", "/identity/", "/share/", "/person/", "/proofpen/", "/proofgrid/", "/trepen/", "/tregrid/", "/proofdeploy/"]) {
       const { headers } = effective(blocks, path);
       expect(headers["X-Frame-Options"], path).toBe("SAMEORIGIN");
       expect(headers["Content-Security-Policy"], path).toMatch(/frame-ancestors 'self'/);

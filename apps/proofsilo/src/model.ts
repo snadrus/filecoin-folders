@@ -236,7 +236,7 @@ export interface AppLinkExtra {
   path?: string;
   volume?: string;
   owner?: string;
-  /** Base URL used to resolve a relative editor path such as `./trepen/`. */
+  /** Base URL used to resolve a relative editor path such as `./proofpen/`. */
   href?: string;
 }
 

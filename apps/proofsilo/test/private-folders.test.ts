@@ -87,7 +87,7 @@ describe("private folders (app)", () => {
     const volume = await openVolume({ storage, registry: new MemoryRegistry(owner.address), owner: owner.address, name: "v", encryption: { key: await volumeKeyFromGroupKey(cred.groupKey), perFileKeys: true } });
     await volume.put("/notes.fipen", new TextEncoder().encode("{}"));
     const link = new URL(await makeVolumeFileShare({ volume, credential: cred, labels: storage.labels, storage, providers: ["https://sp.example"], chain: "calibration", chainId: 314159, path: "/notes.fipen", base: "https://app.example/" }));
-    expect(link.pathname).toBe("/trepen/");
+    expect(link.pathname).toBe("/proofpen/");
     expect(link.hash.startsWith("#fp=")).toBe(true);
     expect(decodeURIComponent(link.hash.slice(4))).toContain("v=pf1");
   });

@@ -42,22 +42,28 @@ const origin = `http://127.0.0.1:${port}`;
 const missing = [];
 
 for (const [file, needle] of [
-  ["felarumi/index.html", "/trepen/"],
-  ["felanumio/index.html", "/tregrid/"],
-  ["fipen/index.html", "/trepen/"],
-  ["figrid/index.html", "/tregrid/"],
+  ["felarumi/index.html", "/proofpen/"],
+  ["felanumio/index.html", "/proofgrid/"],
+  ["fipen/index.html", "/proofpen/"],
+  ["figrid/index.html", "/proofgrid/"],
+  ["trepen/index.html", "/proofpen/"],
+  ["tregrid/index.html", "/proofgrid/"],
   ["ficlub/index.html", "/proofclub/"],
   ["fideploy/index.html", "/proofdeploy/"],
-  ["proofpen/index.html", "/trepen/"],
-  ["proofgrid/index.html", "/tregrid/"],
   ["treclub/index.html", "/proofclub/"],
   ["tredeploy/index.html", "/proofdeploy/"],
   ["404.html", "/proofpen"],
   ["404.html", "/fipen"],
   ["404.html", "/trepen"],
   ["404.html", "/tregrid"],
-  ["trepen/favicon.svg", "#0090FF"],
-  ["tregrid/favicon.svg", "#178F4B"],
+  ["proofpen/favicon.svg", "#0090FF"],
+  ["proofgrid/favicon.svg", "#178F4B"],
+  ["_redirects", "/trepen/*"],
+  ["_redirects", "/proofpen/:splat"],
+  ["_redirects", "/fipen"],
+  ["_redirects", "/figrid"],
+  ["_redirects", "/felarumi"],
+  ["_redirects", "/felanumio"],
 ]) {
   const full = path.join(dist, file);
   if (!fs.existsSync(full)) {

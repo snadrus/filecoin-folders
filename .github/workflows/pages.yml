@@ -8,7 +8,7 @@ on:
       collab_ref:
         description: collab-edit ref to build (branch, tag, or commit)
         required: false
-        default: p2p
+        default: 2a82ec657e5629a90c35cd221745e0046f2d8e32
         type: string
   repository_dispatch:
     types: [collab-edit]
@@ -24,7 +24,7 @@ concurrency:
 
 env:
   COLLAB_REPO: snadrus/collab-edit
-  COLLAB_REF: p2p
+  COLLAB_REF: 2a82ec657e5629a90c35cd221745e0046f2d8e32
 
 jobs:
   build:
@@ -59,24 +59,18 @@ jobs:
           # ProofPen/ProofGrid must use this commit's fil-folders (e.g. 360-block log scans), not the older pin.
           rm -rf node_modules/fil-folders/dist
           cp -R ../packages/fil-folders/dist node_modules/fil-folders/dist
-          # Same for ProofPerson (names, identity, avatars).
-          # Installed under the new and the old name: collab-edit still imports `treperson` until it moves to `proofperson`.
-          for name in proofperson treperson; do
-            rm -rf "node_modules/$name/dist"
-            mkdir -p "node_modules/$name"
-            cp ../packages/proofperson/package.json "node_modules/$name/"
-            cp -R ../packages/proofperson/dist "node_modules/$name/dist"
-          done
-          # Same for the gasless client. Pages copies this commit's dist (like fil-folders/proofperson)
-          # rather than a git or npm dependency, because @proofsilo/sponsored-client is not published
-          # and the editors' pin cannot see this commit until after the monorepo is pushed.
-          # Same dual install: collab-edit imports `@trefolders/sponsored-client` until it moves to `@proofsilo/sponsored-client`.
-          for scope in @proofsilo @trefolders; do
-            rm -rf "node_modules/$scope/sponsored-client"
-            mkdir -p "node_modules/$scope/sponsored-client"
-            cp ../packages/sponsored-client/package.json "node_modules/$scope/sponsored-client/"
-            cp -R ../packages/sponsored-client/dist "node_modules/$scope/sponsored-client/dist"
-          done
+          # Same for ProofPerson (names, identity, avatars) and the gasless client. Pages copies this
+          # commit's dist (like fil-folders) rather than a git or npm dependency, because
+          # @proofsilo/sponsored-client is not published and the editors' pin cannot see this commit
+          # until after the monorepo is pushed.
+          rm -rf node_modules/proofperson/dist
+          mkdir -p node_modules/proofperson
+          cp ../packages/proofperson/package.json node_modules/proofperson/
+          cp -R ../packages/proofperson/dist node_modules/proofperson/dist
+          rm -rf node_modules/@proofsilo/sponsored-client
+          mkdir -p node_modules/@proofsilo/sponsored-client
+          cp ../packages/sponsored-client/package.json node_modules/@proofsilo/sponsored-client/
+          cp -R ../packages/sponsored-client/dist node_modules/@proofsilo/sponsored-client/dist
           BUILD_ONLY=1 node --disable-warning=ExperimentalWarning --experimental-strip-types p2p/serve.ts
       - name: Build mainnet site
         env:

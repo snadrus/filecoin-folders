@@ -166,15 +166,15 @@ test("S10 refresh restores the tree", async ({ page }) => {
 
 test("S11 old /felarumi/ and /felanumio/ links land in ProofPen/ProofGrid with query and hash", async ({ page }) => {
   await page.goto("/felarumi/?spa=%2Fd%2Fabc#secret");
-  await expect(page).toHaveURL(/\/trepen\/\?spa=%2Fd%2Fabc#secret$/);
+  await expect(page).toHaveURL(/\/proofpen\/\?spa=%2Fd%2Fabc#secret$/);
   await page.goto("/felanumio/?spa=%2Fs%2Fabc#k");
-  await expect(page).toHaveURL(/\/tregrid\/\?spa=%2Fs%2Fabc#k$/);
+  await expect(page).toHaveURL(/\/proofgrid\/\?spa=%2Fs%2Fabc#k$/);
 });
 
 test("S19 a stale editor chunk after a deploy asks to reload", async ({ page }) => {
   // The tab predates a deploy: its lazy peer-transport chunk is gone from the server.
-  await page.route(/\/trepen\/trystero-wire-[A-Z0-9]{8}\.js$/, (route) => route.fulfill({ status: 404, body: "" }));
-  await page.goto("/trepen/");
+  await page.route(/\/proofpen\/trystero-wire-[A-Z0-9]{8}\.js$/, (route) => route.fulfill({ status: 404, body: "" }));
+  await page.goto("/proofpen/");
   await page.locator("#blank").click();
   await expect(page.locator("#p2p-wait")).toContainText("ProofPen was updated. Reload the page to continue.", { timeout: 20_000 });
   await page.unrouteAll();

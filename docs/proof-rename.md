@@ -12,18 +12,18 @@ TrePerson → ProofPerson, TreClub → ProofClub, TreDeploy → ProofDeploy). Th
 | `packages/treperson` (package `treperson`) | `packages/proofperson` (package `proofperson`) |
 | `@trefolders/sponsored-client` | `@proofsilo/sponsored-client` |
 | Pages `/treclub/`, `/tredeploy/` | `/proofclub/`, `/proofdeploy/` (old paths, and `/ficlub/`, `/fideploy/`, redirect, keeping query and hash) |
+| Pages `/trepen/`, `/tregrid/` (and `/fipen/`, `/figrid/`, `/felarumi/`, `/felanumio/`) | Editors served at `/proofpen/`, `/proofgrid/`; the old paths 301 there, keeping the rest of the path, query and hash |
 | `VITE_TRECLUB_*`, `VITE_TREPEN_URL`, `VITE_TREGRID_URL` | `VITE_PROOFCLUB_*`, `VITE_PROOFPEN_URL`, `VITE_PROOFGRID_URL` (old names still read as a fallback) |
 | Visible names: titles, headings, toasts, Stripe line item, alert mail subjects, Slack app name, WalletConnect metadata, passkey `rp.name` | ProofSilo / ProofPen / ProofGrid / ProofPerson / ProofClub / ProofDeploy |
 | Mainnet host `trefolder.scionbase.ai` | `proofsilo.scionbase.ai` (see Hosts) |
 
 ## ProofPen and ProofGrid URLs
 
-The editors are built in `snadrus/collab-edit`, whose `p2p/src/host-base.ts` only knows the `/trepen`, `/tregrid`,
-`/fipen`, `/figrid`, `/felarumi`, `/felanumio` prefixes, and `apps/felanumio/src/client.ts` builds book links from them.
-So the editors are still **served at `/trepen/` and `/tregrid/`**; `/proofpen/` and `/proofgrid/` (and deep links via
-`404.html`) redirect there. `scripts/stage-editors.mjs` relabels the staged HTML (titles, home links) only; editor
-behavior is unchanged. Once collab-edit accepts the `/proofpen` and `/proofgrid` prefixes, swap the direction in
-`stage-editors.mjs` and `DEFAULT_FELARUMI` / `DEFAULT_FELANUMIO` in `apps/proofsilo/src/session.ts`.
+The editors are built in `snadrus/collab-edit` (Pages pin `2a82ec6` on `p2p`, which accepts `/proofpen` and
+`/proofgrid` and still accepts the older prefixes). They are **served at `/proofpen/` and `/proofgrid/`**.
+`/trepen/`, `/tregrid/`, `/fipen/`, `/figrid/`, `/felarumi/` and `/felanumio/` (and deep links via `404.html`)
+redirect there in one hop. `DEFAULT_FELARUMI` / `DEFAULT_FELANUMIO` are `./proofpen/` and `./proofgrid/`.
+`scripts/stage-editors.mjs` relabels the staged HTML (titles, home links) only; editor behavior is unchanged.
 
 ## Kept verbatim (live data, other tabs, signatures, deployed contracts)
 
@@ -61,6 +61,5 @@ Browser storage is per origin, so a returning user signs in again on the new hos
 
 ## Build and CI
 
-- `pages.yml` builds `apps/proofsilo` and installs this commit's `proofperson` and sponsored-client dist under both
-  the new names and the old ones (`treperson`, `@trefolders/sponsored-client`) for the collab-edit build, because
-  collab-edit still imports the old names. Remove the old-name copies after collab-edit moves.
+- `pages.yml` checks out collab-edit at `2a82ec657e5629a90c35cd221745e0046f2d8e32` and installs this commit's
+  `proofperson` and `@proofsilo/sponsored-client` dist (no old-name copies; collab-edit 2a82ec6 imports the new names).

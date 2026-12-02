@@ -43,8 +43,8 @@ export {
   pickOpenVolumeName,
 };
 
-export const DEFAULT_FELARUMI = "./trepen/";
-export const DEFAULT_FELANUMIO = "./tregrid/";
+export const DEFAULT_FELARUMI = "./proofpen/";
+export const DEFAULT_FELANUMIO = "./proofgrid/";
 
 export type ChainChoice = "calibration" | "mainnet";
 
