@@ -11,7 +11,6 @@ import { datasetLabel, latestDatasetId, type SessionGate, type WalletPanel } fro
 import {
   type FelKind,
   type NavId,
-  type PreviewKind,
   type SortKey,
   type ViewMode,
   escapeHtml,
@@ -25,6 +24,8 @@ import { gatewayUrl, groupByFolder } from "./drive-pieces.js";
 import type { UnixfsEntry } from "./unixfs.js";
 import { DOCS_COSTS_URL, type Runway } from "./pricing.js";
 import { volumeLabel } from "./session.js";
+import type { PreviewData } from "./preview/build.js";
+import { previewActionsHtml, previewBodyHtml } from "./preview/body.js";
 
 export interface UploadRow {
   id: string;
@@ -40,11 +41,7 @@ export interface ToastRow {
   actionLabel?: string;
 }
 
-export interface PreviewState {
-  name: string;
-  kind: PreviewKind;
-  url?: string;
-  text?: string;
+export interface PreviewState extends PreviewData {
   /** No source had the bytes right now: show "unavailable" with Retry for this path. */
   unavailable?: string;
   /** Bytes are on their way: show "Opening…" at once, never a silent wait. */
@@ -978,15 +975,11 @@ function renderDialog(dialog: DialogState): string {
 function renderPreview(preview: PreviewState): string {
   let body = `<p>No preview for this file.</p>`;
   if (preview.loading) body = `<p class="preview-loading" data-testid="preview-loading" role="status"><span class="spinner" aria-hidden="true"></span> Opening…</p>`;
-  if (preview.unavailable) body = `<div class="unavailable" data-testid="preview-unavailable" role="alert"><p><strong>This file is unavailable right now.</strong> Its storage providers didn't answer. Your file is still recorded on chain.</p><button type="button" class="primary" data-action="retry-open" data-path="${escapeHtml(preview.unavailable)}" data-testid="retry-open">Retry</button></div>`;
-  if (preview.kind === "image" && preview.url) body = `<img alt="${escapeHtml(preview.name)}" src="${preview.url}" />`;
-  else if (preview.kind === "pdf" && preview.url) body = `<iframe title="${escapeHtml(preview.name)}" src="${preview.url}"></iframe>`;
-  else if (preview.kind === "video" && preview.url) body = `<video controls preload="metadata" data-testid="preview-video" src="${preview.url}"></video>`;
-  else if (preview.kind === "audio" && preview.url) body = `<div class="audio-preview"><span class="material-symbols-outlined audio-art" aria-hidden="true">music_note</span><audio controls preload="metadata" data-testid="preview-audio" aria-label="${escapeHtml(preview.name)}" src="${preview.url}"></audio></div>`;
-  else if (preview.kind === "text") body = `<pre data-testid="preview-text">${escapeHtml(preview.text ?? "")}</pre>`;
+  else if (preview.unavailable) body = `<div class="unavailable" data-testid="preview-unavailable" role="alert"><p><strong>This file is unavailable right now.</strong> Its storage providers didn't answer. Your file is still recorded on chain.</p><button type="button" class="primary" data-action="retry-open" data-path="${escapeHtml(preview.unavailable)}" data-testid="retry-open">Retry</button></div>`;
+  else body = previewBodyHtml(preview);
   return `<div class="backdrop" data-testid="preview">
     <div class="preview" role="dialog" aria-label="${escapeHtml(preview.name)}">
-      <header><h2>${escapeHtml(preview.name)}</h2><span class="preview-actions">${preview.url && (preview.kind === "audio" || preview.kind === "video") ? `<a class="icon-link" data-testid="preview-download" href="${preview.url}" download="${escapeHtml(preview.name)}" aria-label="Download" title="Download"><span class="material-symbols-outlined" aria-hidden="true">download</span></a>` : ""}<button type="button" data-action="close-preview" aria-label="Close preview"><span class="material-symbols-outlined" aria-hidden="true">close</span></button></span></header>
+      <header><h2>${escapeHtml(preview.name)}</h2><span class="preview-actions">${previewActionsHtml(preview)}<button type="button" data-action="close-preview" aria-label="Close preview"><span class="material-symbols-outlined" aria-hidden="true">close</span></button></span></header>
       <div class="preview-body">${body}</div>
     </div>
   </div>`;

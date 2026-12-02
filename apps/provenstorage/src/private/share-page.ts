@@ -4,6 +4,10 @@
  * the storage provider's gated `/download/` with a signed request, decrypts it here, and offers Open/Download.
  */
 import { openFileShare, parseShareFragment, type FileShare } from "fil-folders/private";
+import { buildPreview, htmlRenderUrl } from "../preview/build.js";
+import { previewBodyHtml } from "../preview/body.js";
+import { PreviewEnhancer } from "../preview/enhance.js";
+import "../preview/preview.css";
 
 function esc(text: string): string {
   return text.replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" })[c]!);
@@ -83,18 +87,32 @@ export async function mountPrivateShare(root: HTMLElement, hash = location.hash,
   const actions = root.querySelector<HTMLElement>(".actions")!;
   try {
     const bytes = await openFileShare(share as FileShare, fetchImpl ? { fetchImpl } : {});
-    const blob = new Blob([bytes as BlobPart], { type: shareBlobType(share.mime) });
-    const url = URL.createObjectURL(blob);
+    const preview = buildPreview(share.name, share.mime, bytes);
     status.textContent = "Ready.";
+    const href = preview.downloadUrl ?? "";
     const open = canOpenShare(share.mime)
-      ? `<a class="button primary" data-testid="share-open" href="${url}" target="_blank" rel="noreferrer">Open</a>\n      `
+      ? `<a class="button primary" data-testid="share-open" href="${href}" target="_blank" rel="noreferrer">Open</a>\n      `
       : "";
-    actions.innerHTML = `${open}<a class="button${open ? "" : " primary"}" data-testid="share-download" href="${url}" download="${esc(share.name)}">Download</a>`;
-    if (canPreviewShare(share.mime, bytes.byteLength)) {
-      const pre = document.createElement("pre");
-      pre.dataset.testid = "share-preview";
-      pre.textContent = new TextDecoder().decode(bytes);
-      actions.after(pre);
+    actions.innerHTML = `${open}<a class="button${open ? "" : " primary"}" data-testid="share-download" href="${href}" download="${esc(share.name)}">Download</a>`;
+    if (preview.kind !== "none") {
+      const box = document.createElement("div");
+      box.className = "preview-embed";
+      box.dataset.testid = "share-preview-box";
+      const paint = (): void => {
+        box.innerHTML = previewBodyHtml(preview);
+        if (preview.kind === "text") box.querySelector("[data-testid=preview-text]")?.setAttribute("data-testid", "share-preview");
+      };
+      paint();
+      box.addEventListener("click", (event) => {
+        const action = (event.target as HTMLElement).closest<HTMLElement>("[data-action]")?.dataset.action;
+        if (preview.kind !== "html" || !preview.bytes) return;
+        if (action === "preview-html-render") preview.renderUrl = htmlRenderUrl(preview.bytes);
+        else if (action === "preview-html-source") delete preview.renderUrl;
+        else return;
+        paint();
+      });
+      actions.after(box);
+      new PreviewEnhancer().attach(box, preview);
     }
   } catch (error) {
     status.dataset.testid = "share-error";

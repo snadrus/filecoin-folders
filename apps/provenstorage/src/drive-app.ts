@@ -46,12 +46,10 @@ import {
   joinPath,
   matchesQuery,
   parentPath,
-  previewKind,
   sortStats,
   sumSizes,
   uniqueName,
   type NavId,
-  type PreviewKind,
   type SortKey,
   type ViewMode,
 } from "./model.js";
@@ -85,7 +83,10 @@ import { loadSavedView, persistMemoryVolume, saveView } from "./volume-persist.j
 import { COPIES_KEY, copyTarget, dropCopy, loadCopies } from "./participant-copies.js";
 import { sharePageUrl } from "./share/share-page.js";
 import { privateFolderShareMaker, privateShareMaker } from "./private/share-hook.js";
-import { rememberSelf, renderApp, setDatasetVisibilityChoice, type ActivityRow, type DialogState, type UploadRow, type ViewModel } from "./view.js";
+import { rememberSelf, renderApp, setDatasetVisibilityChoice, type ActivityRow, type DialogState, type PreviewState, type UploadRow, type ViewModel } from "./view.js";
+import { buildPreview, htmlRenderUrl, revokePreview as revokePreviewUrls } from "./preview/build.js";
+import { saveBytes } from "./preview/download.js";
+import { PreviewEnhancer } from "./preview/enhance.js";
 
 export interface DriveAppOptions {
   volume: Volume | null;
@@ -124,16 +125,7 @@ interface DialogModel {
   folders?: { path: string; label: string }[];
 }
 
-interface PreviewModel {
-  name: string;
-  kind: PreviewKind;
-  url?: string;
-  text?: string;
-  /** No source had the bytes right now: show "unavailable" with Retry for this path. */
-  unavailable?: string;
-  /** Bytes are on their way: show "Opening…" at once, never a silent wait. */
-  loading?: boolean;
-}
+type PreviewModel = PreviewState;
 
 interface ContextModel {
   x: number;
@@ -1414,12 +1406,8 @@ export class DriveApp {
       this.render();
       return;
     }
-    const mime = guessMime(stat.name, stat.mime);
-    const kindPreview = previewKind(mime, bytes);
     this.revokePreview();
-    if (kindPreview === "text") this.preview = { name: stat.name, kind: "text", text: new TextDecoder().decode(bytes) };
-    else if (kindPreview === "none") this.preview = { name: stat.name, kind: "none" };
-    else this.preview = { name: stat.name, kind: kindPreview, url: URL.createObjectURL(toBlob(bytes, mime)) };
+    this.preview = buildPreview(stat.name, stat.mime, bytes);
     this.render();
   }
 
@@ -1438,15 +1426,7 @@ export class DriveApp {
         stage("Downloading from storage provider");
         const bytes = await volume.get(path);
         stage("Preparing original file");
-        const blob = toBlob(bytes, guessMime(stat.name, stat.mime));
-        const url = URL.createObjectURL(blob);
-        const link = document.createElement("a");
-        link.href = url;
-        link.download = stat.name;
-        document.body.appendChild(link);
-        link.click();
-        link.remove();
-        setTimeout(() => URL.revokeObjectURL(url), 2000);
+        saveBytes(bytes, stat.name, stat.mime);
       },
     });
     await this.downloads.idle;
@@ -1567,7 +1547,8 @@ export class DriveApp {
   }
 
   private revokePreview(): void {
-    if (this.preview?.url) URL.revokeObjectURL(this.preview.url);
+    revokePreviewUrls(this.preview);
+    this.#enhancer.dispose();
     this.preview = null;
   }
 
@@ -1859,6 +1840,21 @@ export class DriveApp {
       if (path) this.openNow(path);
       return;
     }
+    if (action === "preview-html-render" || action === "preview-html-source") {
+      const preview = this.preview;
+      if (preview?.kind === "html" && preview.bytes) {
+        if (action === "preview-html-render" && !preview.renderUrl) {
+          preview.renderUrl = htmlRenderUrl(preview.bytes);
+          preview.urls = [...(preview.urls ?? []), preview.renderUrl];
+        } else if (action === "preview-html-source" && preview.renderUrl) {
+          URL.revokeObjectURL(preview.renderUrl);
+          preview.urls = (preview.urls ?? []).filter((url) => url !== preview.renderUrl);
+          delete preview.renderUrl;
+        }
+        this.render();
+      }
+      return;
+    }
     if (action === "close-preview") {
       this.revokePreview();
       this.render();
@@ -2072,14 +2068,7 @@ export class DriveApp {
       {
         download: async (index) => {
           const bytes = await real.getAt(history[index]!.pieceCid, path);
-          const url = URL.createObjectURL(toBlob(bytes, guessMime(name, "")));
-          const link = document.createElement("a");
-          link.href = url;
-          link.download = name;
-          document.body.appendChild(link);
-          link.click();
-          link.remove();
-          setTimeout(() => URL.revokeObjectURL(url), 2000);
+          saveBytes(bytes, name, guessMime(name, ""));
         },
         restore: async (index) => {
           const bytes = await real.getAt(history[index]!.pieceCid, path);
@@ -2427,6 +2416,8 @@ export class DriveApp {
     if (dialogInput && this.dialog && this.dialog.mode !== "move") this.dialog.value = dialogInput.value;
   }
 
+  readonly #enhancer = new PreviewEnhancer();
+
   private render(): void {
     if (!this.root) return;
     this.captureTransient();
@@ -2444,6 +2435,7 @@ export class DriveApp {
       return;
     }
     this.root.innerHTML = html;
+    this.#enhancer.attach(this.root, this.preview);
     restoreFocus(this.root, focus);
     const menu = this.root.querySelector<HTMLElement>("[data-testid=context-menu]");
     if (menu) {
@@ -2899,14 +2891,7 @@ export class DriveApp {
   looseExpanded = new Set<string>();
 
   private downloadBytes(bytes: Uint8Array, name: string, mime: string): void {
-    const url = URL.createObjectURL(toBlob(bytes, mime));
-    const link = document.createElement("a");
-    link.href = url;
-    link.download = name;
-    document.body.appendChild(link);
-    link.click();
-    link.remove();
-    setTimeout(() => URL.revokeObjectURL(url), 2000);
+    saveBytes(bytes, name, mime);
   }
   txlogOpen = false;
 
@@ -2932,25 +2917,14 @@ export class DriveApp {
       this.downloadBytes(piece.bytes, `${base || cid}.car`, "application/vnd.ipld.car");
       return;
     }
-    const blob = toBlob(piece.bytes, piece.mime);
-    const url = URL.createObjectURL(blob);
-    const link = document.createElement("a");
-    link.href = url;
-    link.download = piece.name || cid;
-    document.body.appendChild(link);
-    link.click();
-    link.remove();
-    setTimeout(() => URL.revokeObjectURL(url), 2000);
+    saveBytes(piece.bytes, piece.name || cid, piece.mime);
   }
 
   private async openLoose(cid: string): Promise<void> {
     const piece = this.looseRows.find((item) => item.pieceCid === cid);
     if (!piece) return;
-    const kindPreview = previewKind(piece.mime, piece.bytes);
     this.revokePreview();
-    if (kindPreview === "text") this.preview = { name: piece.name, kind: "text", text: new TextDecoder().decode(piece.bytes) };
-    else if (kindPreview === "none") this.preview = { name: piece.name, kind: "none" };
-    else this.preview = { name: piece.name, kind: kindPreview, url: URL.createObjectURL(toBlob(piece.bytes, piece.mime)) };
+    this.preview = buildPreview(piece.name, piece.mime, piece.bytes);
     this.render();
   }
 

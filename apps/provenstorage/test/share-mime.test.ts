@@ -69,6 +69,9 @@ describe("share MIME allowlist", () => {
     expect(root.querySelector("script")).toBeNull();
     expect(root.querySelector("img")).toBeNull();
     expect((window as Window & { __xss?: unknown }).__xss).toBeUndefined();
-    expect(root.innerHTML).not.toContain("onerror");
+    // Shown as escaped text only: no live markup.
+    expect(root.innerHTML).not.toContain("<img");
+    expect(root.innerHTML).not.toContain("<script");
+    expect(root.querySelector("iframe")).toBeNull();
   });
 });

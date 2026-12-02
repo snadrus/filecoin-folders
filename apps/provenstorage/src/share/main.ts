@@ -5,6 +5,7 @@ import "@fontsource/roboto/500.css";
 import "../identity/identity.css";
 import { avatarHtml, cachedIdentity } from "provenperson/view";
 import { details } from "provenperson/people";
+import { saveBytes } from "../preview/download.js";
 import { fileUrl, parseShare, shareChainMismatch, shareMismatchHref, shareMismatchHtml, sharePageHtml } from "./share-page.js";
 
 const root = document.querySelector<HTMLElement>("#share-app")!;
@@ -39,14 +40,8 @@ async function download(): Promise<void> {
   try {
     const res = await fetch(fileUrl(params));
     if (!res.ok) throw new Error(`HTTP ${res.status}`);
-    const blob = await res.blob();
-    const a = document.createElement("a");
-    a.href = URL.createObjectURL(blob);
-    a.download = params.name;
-    document.body.appendChild(a);
-    a.click();
-    a.remove();
-    setTimeout(() => URL.revokeObjectURL(a.href), 60_000);
+    const bytes = new Uint8Array(await res.arrayBuffer());
+    saveBytes(bytes, params.name, res.headers.get("content-type") ?? "");
     if (status) status.textContent = `Downloaded ${params.name}.`;
   } catch {
     // Gateway blocked the fetch (CORS/offline): fall back to the gateway's own download with the real name.

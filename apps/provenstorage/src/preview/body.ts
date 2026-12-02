@@ -1,0 +1,38 @@
+import type { PreviewData } from "./build.js";
+
+function esc(text: string): string {
+  return text.replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" })[c]!);
+}
+
+const VIEWER_LABEL: Record<string, string> = { stl: "3D viewer", obj: "3D viewer", glb: "3D viewer", "3mf": "3D viewer", csv: "table", tsv: "table" };
+
+/** Body of the preview dialog for a loaded file. Plain strings; lazy viewers fill `[data-viewer-slot]` afterwards. */
+export function previewBodyHtml(p: PreviewData): string {
+  const name = esc(p.name);
+  const note = p.note ? `<p class="preview-note" data-testid="preview-note">${esc(p.note)}</p>` : "";
+  if (p.kind === "image" && p.url) return `<img alt="${name}" data-testid="preview-image" src="${p.url}" />`;
+  if (p.kind === "pdf" && p.url) {
+    return `<iframe title="${name}" data-testid="preview-pdf" src="${p.url}"></iframe><p class="preview-note">Can't see the PDF? <a href="${p.url}" target="_blank" rel="noreferrer" data-testid="preview-pdf-open">Open it in a new tab</a> or download it.</p>`;
+  }
+  if (p.kind === "video" && p.url) return `<video controls playsinline preload="metadata" data-testid="preview-video" src="${p.url}"></video>`;
+  if (p.kind === "audio" && p.url) {
+    return `<div class="audio-preview"><span class="material-symbols-outlined audio-art" aria-hidden="true">music_note</span><audio controls preload="metadata" data-testid="preview-audio" aria-label="${name}" src="${p.url}"></audio></div>`;
+  }
+  if (p.kind === "text") return `${note}<pre data-testid="preview-text">${esc(p.text ?? "")}</pre>`;
+  if (p.kind === "html") {
+    if (p.renderUrl) {
+      return `<p class="preview-note">Shown without scripts or network access. <button type="button" data-action="preview-html-source" data-testid="preview-html-source">Show source</button></p><iframe sandbox="" referrerpolicy="no-referrer" title="${name}" data-testid="preview-html-frame" src="${p.renderUrl}"></iframe>`;
+    }
+    return `<p class="preview-note">HTML is shown as text. <button type="button" data-action="preview-html-render" data-testid="preview-html-render">Show the page (no scripts)</button></p>${note}<pre data-testid="preview-text">${esc(p.text ?? "")}</pre>`;
+  }
+  if (p.kind === "viewer" && p.viewer) {
+    return `<div class="viewer-slot" data-viewer-slot data-testid="preview-viewer" data-viewer="${p.viewer}"><p class="preview-loading" role="status"><span class="spinner" aria-hidden="true"></span> Loading ${VIEWER_LABEL[p.viewer] ?? "viewer"}…</p></div>`;
+  }
+  return `<p data-testid="preview-none">No preview for this file type. Use Download to save it.</p>`;
+}
+
+export function previewActionsHtml(p: PreviewData): string {
+  if (!p.downloadUrl) return "";
+  const name = esc(p.name);
+  return `<a class="icon-link" data-testid="preview-download" href="${p.downloadUrl}" download="${name}" aria-label="Download" title="Download"><span class="material-symbols-outlined" aria-hidden="true">download</span></a>`;
+}

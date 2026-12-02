@@ -116,6 +116,32 @@ describe("DriveApp", () => {
     await expect.poll(() => root.querySelector("[data-testid=preview-text]")?.textContent).toContain("hello folder");
   });
 
+  it("previews csv as a table, html as text first then a script-less sandbox, and closes cleanly", async () => {
+    const { app, root } = await mountMock();
+    await app.uploadFiles([
+      new File(["a,b\n1,2"], "t.csv", { type: "text/csv" }),
+      new File(["<p>hi</p><script>window.__x=1</script>"], "p.html", { type: "text/html" }),
+      new File([new Uint8Array(10)], "m.stl", { type: "" }),
+    ]);
+    entry(root, "t.csv")!.dispatchEvent(new MouseEvent("dblclick", { bubbles: true }));
+    await expect.poll(() => root.querySelectorAll("[data-testid=preview-table] td").length).toBe(2);
+    expect(root.querySelector("[data-testid=preview-download]")?.getAttribute("download")).toBe("t.csv");
+    root.querySelector<HTMLButtonElement>("[data-action=close-preview]")!.click();
+    expect(root.querySelector("[data-testid=preview]")).toBeNull();
+
+    entry(root, "p.html")!.dispatchEvent(new MouseEvent("dblclick", { bubbles: true }));
+    await expect.poll(() => root.querySelector("[data-testid=preview-html-render]")).toBeTruthy();
+    expect(root.querySelector("script")).toBeNull();
+    expect(root.querySelector("iframe")).toBeNull();
+    root.querySelector<HTMLButtonElement>("[data-testid=preview-html-render]")!.click();
+    expect(root.querySelector("iframe")?.getAttribute("sandbox")).toBe("");
+    root.querySelector<HTMLButtonElement>("[data-action=close-preview]")!.click();
+
+    entry(root, "m.stl")!.dispatchEvent(new MouseEvent("dblclick", { bubbles: true }));
+    await expect.poll(() => root.querySelector("[data-testid=preview-viewer]")).toBeTruthy();
+    root.querySelector<HTMLButtonElement>("[data-action=close-preview]")!.click();
+  });
+
   it("selects a shift range", async () => {
     const { app, root } = await mountMock();
     await app.uploadFiles([

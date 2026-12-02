@@ -8,6 +8,7 @@ import { prepareOnboarding, resumeOnboarding } from "./onboarding-controller.js"
 import { felBases, openMockSession, storedVolumeName, type Session } from "./session.js";
 import { applyTheme } from "./theme.js";
 import "./styles.css";
+import "./preview/preview.css";
 
 applyTheme();
 
