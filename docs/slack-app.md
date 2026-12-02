@@ -1,6 +1,6 @@
-# Slack notifications (ProofPerson `notify`)
+# Slack notifications (ProvenPerson `notify`)
 
-`proofperson/notify` sends a Slack DM **as the sender** when they approve "Notify <name>?" after an @-mention in ProofPen.
+`provenperson/notify` sends a Slack DM **as the sender** when they approve "Notify <name>?" after an @-mention in ProvenPen.
 Everything runs in the browser: there is no server and no client secret.
 
 ## Flow
@@ -32,7 +32,7 @@ simple request, no preflight.
 
 **Another workspace.** A user token can only DM people in its own workspace. If the recipient's `team` differs from
 the one the sender connected (or Slack answers `user_not_found`/`channel_not_found`), `notify()` returns
-`reason: "other-workspace"` with an explanation naming both workspaces and `fallback` text (message + link) that ProofPen
+`reason: "other-workspace"` with an explanation naming both workspaces and `fallback` text (message + link) that ProvenPen
 offers to copy. The sender can press Notify again and pick the right workspace (the popup preselects it).
 
 ## Register the app (Andy, one time, ~3 minutes)
@@ -41,15 +41,15 @@ offers to copy. The sender can press Notify again and pick the right workspace (
 2. Pick the workspace to own the app (any of yours; others can still connect, see step 6) → **Next**.
 3. Choose **YAML**, paste [`slack-app-manifest.yaml`](slack-app-manifest.yaml) → **Next** → **Create**.
 4. **Basic Information** → App Credentials → copy the **Client ID** (e.g. `1234567890.1234567890`). Ignore the Client Secret; it is never used.
-5. **OAuth & Permissions**: check that the Redirect URLs list `https://proofsilo.scionbase.ai/slack/callback/` and that
+5. **OAuth & Permissions**: check that the Redirect URLs list `https://provenstorage.scionbase.ai/slack/callback/` and that
    **PKCE** shows enabled (the manifest sets `pkce_enabled: true`; turning it on is one-way).
 6. To let people outside the owner workspace connect: **Manage Distribution** → tick the checklist (no hard-coded
    secrets: true) → **Activate Public Distribution**. (Not needed if only the owner workspace will use it.)
-7. Put the Client ID in `packages/proofperson/src/notify/config.ts` (`SLACK_CLIENT_ID = "…"`) and merge; Pages redeploys.
+7. Put the Client ID in `packages/provenperson/src/notify/config.ts` (`SLACK_CLIENT_ID = "…"`) and merge; Pages redeploys.
    Until then the Notify sidebar says Slack is not set up and offers Copy link.
 
 ## Tests
 
-`proofperson/notify/mock` (`createMockSlack`) implements authorize, `oauth.v2.user.access` (verifies the S256 challenge,
+`provenperson/notify/mock` (`createMockSlack`) implements authorize, `oauth.v2.user.access` (verifies the S256 challenge,
 rejects a client secret or a preflighted request), `auth.test`, `conversations.open`, `chat.postMessage`. Unit tests use
-it as `fetch`; Playwright routes `https://slack.com/**` to it (`apps/proofsilo/e2e/mock-slack-route.ts`). No real Slack traffic.
+it as `fetch`; Playwright routes `https://slack.com/**` to it (`apps/provenstorage/e2e/mock-slack-route.ts`). No real Slack traffic.

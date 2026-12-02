@@ -1,12 +1,13 @@
-# Slack app for ProofPerson notifications (ProofPen @-mentions → "Notify <name>?").
+# Slack app for ProvenPerson notifications (ProvenPen @-mentions → "Notify <name>?").
 # Create at https://api.slack.com/apps → Create New App → From a manifest → paste this.
 # User-token only (no bot), PKCE public client: no client secret is ever used or shipped.
 display_information:
-  name: ProofSilo
-  description: Lets ProofPen send a Slack DM, as you, when you @-mention someone in a document.
+  name: ProvenStorage
+  description: Lets ProvenPen send a Slack DM, as you, when you @-mention someone in a document.
   background_color: "#1a73e8"
 oauth_config:
   redirect_urls:
+    - https://provenstorage.scionbase.ai/slack/callback/
     - https://proofsilo.scionbase.ai/slack/callback/
     - https://trefolder.scionbase.ai/slack/callback/
     - http://localhost:4173/slack/callback/

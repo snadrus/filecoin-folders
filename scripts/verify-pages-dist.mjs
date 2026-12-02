@@ -2,8 +2,8 @@ import fs from "node:fs";
 import http from "node:http";
 import path from "node:path";
 
-const dist = path.resolve(process.argv[2] || "apps/proofsilo/dist");
-const routes = ["/", "/identity/", "/proofclub/", "/person/", "/slack/callback/", "/wallet/", "/trepen/", "/tregrid/", "/felarumi/", "/felanumio/", "/fipen/", "/figrid/", "/ficlub/", "/fideploy/", "/proofdeploy/", "/proofpen/", "/proofgrid/", "/treclub/", "/tredeploy/"];
+const dist = path.resolve(process.argv[2] || "apps/provenstorage/dist");
+const routes = ["/", "/identity/", "/provenclub/", "/person/", "/slack/callback/", "/wallet/", "/trepen/", "/tregrid/", "/felarumi/", "/felanumio/", "/fipen/", "/figrid/", "/ficlub/", "/fideploy/", "/provendeploy/", "/proofpen/", "/proofgrid/", "/provenpen/", "/provengrid/"];
 
 function localFile(urlPath) {
   const clean = decodeURIComponent(urlPath.split("?")[0]);
@@ -48,10 +48,12 @@ for (const [file, needle] of [
   ["figrid/index.html", "/proofgrid/"],
   ["trepen/index.html", "/proofpen/"],
   ["tregrid/index.html", "/proofgrid/"],
-  ["ficlub/index.html", "/proofclub/"],
-  ["fideploy/index.html", "/proofdeploy/"],
-  ["treclub/index.html", "/proofclub/"],
-  ["tredeploy/index.html", "/proofdeploy/"],
+  ["ficlub/index.html", "/provenclub/"],
+  ["fideploy/index.html", "/provendeploy/"],
+  ["provenpen/index.html", "/proofpen/"],
+  ["provengrid/index.html", "/proofgrid/"],
+  ["404.html", "/provenpen"],
+  ["_redirects", "/provenpen/*"],
   ["404.html", "/proofpen"],
   ["404.html", "/fipen"],
   ["404.html", "/trepen"],

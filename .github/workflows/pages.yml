@@ -45,9 +45,9 @@ jobs:
           cache: pnpm
       - run: pnpm install --frozen-lockfile
       - run: pnpm --filter fil-folders build
-      - run: pnpm --filter proofperson build
-      - run: pnpm --filter @proofsilo/sponsored-client build
-      - name: Build ProofPen and ProofGrid
+      - run: pnpm --filter provenperson build
+      - run: pnpm --filter @provenstorage/sponsored-client build
+      - name: Build ProvenPen and ProvenGrid
         working-directory: collab-edit
         run: |
           if [ ! -f p2p/src/host-base.ts ]; then
@@ -56,21 +56,27 @@ jobs:
           fi
           npm install --ignore-scripts
           node scripts/install-fil-folders.mjs
-          # ProofPen/ProofGrid must use this commit's fil-folders (e.g. 360-block log scans), not the older pin.
+          # ProvenPen/ProvenGrid must use this commit's fil-folders (e.g. 360-block log scans), not the older pin.
           rm -rf node_modules/fil-folders/dist
           cp -R ../packages/fil-folders/dist node_modules/fil-folders/dist
-          # Same for ProofPerson (names, identity, avatars) and the gasless client. Pages copies this
+          # Same for ProvenPerson (names, identity, avatars) and the gasless client. Pages copies this
           # commit's dist (like fil-folders) rather than a git or npm dependency, because
-          # @proofsilo/sponsored-client is not published and the editors' pin cannot see this commit
+          # @provenstorage/sponsored-client is not published and the editors' pin cannot see this commit
           # until after the monorepo is pushed.
-          rm -rf node_modules/proofperson/dist
-          mkdir -p node_modules/proofperson
-          cp ../packages/proofperson/package.json node_modules/proofperson/
-          cp -R ../packages/proofperson/dist node_modules/proofperson/dist
-          rm -rf node_modules/@proofsilo/sponsored-client
-          mkdir -p node_modules/@proofsilo/sponsored-client
-          cp ../packages/sponsored-client/package.json node_modules/@proofsilo/sponsored-client/
-          cp -R ../packages/sponsored-client/dist node_modules/@proofsilo/sponsored-client/dist
+          # Installed under the new names and the names collab-edit 2a82ec6 still imports (proofperson,
+          # @proofsilo/sponsored-client). Drop the old names once collab-edit imports the Proven names.
+          for name in provenperson proofperson; do
+            rm -rf "node_modules/$name"
+            mkdir -p "node_modules/$name"
+            cp ../packages/provenperson/package.json "node_modules/$name/"
+            cp -R ../packages/provenperson/dist "node_modules/$name/dist"
+          done
+          for scope in @provenstorage @proofsilo; do
+            rm -rf "node_modules/$scope/sponsored-client"
+            mkdir -p "node_modules/$scope/sponsored-client"
+            cp ../packages/sponsored-client/package.json "node_modules/$scope/sponsored-client/"
+            cp -R ../packages/sponsored-client/dist "node_modules/$scope/sponsored-client/dist"
+          done
           BUILD_ONLY=1 node --disable-warning=ExperimentalWarning --experimental-strip-types p2p/serve.ts
       - name: Build mainnet site
         env:
@@ -81,12 +87,12 @@ jobs:
           VITE_REGISTRY_FROM_BLOCK_MAINNET: "6580537"
           VITE_STRIPE_PUBLISHABLE_KEY_MAINNET: pk_live_51Ug71bAQKJpucjVchcZvlNbOViSWgtgYn98cVWpw7EudZ7rZQLgUJty5pb1NoWXF2jkuBv9Mwrzby3UDKBzyqaaB00UrydX8lE
         run: |
-          pnpm --filter proofsilo build
+          pnpm --filter provenstorage build
           node scripts/stage-editors.mjs collab-edit/p2p/dist
-          printf '%s\n' 'proofsilo.scionbase.ai' > apps/proofsilo/dist/CNAME
-          node scripts/verify-pages-dist.mjs apps/proofsilo/dist
+          printf '%s\n' 'provenstorage.scionbase.ai' > apps/provenstorage/dist/CNAME
+          node scripts/verify-pages-dist.mjs apps/provenstorage/dist
           rm -rf "$RUNNER_TEMP/trefolders-mainnet-dist"
-          cp -a apps/proofsilo/dist "$RUNNER_TEMP/trefolders-mainnet-dist"
+          cp -a apps/provenstorage/dist "$RUNNER_TEMP/trefolders-mainnet-dist"
       - name: Build calibration site
         env:
           VITE_NETWORK: calibration
@@ -94,18 +100,18 @@ jobs:
           VITE_SPONSOR_NETWORKS: calibration
           VITE_STRIPE_PUBLISHABLE_KEY: pk_test_51Ug4s1AFTWNVBowWWqiKGCzkvif6rJKZQmzCHfLHobIBYyb82eWvIUg1jmLlk3A6k83AYGPd7BomXHwvGyFlqnGS00Pz8paxAS
         run: |
-          pnpm --filter proofsilo build
+          pnpm --filter provenstorage build
           node scripts/stage-editors.mjs collab-edit/p2p/dist
-          node scripts/verify-pages-dist.mjs apps/proofsilo/dist
-          test -f apps/proofsilo/dist/robots.txt
-          grep -q 'noindex' apps/proofsilo/dist/index.html
+          node scripts/verify-pages-dist.mjs apps/provenstorage/dist
+          test -f apps/provenstorage/dist/robots.txt
+          grep -q 'noindex' apps/provenstorage/dist/index.html
           rm -rf "$RUNNER_TEMP/trefolders-calibration-dist"
-          cp -a apps/proofsilo/dist "$RUNNER_TEMP/trefolders-calibration-dist"
-          rm -rf apps/proofsilo/dist
-          cp -a "$RUNNER_TEMP/trefolders-mainnet-dist" apps/proofsilo/dist
+          cp -a apps/provenstorage/dist "$RUNNER_TEMP/trefolders-calibration-dist"
+          rm -rf apps/provenstorage/dist
+          cp -a "$RUNNER_TEMP/trefolders-mainnet-dist" apps/provenstorage/dist
       - uses: actions/upload-pages-artifact@56afc609e74202658d3ffba0e8f6dda462b719fa # v3
         with:
-          path: apps/proofsilo/dist
+          path: apps/provenstorage/dist
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
         with:
           name: trefolders-mainnet
@@ -161,11 +167,11 @@ jobs:
       - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
         with:
           node-version: 22
-      - name: Deploy proofsilo.scionbase.ai
+      - name: Deploy provenstorage.scionbase.ai
         env:
           CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
           CLOUDFLARE_ACCOUNT_ID: b10ebe4ff9e05d7cca47b48a805b828f
         run: |
           npx wrangler@4 pages deploy mainnet-site --project-name trefolders-mainnet --branch main --commit-dirty=true
-          # proofsilo.scionbase.ai is attached once via the Pages domains API (wrangler 4 has no `pages domain add`).
-          # trefolder, trefolders and fifolders.scionbase.ai 301 to it via the fifolders-redirect Worker routes (apps/proofsilo/redirect).
+          # provenstorage.scionbase.ai is attached once via the Pages domains API (wrangler 4 has no `pages domain add`).
+          # trefolder, trefolders and fifolders.scionbase.ai 301 to it via the fifolders-redirect Worker routes (apps/provenstorage/redirect).

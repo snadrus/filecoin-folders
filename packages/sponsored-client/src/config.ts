@@ -14,7 +14,7 @@ export const DEFAULT_VOLUME = "My Drive";
 export const CALIBRATION_RPC = "https://api.calibration.node.glif.io/rpc/v1";
 export const MAINNET_RPC = "https://api.node.glif.io/rpc/v1";
 export const CHAIN_IDS: Record<ChainChoice, number> = { calibration: 314159, mainnet: 314 };
-export const PROD_APP_ORIGIN = "https://proofsilo.scionbase.ai";
+export const PROD_APP_ORIGIN = "https://provenstorage.scionbase.ai";
 export const CAL_APP_ORIGIN = "https://cal.scionbase.ai";
 export const PROD_SPONSOR_ORIGIN = "https://fast.scionbase.ai";
 export const CAL_SPONSOR_ORIGIN = "https://fast-cal.scionbase.ai";
@@ -91,7 +91,7 @@ export function isSponsored(chain: ChainChoice = readNetworkPreference()): boole
 }
 
 export const SPONSORED_DEPOSIT_NOTE = "Pay by card. Credits pay only for storage; no FIL or USDFC needed. First purchase includes a one-time $1.50 account setup (minimum $5; top-ups from $5).";
-export const SPONSORED_DATASET_NOTE = "Created once for you and paid from your ProofSilo credits.";
+export const SPONSORED_DATASET_NOTE = "Created once for you and paid from your ProvenStorage credits.";
 
 export interface SponsorPricing {
   minFirstUsd: number;

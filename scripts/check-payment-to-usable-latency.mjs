@@ -7,7 +7,7 @@
 import { execSync } from "node:child_process";
 import { existsSync, readFileSync, writeFileSync } from "node:fs";
 
-const GUARD_FILE = "apps/proofsilo/LATENCY_GUARD.md";
+const GUARD_FILE = "apps/provenstorage/LATENCY_GUARD.md";
 const ACK = /^latency-ack:\s+\S+/m;
 const PATTERNS = [
   { id: "waitForTransactionReceipt", re: /waitForTransactionReceipt/ },
@@ -117,7 +117,7 @@ const body = hits.length
       ...hits.map((h) => `- \`${h.file}:${h.line}\` **${h.id}**: \`${h.text}\``),
       "",
       "To acknowledge a deliberate change, add a line `latency-ack: <reason>` to the commit message or PR body.",
-      "See `apps/proofsilo/LATENCY_GUARD.md`.",
+      "See `apps/provenstorage/LATENCY_GUARD.md`.",
     ].join("\n")
   : `No new confirmation awaits in the payment-to-usable files (${files.length} paths, base ${base ?? "custom diff"}).`;
 
@@ -140,7 +140,7 @@ async function maybeComment(text) {
   const [owner, name] = repo.split("/");
   const marker = "<!-- payment-to-usable-latency-guard -->";
   const res = await fetch(`https://api.github.com/repos/${owner}/${name}/issues/${pr}/comments`, {
-    headers: { authorization: `Bearer ${token}`, accept: "application/vnd.github+json", "user-agent": "proofsilo-latency-guard" },
+    headers: { authorization: `Bearer ${token}`, accept: "application/vnd.github+json", "user-agent": "provenstorage-latency-guard" },
   });
   const comments = res.ok ? await res.json() : [];
   const existing = Array.isArray(comments) ? comments.find((c) => typeof c.body === "string" && c.body.includes(marker)) : null;
@@ -150,7 +150,7 @@ async function maybeComment(text) {
     : `https://api.github.com/repos/${owner}/${name}/issues/${pr}/comments`;
   await fetch(url, {
     method: existing ? "PATCH" : "POST",
-    headers: { authorization: `Bearer ${token}`, accept: "application/vnd.github+json", "user-agent": "proofsilo-latency-guard", "content-type": "application/json" },
+    headers: { authorization: `Bearer ${token}`, accept: "application/vnd.github+json", "user-agent": "provenstorage-latency-guard", "content-type": "application/json" },
     body: payload,
   });
 }

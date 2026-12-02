@@ -83,7 +83,7 @@ jobs:
             yes=(--yes)
           fi
           set +e
-          ./node_modules/.bin/tsx apps/proofsilo/sponsor/recover.ts \
+          ./node_modules/.bin/tsx apps/provenstorage/sponsor/recover.ts \
             --factory "$FACTORY" \
             --hand-beacon "$NEW_OWNER" \
             "${yes[@]+"${yes[@]}"}" \

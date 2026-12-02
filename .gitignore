@@ -9,8 +9,8 @@ contracts/out/
 contracts/cache/
 contracts/broadcast/
 coverage/
-apps/proofsilo/test-results/
-apps/proofsilo/playwright-report/
-apps/proofsilo/blob-report/
-apps/proofsilo/sponsor/sponsor-state*.json
-apps/proofsilo/sponsor/.wrangler/
+apps/provenstorage/test-results/
+apps/provenstorage/playwright-report/
+apps/provenstorage/blob-report/
+apps/provenstorage/sponsor/sponsor-state*.json
+apps/provenstorage/sponsor/.wrangler/
