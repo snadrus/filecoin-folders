@@ -1,4 +1,4 @@
-/** Share/wallet links: trefolder.scionbase.ai (formerly fifolders) is mainnet; cal.scionbase.ai is Calibration. */
+/** Share/wallet links: proofsilo.scionbase.ai (formerly trefolder, fifolders) is mainnet; cal.scionbase.ai is Calibration. */
 (function (root) {
   function shareOrWalletRedirectUrl(href) {
     var u;
@@ -15,12 +15,12 @@
     if (chain && chain !== "calibration" && chain !== "mainnet") return null;
     var network = chain === "mainnet" ? "mainnet" : "calibration";
     var host = u.hostname.toLowerCase();
-    if ((host === "trefolder.scionbase.ai" || host === "fifolders.scionbase.ai") && network === "calibration") {
+    if ((host === "proofsilo.scionbase.ai" || host === "trefolder.scionbase.ai" || host === "trefolders.scionbase.ai" || host === "fifolders.scionbase.ai") && network === "calibration") {
       u.hostname = "cal.scionbase.ai";
       return u.href;
     }
     if (host === "cal.scionbase.ai" && network === "mainnet") {
-      u.hostname = "trefolder.scionbase.ai";
+      u.hostname = "proofsilo.scionbase.ai";
       return u.href;
     }
     return null;

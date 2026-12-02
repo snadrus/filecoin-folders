@@ -29,6 +29,6 @@ describe("people", () => {
     expect(suggest("zz", { kv: s })).toEqual([]);
     const d = details(bea, s)!;
     expect(d).toMatchObject({ name: "Bea Arthur", bio: "PM", sharedClubs: ["Acme"], contactLabel: "Slack · acme.slack.com", hasIdentity: true });
-    expect(personUrl(bea, "https://trefolder.scionbase.ai/trepen/#d")).toBe(`https://trefolder.scionbase.ai/person/?id=${bea}`);
+    expect(personUrl(bea, "https://proofsilo.scionbase.ai/trepen/#d")).toBe(`https://proofsilo.scionbase.ai/person/?id=${bea}`);
   });
 });

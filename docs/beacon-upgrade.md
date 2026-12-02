@@ -2,7 +2,7 @@
 
 ## V3 (pending: Ledger must sign)
 
-Prefer signing from [ProofDeploy Approvals](https://trefolder.scionbase.ai/proofdeploy/#approvals) (see `apps/proofsilo/README.md`, `deployments/pending-approvals-<network>.json`). The checked-in mainnet `upgradeTo(0x9AAa…c8ee)` entry is obsolete (wrong treasury, do not sign). Sign `upgradeTo(0xeC6178f4…b137)` instead; that implementation's TREASURY is the sponsor `0xa69A…08Db`.
+Prefer signing from [ProofDeploy Approvals](https://proofsilo.scionbase.ai/proofdeploy/#approvals) (see `apps/proofsilo/README.md`, `deployments/pending-approvals-<network>.json`). The checked-in mainnet `upgradeTo(0x9AAa…c8ee)` entry is obsolete (wrong treasury, do not sign). Sign `upgradeTo(0xeC6178f4…b137)` instead; that implementation's TREASURY is the sponsor `0xa69A…08Db`.
 
 `LockedSignerAccountV3` closes audit C1 and H3: no direct SessionKeyRegistry login by owner or session keys (an SP
 signer could otherwise bill Filecoin Pay), datasets only via `requestDataSet` at FWSS-approved providers, and an
@@ -46,7 +46,7 @@ cast send 0xbF8D1Ff1c632E953c52Cc4a7CdFD81E17374D9fA "upgradeTo(address)" 0x42bE
 | Calldata | `0x3659cfe6000000000000000000000000ec6178f4acd2ec41598f8c7d8b06340e8b79b137` |
 | Deploy tx | `0xde1a27a85306d04eebc7bc490c247097cd30c169fe845d8f8199b1fc9d5784b7` (29 Nov 2026, 10:49 AM CT, 0.000119771 FIL) |
 
-Sign `upgradeTo` and the two ready-spare `sweep`s from [ProofDeploy Approvals](https://trefolder.scionbase.ai/proofdeploy/#approvals), in that order, or:
+Sign `upgradeTo` and the two ready-spare `sweep`s from [ProofDeploy Approvals](https://proofsilo.scionbase.ai/proofdeploy/#approvals), in that order, or:
 
 ```sh
 cast send 0xcF97b581b8e6045173eeA187AbBAF87547e19EC1 "upgradeTo(address)" 0xeC6178f4aCd2Ec41598F8C7D8b06340e8b79b137 \

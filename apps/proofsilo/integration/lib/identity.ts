@@ -61,7 +61,7 @@ export function passkeyIdentity(): TestIdentity & { x: Hex; y: Hex; credentialId
     const authenticatorData = new Uint8Array(37);
     authenticatorData.set(createHash("sha256").update("scionbase.ai").digest(), 0);
     authenticatorData[32] = 0x05; // UP | UV
-    const clientDataJSON = JSON.stringify({ type: "webauthn.get", challenge: b64url(Buffer.from(challenge.slice(2), "hex")), origin: "https://trefolder.scionbase.ai", crossOrigin: false });
+    const clientDataJSON = JSON.stringify({ type: "webauthn.get", challenge: b64url(Buffer.from(challenge.slice(2), "hex")), origin: "https://proofsilo.scionbase.ai", crossOrigin: false });
     const message = Buffer.concat([authenticatorData, createHash("sha256").update(clientDataJSON).digest()]);
     const digest = createHash("sha256").update(message).digest();
     const sig = p256.sign(digest, secret, { lowS: true, prehash: false });

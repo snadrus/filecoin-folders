@@ -7,6 +7,7 @@ display_information:
   background_color: "#1a73e8"
 oauth_config:
   redirect_urls:
+    - https://proofsilo.scionbase.ai/slack/callback/
     - https://trefolder.scionbase.ai/slack/callback/
     - http://localhost:4173/slack/callback/
     - http://127.0.0.1:8791/slack/callback/

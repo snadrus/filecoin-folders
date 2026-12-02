@@ -89,7 +89,7 @@ jobs:
         run: |
           pnpm --filter proofsilo build
           node scripts/stage-editors.mjs collab-edit/p2p/dist
-          printf '%s\n' 'trefolder.scionbase.ai' > apps/proofsilo/dist/CNAME
+          printf '%s\n' 'proofsilo.scionbase.ai' > apps/proofsilo/dist/CNAME
           node scripts/verify-pages-dist.mjs apps/proofsilo/dist
           rm -rf "$RUNNER_TEMP/trefolders-mainnet-dist"
           cp -a apps/proofsilo/dist "$RUNNER_TEMP/trefolders-mainnet-dist"
@@ -167,11 +167,11 @@ jobs:
       - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
         with:
           node-version: 22
-      - name: Deploy trefolder.scionbase.ai
+      - name: Deploy proofsilo.scionbase.ai
         env:
           CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
           CLOUDFLARE_ACCOUNT_ID: b10ebe4ff9e05d7cca47b48a805b828f
         run: |
           npx wrangler@4 pages deploy mainnet-site --project-name trefolders-mainnet --branch main --commit-dirty=true
-          # trefolder.scionbase.ai is attached once via the Pages domains API (wrangler 4 has no `pages domain add`).
-          # fifolders.scionbase.ai is 301'd to it by the fifolders-redirect Worker route (apps/proofsilo/redirect).
+          # proofsilo.scionbase.ai is attached once via the Pages domains API (wrangler 4 has no `pages domain add`).
+          # trefolder, trefolders and fifolders.scionbase.ai 301 to it via the fifolders-redirect Worker routes (apps/proofsilo/redirect).

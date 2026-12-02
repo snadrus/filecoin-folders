@@ -14,7 +14,7 @@ export const LIMITED_WALLET_CHANNEL = "limited-wallet" as const;
 export const LIMITED_WALLET_PROTOCOL = 1 as const;
 
 /** @deprecated Use {@link defaultLimitedWalletUrl}. Kept as the historic production URL. */
-export const DEFAULT_LIMITED_WALLET_URL = "https://trefolder.scionbase.ai/wallet/";
+export const DEFAULT_LIMITED_WALLET_URL = "https://proofsilo.scionbase.ai/wallet/";
 
 /** Wallet page for this build's network. Same-origin on *.scionbase.ai; mainnet sets ?chain=mainnet so the cal redirect is skipped. */
 export function defaultLimitedWalletUrl(): string {
@@ -26,12 +26,12 @@ export function defaultLimitedWalletUrl(): string {
     if (here && (host === "scionbase.ai" || host.endsWith(".scionbase.ai"))) {
       url = new URL("/wallet/", here);
     } else if (chain === "mainnet") {
-      url = new URL("https://trefolder.scionbase.ai/wallet/");
+      url = new URL("https://proofsilo.scionbase.ai/wallet/");
     } else {
       url = new URL("https://cal.scionbase.ai/wallet/");
     }
   } catch {
-    url = new URL(chain === "mainnet" ? "https://trefolder.scionbase.ai/wallet/" : "https://cal.scionbase.ai/wallet/");
+    url = new URL(chain === "mainnet" ? "https://proofsilo.scionbase.ai/wallet/" : "https://cal.scionbase.ai/wallet/");
   }
   if (!url.pathname.endsWith("/")) url.pathname += "/";
   if (chain === "mainnet") url.searchParams.set("chain", "mainnet");

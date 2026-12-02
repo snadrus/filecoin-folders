@@ -9,7 +9,7 @@ export function sharePageBase(base: string, chain?: "calibration" | "mainnet"): 
   } catch {
     /* fall through */
   }
-  const origin = chain === "mainnet" ? "https://trefolder.scionbase.ai/share/" : "https://cal.scionbase.ai/share/";
+  const origin = chain === "mainnet" ? "https://proofsilo.scionbase.ai/share/" : "https://cal.scionbase.ai/share/";
   return new URL(origin);
 }
 

@@ -3,7 +3,7 @@ import { parseShare, shareChainMismatch, shareMismatchHtml, sharePageHtml, share
 
 describe("guest share page (Andy decision 4)", () => {
   it("round-trips name, size and owner and shows Open/Download", () => {
-    const url = sharePageUrl("https://trefolder.scionbase.ai/", { name: "Trip plan.pdf", cid: "bafybeigdyrzt5sfp7udm7hu76uh7y26nf3efuylqabf3oclgtqy55fbzdi", size: 2048, owner: "0x2d63000000000000000000000000000000000001", chain: "calibration" });
+    const url = sharePageUrl("https://proofsilo.scionbase.ai/", { name: "Trip plan.pdf", cid: "bafybeigdyrzt5sfp7udm7hu76uh7y26nf3efuylqabf3oclgtqy55fbzdi", size: 2048, owner: "0x2d63000000000000000000000000000000000001", chain: "calibration" });
     expect(url).toMatch(/^https:\/\/cal\.scionbase\.ai\/share\/\?cid=/);
     expect(url).toContain("chain=calibration");
     const p = parseShare(new URL(url).search)!;
@@ -28,9 +28,9 @@ describe("guest share page (Andy decision 4)", () => {
 describe("share network isolation", () => {
   afterEach(() => vi.unstubAllEnvs());
 
-  it("rewrites a mainnet share on cal.scionbase.ai to trefolder", () => {
+  it("rewrites a mainnet share on cal.scionbase.ai to proofsilo", () => {
     const url = sharePageUrl("https://cal.scionbase.ai/", { name: "a.bin", cid: "bafybeigdyrzt5sfp7udm7hu76uh7y26nf3efuylqabf3oclgtqy55fbzdi", chain: "mainnet" });
-    expect(url).toMatch(/^https:\/\/trefolder\.scionbase\.ai\/share\//);
+    expect(url).toMatch(/^https:\/\/proofsilo\.scionbase\.ai\/share\//);
     expect(url).toContain("chain=mainnet");
   });
 
@@ -40,6 +40,6 @@ describe("share network isolation", () => {
     expect(shareChainMismatch("mainnet")).toBe(false);
     vi.stubEnv("VITE_NETWORK", "calibration");
     expect(shareChainMismatch("mainnet")).toBe(true);
-    expect(shareMismatchHtml("mainnet", "https://trefolder.scionbase.ai/share/?chain=mainnet")).toContain("data-testid=\"share-network-mismatch\"");
+    expect(shareMismatchHtml("mainnet", "https://proofsilo.scionbase.ai/share/?chain=mainnet")).toContain("data-testid=\"share-network-mismatch\"");
   });
 });

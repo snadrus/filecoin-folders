@@ -1,7 +1,9 @@
-/** Share/wallet links belong on the host for their chain: trefolder = mainnet, cal.scionbase.ai = Calibration. */
-export const PROD_APP_HOST = "trefolder.scionbase.ai";
-/** Former mainnet host; Cloudflare 301s it to {@link PROD_APP_HOST}, but old pages/links are still treated as mainnet. */
+/** Share/wallet links belong on the host for their chain: proofsilo = mainnet, cal.scionbase.ai = Calibration. */
+export const PROD_APP_HOST = "proofsilo.scionbase.ai";
+/** Oldest former mainnet host; Cloudflare 301s it to {@link PROD_APP_HOST}, but old pages/links are still treated as mainnet. */
 export const LEGACY_PROD_APP_HOST = "fifolders.scionbase.ai";
+/** Every former mainnet host (each 301s to {@link PROD_APP_HOST}). */
+export const LEGACY_PROD_APP_HOSTS = ["trefolder.scionbase.ai", "trefolders.scionbase.ai", LEGACY_PROD_APP_HOST] as const;
 export const CAL_APP_HOST = "cal.scionbase.ai";
 export const CAL_SPONSOR_HOST = "fast-cal.scionbase.ai";
 export const PROD_SPONSOR_HOST = "fast.scionbase.ai";
@@ -26,8 +28,8 @@ export function hostForChain(chain: ShareChain): string {
 
 /**
  * If this share/wallet URL is on the wrong production host for its `chain` param, the URL to replace it with.
- * Legacy Calibration links on the mainnet host (trefolder, or the old fifolders; missing or chain=calibration) go to
- * cal.scionbase.ai. Mainnet links on cal.scionbase.ai go to trefolder.scionbase.ai.
+ * Legacy Calibration links on the mainnet host (proofsilo, or the old trefolder/fifolders; missing or chain=calibration) go to
+ * cal.scionbase.ai. Mainnet links on cal.scionbase.ai go to proofsilo.scionbase.ai.
  */
 export function shareOrWalletRedirectUrl(href: string): string | null {
   let url: URL;
@@ -40,7 +42,7 @@ export function shareOrWalletRedirectUrl(href: string): string | null {
   const chain = chainParamOf(url);
   if (!chain) return null;
   const host = url.hostname.toLowerCase();
-  if ((host === PROD_APP_HOST || host === LEGACY_PROD_APP_HOST) && chain === "calibration") {
+  if ((host === PROD_APP_HOST || (LEGACY_PROD_APP_HOSTS as readonly string[]).includes(host)) && chain === "calibration") {
     url.hostname = CAL_APP_HOST;
     return url.href;
   }

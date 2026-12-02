@@ -19,23 +19,25 @@ describe("shareOrWalletRedirectUrl", () => {
     );
   });
 
-  it("still treats the old fifolders host as mainnet (301 target lands on trefolder)", () => {
+  it("still treats the old fifolders host as mainnet (it 301s to proofsilo)", () => {
     expect(shareOrWalletRedirectUrl("https://fifolders.scionbase.ai/share/?cid=abc#frag")).toBe("https://cal.scionbase.ai/share/?cid=abc#frag");
     expect(shareOrWalletRedirectUrl("https://fifolders.scionbase.ai/wallet/?chain=mainnet")).toBeNull();
   });
 
-  it("sends mainnet share and wallet links from cal to trefolder", () => {
+  it("sends mainnet share and wallet links from cal to proofsilo", () => {
     expect(shareOrWalletRedirectUrl("https://cal.scionbase.ai/share/?cid=abc&chain=mainnet#h")).toBe(
-      "https://trefolder.scionbase.ai/share/?cid=abc&chain=mainnet#h",
+      "https://proofsilo.scionbase.ai/share/?cid=abc&chain=mainnet#h",
     );
     expect(shareOrWalletRedirectUrl("https://cal.scionbase.ai/wallet/?chain=mainnet&role=iframe")).toBe(
-      "https://trefolder.scionbase.ai/wallet/?chain=mainnet&role=iframe",
+      "https://proofsilo.scionbase.ai/wallet/?chain=mainnet&role=iframe",
     );
   });
 
   it("leaves matching hosts, other origins, and unknown chain values alone", () => {
     expect(shareOrWalletRedirectUrl("https://trefolder.scionbase.ai/share/?cid=abc&chain=mainnet#h")).toBeNull();
     expect(shareOrWalletRedirectUrl("https://trefolder.scionbase.ai/wallet/?chain=mainnet")).toBeNull();
+    expect(shareOrWalletRedirectUrl("https://proofsilo.scionbase.ai/share/?cid=abc&chain=mainnet#h")).toBeNull();
+    expect(shareOrWalletRedirectUrl("https://proofsilo.scionbase.ai/share/?cid=abc")).toBe("https://cal.scionbase.ai/share/?cid=abc");
     expect(shareOrWalletRedirectUrl("https://cal.scionbase.ai/share/?cid=abc")).toBeNull();
     expect(shareOrWalletRedirectUrl("https://cal.scionbase.ai/wallet/?role=iframe")).toBeNull();
     expect(shareOrWalletRedirectUrl("https://trefolder.scionbase.ai/")).toBeNull();
@@ -52,7 +54,7 @@ describe("shareOrWalletRedirectUrl", () => {
       "https://cal.scionbase.ai/share/?cid=abc",
     );
     expect(sandbox.shareOrWalletRedirectUrl!("https://cal.scionbase.ai/share/?cid=abc&chain=mainnet")).toBe(
-      "https://trefolder.scionbase.ai/share/?cid=abc&chain=mainnet",
+      "https://proofsilo.scionbase.ai/share/?cid=abc&chain=mainnet",
     );
     expect(sandbox.shareOrWalletRedirectUrl!("https://trefolder.scionbase.ai/wallet/?chain=mainnet")).toBeNull();
   });

@@ -46,7 +46,7 @@ export function sharePageUrl(base: string, file: { name: string; cid?: string; s
     url = new URL("share/", base);
     if (!/^https?:$/.test(url.protocol)) throw new Error("not http");
   } catch {
-    url = new URL(chain === "mainnet" ? "https://trefolder.scionbase.ai/share/" : "https://cal.scionbase.ai/share/");
+    url = new URL(chain === "mainnet" ? "https://proofsilo.scionbase.ai/share/" : "https://cal.scionbase.ai/share/");
   }
   if (file.cid) url.searchParams.set("cid", file.cid);
   if (file.direct) url.searchParams.set("src", file.direct);

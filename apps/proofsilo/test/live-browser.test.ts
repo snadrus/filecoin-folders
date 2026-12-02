@@ -38,9 +38,9 @@ describe("live browser network settings (r5s harness)", () => {
     expect(ok.origin).toBe("https://cal.scionbase.ai");
     expect(ok.pathname).toBe("/share/");
     expect(ok.hash).toBe("#secret-key");
-    expect(() => assertCalibrationShareUrl("https://trefolder.scionbase.ai/share/#secret-key")).toThrow(/mainnet host/);
+    expect(() => assertCalibrationShareUrl("https://proofsilo.scionbase.ai/share/#secret-key")).toThrow(/mainnet host/);
     try {
-      assertCalibrationShareUrl("https://trefolder.scionbase.ai/share/#secret-key");
+      assertCalibrationShareUrl("https://proofsilo.scionbase.ai/share/#secret-key");
     } catch (error) {
       expect((error as Error).message).not.toContain("secret-key");
     }

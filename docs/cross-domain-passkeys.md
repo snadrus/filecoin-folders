@@ -1,12 +1,12 @@
 # Cross-domain passkeys for the limited wallet
 
-The limited-wallet client lives in `@proofsilo/sponsored-client` (there is no separate `limited_wallet` package). Passkeys own a `LockedSignerAccount`. They must work from any dApp origin, not only `trefolder.scionbase.ai`.
+The limited-wallet client lives in `@proofsilo/sponsored-client` (there is no separate `limited_wallet` package). Passkeys own a `LockedSignerAccount`. They must work from any dApp origin, not only `proofsilo.scionbase.ai`.
 
 Re-enrollment is expected: there are no production users yet, and earlier passkeys were created without an `rp.id`, so the browser bound them to the exact hostname (`trefolder.scionbase.ai`).
 
 ## Binding behavior
 
-`packages/sponsored-client/src/passkey.ts` now sets `rp.id` to `scionbase.ai` whenever the page itself is on `scionbase.ai` or a subdomain. That is a valid RP ID for `trefolder.scionbase.ai`, `cal.scionbase.ai`, `wallet.scionbase.ai`, and any future scionbase.ai host. Localhost and other dev hosts omit `rp.id` (using `scionbase.ai` there would throw a `SecurityError`).
+`packages/sponsored-client/src/passkey.ts` now sets `rp.id` to `scionbase.ai` whenever the page itself is on `scionbase.ai` or a subdomain. That is a valid RP ID for `proofsilo.scionbase.ai`, `trefolder.scionbase.ai`, `cal.scionbase.ai`, `wallet.scionbase.ai`, and any future scionbase.ai host. Localhost and other dev hosts omit `rp.id` (using `scionbase.ai` there would throw a `SecurityError`).
 
 The sponsor (`apps/proofsilo/sponsor/auth.ts`) and `LockedSignerAccount` still check only the WebAuthn type, the challenge, the user-present flag, and the P-256 signature. They do not check `origin` or `rpIdHash`. A signature produced on any origin would verify on chain. The browser, not the contract, is what stops a foreign page from minting that signature: it will only offer a passkey whose RP ID matches the current document.
 
@@ -81,7 +81,7 @@ import {
 
 // Third-party dApp (any origin):
 const passkeys = connectLimitedWallet({
-  walletUrl: "https://trefolder.scionbase.ai/wallet/?chain=mainnet", // or https://cal.scionbase.ai/wallet/ on Calibration
+  walletUrl: "https://proofsilo.scionbase.ai/wallet/?chain=mainnet", // or https://cal.scionbase.ai/wallet/ on Calibration
   onPopupBlocked: (retry) => showOpenWalletButton(retry),
 });
 const key = await passkeys.create("Ada");
@@ -100,7 +100,7 @@ The postMessage protocol (`limited-wallet`, `v: 1`) is in `packages/sponsored-cl
 - Requests carry a random `requestId`. Results with the wrong origin or id are ignored.
 - The wallet replies `need-popup` without prompting if Permissions Policy would reject `create` / `get` in the iframe.
 
-The mainnet wallet page ships at `https://trefolder.scionbase.ai/wallet/?chain=mainnet`. Calibration uses `https://cal.scionbase.ai/wallet/`. Legacy fifolders share and wallet links with no `chain` param (or `chain=calibration`) redirect to cal.scionbase.ai, keeping path, query and hash. A later dedicated host such as `wallet.scionbase.ai` can serve the same page without re-enrollment, because the RP ID is already `scionbase.ai`.
+The mainnet wallet page ships at `https://proofsilo.scionbase.ai/wallet/?chain=mainnet` (the old `trefolder.scionbase.ai/wallet/` 301s there). Calibration uses `https://cal.scionbase.ai/wallet/`. Legacy fifolders share and wallet links with no `chain` param (or `chain=calibration`) redirect to cal.scionbase.ai, keeping path, query and hash. A later dedicated host such as `wallet.scionbase.ai` can serve the same page without re-enrollment, because the RP ID is already `scionbase.ai`.
 
 ## Tests
 

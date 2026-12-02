@@ -31,7 +31,7 @@ export function notifyConfig(): NotifyConfig {
   } catch {
     /* ignore */
   }
-  const origin = (globalThis as { location?: Location }).location?.origin ?? "https://trefolder.scionbase.ai";
+  const origin = (globalThis as { location?: Location }).location?.origin ?? "https://proofsilo.scionbase.ai";
   return {
     slackClientId: overrides.slackClientId ?? g.slackClientId ?? (stored || SLACK_CLIENT_ID),
     slackRedirectUri: overrides.slackRedirectUri ?? g.slackRedirectUri ?? `${origin}/slack/callback/`,

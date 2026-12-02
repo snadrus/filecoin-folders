@@ -3,4 +3,8 @@ name = "fifolders-redirect"
 main = "worker.js"
 compatibility_date = "2026-11-01"
 workers_dev = false
-routes = [{ pattern = "fifolders.scionbase.ai/*", zone_name = "scionbase.ai" }]
+routes = [
+  { pattern = "fifolders.scionbase.ai/*", zone_name = "scionbase.ai" },
+  { pattern = "trefolder.scionbase.ai/*", zone_name = "scionbase.ai" },
+  { pattern = "trefolders.scionbase.ai/*", zone_name = "scionbase.ai" },
+]
