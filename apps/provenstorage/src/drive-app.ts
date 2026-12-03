@@ -1772,6 +1772,7 @@ export class DriveApp {
       this.accountMenu = true;
       this.newMenu = false;
       this.render();
+      if (this.toolsMenu) this.root?.querySelector("[data-testid=tools-menu]")?.scrollIntoView({ block: "nearest" });
       return;
     }
     if (action === "costs-close") {

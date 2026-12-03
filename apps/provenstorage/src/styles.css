@@ -580,13 +580,10 @@ a.place { text-decoration: none; font-size: 14px; }
 .tools-slot { position: relative; margin-top: 8px; }
 .tools-slot > button { width: 100%; }
 .tools-menu {
-  position: absolute;
-  left: 0;
-  right: 0;
-  top: calc(100% + 4px);
-  z-index: 6;
+  position: relative;
   width: auto;
   max-width: 100%;
+  margin-top: 8px;
   padding: 10px;
   box-sizing: border-box;
 }
