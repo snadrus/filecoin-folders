@@ -31,10 +31,6 @@ export function isTxHash(value: string | null | undefined): value is string {
   return Boolean(value && HEX.test(value));
 }
 
-function elapsedDetail(created: number, now: number): string {
-  const sec = Math.max(0, Math.round((now - created) / 1000));
-  return `${sec}s elapsed (Filecoin is about 30s per block).`;
-}
 
 function creditHashes(credit: CreditSnap | undefined): string[] {
   if (!credit) return [];
@@ -66,7 +62,7 @@ export async function resolveActivityOp(
 ): Promise<ResolveOutcome> {
   const now = (deps.now ?? Date.now)();
   const timeoutMs = deps.timeoutMs ?? ACTIVITY_RESOLVE_TIMEOUT_MS;
-  const detail = elapsedDetail(op.created, now);
+  const detail = elapsedDetailFor(op.created, now);
 
   let credit: CreditSnap | undefined;
   const mayUseCredit = op.kind === "handover" || op.kind === "session" || !op.txHash;
@@ -109,6 +105,11 @@ export async function resolveActivityOp(
   return { kind: "progress", detail };
 }
 
+export function elapsedDetailFor(created: number, now = Date.now()): string {
+  const sec = Math.max(0, Math.round((now - created) / 1000));
+  return `${sec}s elapsed (Filecoin is about 30s per block).`;
+}
+
 export function startActivityWatch(opts: {
   intervalMs?: number;
   autostart?: boolean;
@@ -121,6 +122,15 @@ export function startActivityWatch(opts: {
 }): { stop: () => void; tick: () => Promise<void> } {
   let stopped = false;
   let inFlight: Promise<void> | null = null;
+  const pulseElapsed = () => {
+    if (stopped) return;
+    const now = (opts.now ?? Date.now)();
+    for (const op of opts.load()) {
+      if (op.status === "error" || op.status === "done") continue;
+      if (op.status !== "sent" && op.status !== "pending" && op.status !== "retrying") continue;
+      opts.apply(op.id, { kind: "progress", detail: elapsedDetailFor(op.created, now) });
+    }
+  };
   const tick = async () => {
     if (stopped) return;
     for (const op of opts.load()) {
@@ -133,7 +143,9 @@ export function startActivityWatch(opts: {
     }
   };
   const run = () => {
-    if (inFlight || stopped) return;
+    if (stopped) return;
+    pulseElapsed();
+    if (inFlight) return;
     inFlight = tick()
       .catch(() => undefined)
       .finally(() => {

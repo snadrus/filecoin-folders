@@ -2625,6 +2625,12 @@ export class DriveApp {
       if (this.#doneAt.has(op.id)) continue;
       this.finishOp(op.id);
     }
+    // Sign-in already saved a usable session; don't leave "Authorize this browser" on Sent.
+    if (this.panel?.sessionReady) {
+      for (const op of loadOps()) {
+        if (op.id === "chain:session" && op.status !== "error") this.finishOp(op.id);
+      }
+    }
   }
 
   private applyActivityOutcome(id: string, out: ResolveOutcome): void {

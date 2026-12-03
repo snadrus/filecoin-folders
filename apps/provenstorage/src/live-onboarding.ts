@@ -1515,6 +1515,7 @@ export function createLiveOnboarding(options: LiveOnboardingOptions = {}): Onboa
     // provider verifies on chain wait for it (gateWrites); a revert drops the key again.
     saveSession({ v: 1, chainId: chain.id, root: account, privateKey, sessionAddress, expiry: expiresAt.toString() });
     rememberLogin({ chainId: chain.id, root: account, sessionAddress });
+    if (hash) report?.({ flow: "session", phase: "submitted", hash });
     const landing = (async () => {
       try {
         const receipt = await watchReceipt(choice, hash!, "session", report);
@@ -1528,7 +1529,9 @@ export function createLiveOnboarding(options: LiveOnboardingOptions = {}): Onboa
         }
         report?.({ flow: "session", phase: "done", hash });
       } catch {
-        // Not confirmed in time: the sponsor keeps retrying; the next write or reload re-checks on chain.
+        // Don't leave the activity row spinning: the in-tab receipt watch will still confirm if the
+        // tx lands, or flip to Retry after the 10-minute bound. Drive stays usable (session already saved).
+        report?.({ flow: "session", phase: "confirming", ...(hash ? { hash } : {}) });
       } finally {
         sessionLanding.delete(sessionAddress.toLowerCase());
       }
