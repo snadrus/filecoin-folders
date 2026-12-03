@@ -135,6 +135,7 @@ describe("gas budget", () => {
       SPONSOR_GAS_TX_MAX_FEE_FIL: "1",
       SPONSOR_GAS_FIL_FLOOR_FIL: "0",
     });
+    expect(limitsFromEnv({}).sessionCallDailyWei).toBe(10n ** 17n); // 0.1 FIL default
     expect(lifetimeCapWei(0, life)).toBe(10n ** 15n);
     expect(lifetimeCapWei(3, life)).toBe(7n * 10n ** 15n);
     const s4 = emptyGasState();
@@ -231,14 +232,14 @@ describe("gas budget", () => {
   });
 });
 
-describe("session allowlist gas accounting", () => {
+describe("session-call gas accounting", () => {
   const roomy = limitsFromEnv({
     SPONSOR_GAS_HOURLY_FIL: "10",
     SPONSOR_GAS_BURST_FIL: "10",
     SPONSOR_GAS_DAILY_FIL: "0.05",
     SPONSOR_GAS_LIFETIME_BASE_FIL: "0.001",
     SPONSOR_GAS_SESSION_DAILY_FIL: "0.02",
-    SPONSOR_GAS_ALLOWLIST_DAILY_FIL: "1",
+    SPONSOR_GAS_SESSION_CALL_DAILY_FIL: "1",
     SPONSOR_GAS_TX_MAX_FEE_FIL: "1",
     SPONSOR_GAS_FIL_FLOOR_FIL: "0",
     SPONSOR_GAS_IP_HOURLY_FIL: "10",
@@ -253,15 +254,15 @@ describe("session allowlist gas accounting", () => {
     return undefined;
   };
 
-  it("allowlisted calls skip the lifetime cap and the owner daily cap, up to the per-day backstop", () => {
+  it("session calls skip the lifetime cap and the owner daily cap, up to the per-day backstop", () => {
     const state = emptyGasState();
     reserveGas(state, roomy, { ...base, costWei: 10n ** 15n, reservationId: "o1" });
     settleGas(state, "o1", 10n ** 15n);
     // Owner-signed: the lifetime cap is spent.
     expect(limit(() => reserveGas(state, roomy, { ...base, costWei: 10n ** 16n, reservationId: "o2" }))).toBe("lifetime");
-    // Allowlisted session call: unaffected by it, and by the 0.02/day per-session rule.
+    // Session call: unaffected by it, and by the 0.02/day per-session rule.
     for (let i = 0; i < 5; i += 1) {
-      reserveGas(state, roomy, { ...base, costWei: 10n ** 17n, reservationId: `a${i}`, allowlisted: true, sessionKey: "0xkey" });
+      reserveGas(state, roomy, { ...base, costWei: 10n ** 17n, reservationId: `a${i}`, sessionCall: true, sessionKey: "0xkey" });
       settleGas(state, `a${i}`, 10n ** 17n);
     }
     const row = state.accounts["0xabc"]! as { dayUsed: string; allowDayUsed?: string; allowLife?: string; life?: string };
@@ -270,20 +271,20 @@ describe("session allowlist gas accounting", () => {
     expect(row.allowDayUsed).toBe((5n * 10n ** 17n).toString());
     expect(row.allowLife).toBe((5n * 10n ** 17n).toString());
     // The much higher per-day backstop is the only cumulative cap left.
-    reserveGas(state, roomy, { ...base, costWei: 4n * 10n ** 17n, reservationId: "a5", allowlisted: true, sessionKey: "0xkey" });
-    expect(limit(() => reserveGas(state, roomy, { ...base, costWei: 2n * 10n ** 17n, reservationId: "a6", allowlisted: true, sessionKey: "0xkey" }))).toBe("daily");
+    reserveGas(state, roomy, { ...base, costWei: 4n * 10n ** 17n, reservationId: "a5", sessionCall: true, sessionKey: "0xkey" });
+    expect(limit(() => reserveGas(state, roomy, { ...base, costWei: 2n * 10n ** 17n, reservationId: "a6", sessionCall: true, sessionKey: "0xkey" }))).toBe("daily");
     releaseGas(state, "a5");
     expect(state.accounts["0xabc"]!.allowReserved).toBe("0");
   });
 
-  it("still enforces hourly, per-tx fee and per-IP limits on allowlisted calls", () => {
+  it("still enforces hourly, per-tx fee and per-IP limits on session calls", () => {
     const tight = limitsFromEnv({ SPONSOR_GAS_HOURLY_FIL: "0.001", SPONSOR_GAS_BURST_FIL: "0.001", SPONSOR_GAS_TX_MAX_FEE_FIL: "0.0005", SPONSOR_GAS_FIL_FLOOR_FIL: "0", SPONSOR_GAS_IP_HOURLY_FIL: "0.0007" });
     const state = emptyGasState();
-    expect(limit(() => reserveGas(state, tight, { ...base, costWei: 10n ** 15n, reservationId: "t1", allowlisted: true }))).toBe("tx-fee");
-    expect(limit(() => reserveGas(state, tight, { ...base, costWei: 4n * 10n ** 14n, reservationId: "t2", allowlisted: true, ip: "1.2.3.4" }))).toBeUndefined();
-    expect(limit(() => reserveGas(state, tight, { ...base, costWei: 4n * 10n ** 14n, reservationId: "t3", allowlisted: true, ip: "1.2.3.4" }))).toBe("ip");
-    expect(limit(() => reserveGas(state, tight, { ...base, costWei: 4n * 10n ** 14n, reservationId: "t4", allowlisted: true }))).toBeUndefined();
-    expect(limit(() => reserveGas(state, tight, { ...base, costWei: 4n * 10n ** 14n, reservationId: "t5", allowlisted: true }))).toBe("hourly");
+    expect(limit(() => reserveGas(state, tight, { ...base, costWei: 10n ** 15n, reservationId: "t1", sessionCall: true }))).toBe("tx-fee");
+    expect(limit(() => reserveGas(state, tight, { ...base, costWei: 4n * 10n ** 14n, reservationId: "t2", sessionCall: true, ip: "1.2.3.4" }))).toBeUndefined();
+    expect(limit(() => reserveGas(state, tight, { ...base, costWei: 4n * 10n ** 14n, reservationId: "t3", sessionCall: true, ip: "1.2.3.4" }))).toBe("ip");
+    expect(limit(() => reserveGas(state, tight, { ...base, costWei: 4n * 10n ** 14n, reservationId: "t4", sessionCall: true }))).toBeUndefined();
+    expect(limit(() => reserveGas(state, tight, { ...base, costWei: 4n * 10n ** 14n, reservationId: "t5", sessionCall: true }))).toBe("hourly");
   });
 
   it("clears the stored lifetime counters exactly once", () => {

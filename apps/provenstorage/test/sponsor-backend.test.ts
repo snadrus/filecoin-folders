@@ -10,7 +10,7 @@ import { createSponsor, type SponsorConfig } from "../sponsor/server.js";
 import { type AlertThresholds } from "../sponsor/balance-alerts.js";
 import { DEFAULT_PRICING, creditFor, minChargeCents, poolTopUp, pricingFromEnv, stripeFeeModelCents, usdfcForCents } from "../sponsor/pricing.js";
 import { isPoolPlaceholderMetadata, parseDatasetRequestMetadata, poolPrivateMetadata } from "../sponsor/private-dataset.js";
-import { CALIBRATION_REGISTRY_V1, CALIBRATION_REGISTRY_V2, MAINNET_REGISTRY_V2, folderRegistryV2Abi } from "fil-folders";
+import { folderRegistryV2Abi } from "fil-folders";
 import { lockedAccountAbi, lockedFactoryAbi } from "../src/sponsored-abi.js";
 import { assertLivemode, assertStripeMode, assertStripeObjectMode, assertStripeSecrets, stripeSignatureHeader, verifyStripeSignature } from "../sponsor/stripe.js";
 import { assertBodyMatchesNetwork, validateConfig } from "../sponsor/core.js";
@@ -821,12 +821,12 @@ describe("sponsor server (fake chain)", () => {
       expect(h.sends.slice(before).some((send) => (send as { gas?: bigint }).gas === 78_000_000n)).toBe(true);
     });
 
-    describe("session allowlist (no lifetime gas cap)", () => {
+    describe("session /execute policy (no lifetime gas cap)", () => {
       const FWSS_TEST = getAddress("0x0000000000000000000000000000000000000003");
       const USDFC_TEST = getAddress("0x0000000000000000000000000000000000000002");
+      const PAY_TEST = getAddress("0x0000000000000000000000000000000000000001");
       const RANDOM = getAddress("0x00000000000000000000000000000000000000ee");
       const TERMINATE = encodeFunctionData({ abi: parseAbi(["function terminateService(uint256)"]), functionName: "terminateService", args: [7n] });
-      const COMMIT_FOR = encodeFunctionData({ abi: folderRegistryV2Abi, functionName: "commitFor", args: [`0x${"aa".repeat(20)}`, `0x${"11".repeat(32)}`, `0x${"22".repeat(32)}`, `0x${"33".repeat(34)}`, 0n] as never });
       const TRANSFER = encodeFunctionData({ abi: parseAbi(["function transfer(address,uint256)"]), functionName: "transfer", args: [`0x${"bb".repeat(20)}`, 1n] });
       const APPROVE = encodeFunctionData({ abi: parseAbi(["function approve(address,uint256)"]), functionName: "approve", args: [`0x${"bb".repeat(20)}`, 1n] });
       const ADD_KEY = encodeFunctionData({ abi: lockedAccountAbi, functionName: "addSessionKey", args: [`0x${"cc".repeat(20)}`, BigInt(now() + 3600)] as never });
@@ -847,31 +847,20 @@ describe("sponsor server (fake chain)", () => {
         return { h, account, key };
       }
 
-      it("relays the allowlisted targets: registry commit/commitFor and FWSS terminateService", async () => {
+      it("relays any contract, including a random one, plus registry commit and FWSS terminateService", async () => {
         const { h, account, key } = await ready();
         expect((await call(h, account, key, REGISTRY, COMMIT_DATA)).status).toBe(200);
-        expect((await call(h, account, key, REGISTRY, COMMIT_FOR)).status).toBe(200);
         expect((await call(h, account, key, FWSS_TEST, TERMINATE)).status).toBe(200);
+        expect((await call(h, account, key, RANDOM, "0x12345678")).status).toBe(200);
+        expect((await call(h, account, key, RANDOM, COMMIT_DATA)).status).toBe(200);
       });
 
-      it("the published registries are allowlisted per network without any config", async () => {
-        const cal = await start({ pool: 1 });
-        const { account } = await paidAccount(cal);
-        const key = privateKeyToAccount(generatePrivateKey());
-        cal.chainSessions.set(`${account.toLowerCase()}:${key.address.toLowerCase()}`, BigInt(now() + 3600));
-        for (const registry of [CALIBRATION_REGISTRY_V1, CALIBRATION_REGISTRY_V2]) expect((await call(cal, account, key, registry, COMMIT_DATA)).status).toBe(200);
-        expect((await call(cal, account, key, MAINNET_REGISTRY_V2, COMMIT_DATA)).status).toBe(403);
-      });
-
-      it("refuses a random contract, the account itself, and non-commit registry/FWSS selectors, without sending", async () => {
+      it("refuses session-signed addSessionKey (owner-only) without sending", async () => {
         const { h, account, key } = await ready();
         const before = h.sends.length;
-        for (const [target, data] of [[RANDOM, COMMIT_DATA], [RANDOM, "0x12345678"], [account, ADD_KEY], [REGISTRY, "0x12345678"], [FWSS_TEST, "0x12345678"], [FWSS_TEST, COMMIT_DATA]] as const) {
-          const res = await call(h, account, key, target, data as Hex);
-          expect(res.status).toBe(403);
-          expect(res.json).toMatchObject({ code: "session_target_not_allowed" });
-          expect(String(res.json.error)).toMatch(/session keys may only call/);
-        }
+        const res = await call(h, account, key, account, ADD_KEY);
+        expect(res.status).toBe(403);
+        expect(res.json).toMatchObject({ code: "session_add_key_not_allowed" });
         expect(h.sends.length).toBe(before);
       });
 
@@ -879,32 +868,37 @@ describe("sponsor server (fake chain)", () => {
         const { h, account, key } = await ready();
         const before = h.sends.length;
         expect((await call(h, account, key, REGISTRY, COMMIT_DATA, 1n)).status).toBe(400);
-        for (const target of [USDFC_TEST, getAddress("0x0000000000000000000000000000000000000001")]) expect((await call(h, account, key, target, TRANSFER)).status).toBe(403);
-        // Fund selectors are refused even on an allowlisted target.
+        for (const target of [USDFC_TEST, PAY_TEST]) {
+          const res = await call(h, account, key, target, TRANSFER);
+          expect(res.status).toBe(403);
+          expect(String(res.json.error)).toMatch(/call not allowed/);
+        }
+        // Fund selectors are refused on any target, including a random contract or the registry.
         for (const data of [TRANSFER, APPROVE]) {
           expect((await call(h, account, key, REGISTRY, data)).status).toBe(403);
+          expect((await call(h, account, key, RANDOM, data)).status).toBe(403);
           expect((await call(h, account, key, FWSS_TEST, data)).status).toBe(403);
         }
         expect(h.sends.length).toBe(before);
       });
 
-      it("allowlisted session calls ignore the lifetime cap; owner-signed calls keep it", async () => {
+      it("session calls ignore the lifetime cap; owner-signed calls keep it", async () => {
         const { h, account, key } = await ready();
         const row = () => h.sponsor.state.gas!.budget.accounts[account.toLowerCase()] as { life?: string };
         await call(h, account, key, REGISTRY, COMMIT_DATA); // creates the account row
         row().life = (10n ** 20n).toString(); // far past any lifetime cap
         expect((await call(h, account, key, REGISTRY, COMMIT_DATA)).status).toBe(200);
-        expect((await call(h, account, key, FWSS_TEST, TERMINATE)).status).toBe(200);
-        const owner = await call(h, account, key, RANDOM, "0x12345678").then(() => h.post("/execute", { account, target: RANDOM, value: "0", data: "0x12345678", nonce: "1", deadline: String(now() + 600), signature: "0x1234" }));
+        expect((await call(h, account, key, RANDOM, "0x12345678")).status).toBe(200);
+        const owner = await h.post("/execute", { account, target: RANDOM, value: "0", data: "0x12345678", nonce: "1", deadline: String(now() + 600), signature: "0x1234" });
         expect(owner.status).toBe(429);
         expect(String(owner.json.error)).toMatch(/lifetime gas cap/);
       });
 
-      it("the per-day backstop for allowlisted calls still applies", async () => {
+      it("the 0.1 FIL per-day backstop for session calls still applies", async () => {
         const { h, account, key } = await ready();
-        await call(h, account, key, REGISTRY, COMMIT_DATA);
-        (h.sponsor.state.gas!.budget.accounts[account.toLowerCase()] as { allowDayUsed?: string }).allowDayUsed = (2n * 10n ** 18n).toString();
-        const res = await call(h, account, key, REGISTRY, COMMIT_DATA);
+        await call(h, account, key, RANDOM, "0x12345678");
+        (h.sponsor.state.gas!.budget.accounts[account.toLowerCase()] as { allowDayUsed?: string }).allowDayUsed = (2n * 10n ** 17n).toString(); // 0.2 FIL > 0.1 default
+        const res = await call(h, account, key, RANDOM, "0x12345678");
         expect(res.status).toBe(429);
         expect(String(res.json.error)).toMatch(/gas budget exceeded: daily/);
       });
@@ -915,7 +909,7 @@ describe("sponsor server (fake chain)", () => {
       const { user, account } = await paidAccount(h);
       const key = privateKeyToAccount(generatePrivateKey());
       const far = now() + 365 * 24 * 3600;
-      // Session-signed addSessionKey: relayed like any session call but never an owner grant.
+      // A session-signed call (even with addSessionKey calldata) is never recorded as an owner grant.
       const session = privateKeyToAccount(generatePrivateKey());
       const req = { ...(await sessionExec(account, session)), data: addKeyData(key.address, far) };
       await h.post("/execute", req);
@@ -995,7 +989,7 @@ describe("sponsor server (fake chain)", () => {
       await sponsor.settled();
     }
     expect(statuses).toEqual([200, 200, 200, 429]);
-    // Allowlisted session calls are metered per day (allowLife), never against the lifetime cap.
+    // Session calls are metered per day (allowLife), never against the lifetime cap.
     const row = sponsor.state.gas!.budget.accounts[account.toLowerCase()] as { life?: string; allowLife?: string };
     expect(BigInt(row.allowLife ?? "0")).toBeGreaterThan(0n);
     expect(BigInt(row.life ?? "0")).toBe(0n);
