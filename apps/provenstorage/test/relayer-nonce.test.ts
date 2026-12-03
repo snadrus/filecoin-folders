@@ -96,3 +96,21 @@ describe("sponsor relayer nonce handling", () => {
     expect(order).toEqual(["start1", "end1", "start2", "end2"]);
   });
 });
+
+import { countRefillBlockingFailures } from "../sponsor/pool-care.js";
+
+describe("pool refill pause", () => {
+  const now = Date.parse("2026-12-03T06:00:00Z");
+  const recent = "2026-12-03T04:00:00Z";
+  it("our own nonce/mempool/RPC failures do not pause refills; real build failures still do", () => {
+    const entries = [
+      { status: "retired", error: "broadcast failed: minimum expected nonce is 961, got 960: message nonce too low", createdAt: recent },
+      { status: "retired", error: "broadcast failed: nonce 970 already in mpool, increase GasPremium", createdAt: recent },
+      { status: "retired", error: "RPC Request failed. requested epoch was a null round", createdAt: recent },
+      { status: "retired", error: "interrupted while seeding", createdAt: recent },
+    ];
+    expect(countRefillBlockingFailures(entries, now)).toBe(0);
+    expect(countRefillBlockingFailures([...entries, { status: "failed", error: "provider createDataSet 500", createdAt: recent }, { status: "failed", error: "provider unreachable", createdAt: recent }], now)).toBe(2);
+    expect(countRefillBlockingFailures([{ status: "failed", error: "provider createDataSet 500", createdAt: "2026-12-02T20:00:00Z" }], now)).toBe(0);
+  });
+});

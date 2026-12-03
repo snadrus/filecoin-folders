@@ -79,3 +79,22 @@ export function decideSpareCare(input: { ageDays: number; runwayDays: number; ca
   if (input.care.minRunwayDays > 0 && input.runwayDays < input.care.minRunwayDays) return "topup";
   return "ok";
 }
+
+/** A spare's failure text that says the sponsor's own sender hiccuped (stale nonce, mempool collision, RPC lag), not that the provider is down. */
+const TRANSIENT_SENDER_ERROR = /nonce too low|nonce is too low|minimum expected nonce|already in mpool|already known|replace by fee|null round|RPC Request failed|timed out|timeout/i;
+
+/**
+ * Failed spare builds that pause refills (two in 6 h = provider likely down). Our own sender collisions and RPC blips
+ * do not count: they cleared once the nonce handling was fixed and must not leave the pool empty for six hours.
+ */
+export function countRefillBlockingFailures(entries: Array<{ status: string; error?: string; createdAt?: string }>, nowMs: number): number {
+  return entries.filter(
+    (entry) =>
+      entry.status !== "ready" &&
+      entry.error &&
+      !/^(interrupted|trim|retired)/.test(entry.error) &&
+      !TRANSIENT_SENDER_ERROR.test(entry.error) &&
+      entry.createdAt &&
+      nowMs - Date.parse(entry.createdAt) < 6 * 3_600_000,
+  ).length;
+}

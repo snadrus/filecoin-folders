@@ -53,6 +53,7 @@ import {
   settledPayAccount,
   topUpToMonths,
   type PoolCareConfig,
+  countRefillBlockingFailures,
 } from "./pool-care.js";
 import {
   alertStatusView,
@@ -739,7 +740,7 @@ export function createSponsorCore(config: SponsorConfig, deps: SponsorDeps = {})
       try {
         let built = 0;
         // M5: two failed builds in 6 h (e.g. the provider is down) pause refills instead of burning FIL every tick.
-        const recentFailures = Object.values(state.pool).filter((entry) => entry.status !== "ready" && entry.error && !entry.error.startsWith("interrupted") && !entry.error.startsWith("trim") && !entry.error.startsWith("retired") && entry.createdAt && now() - Date.parse(entry.createdAt) < 6 * 3_600_000).length;
+        const recentFailures = countRefillBlockingFailures(Object.values(state.pool), now());
         if (recentFailures >= 2) {
           console.warn("[sponsor] pool refill paused: recent build failures");
           return;
