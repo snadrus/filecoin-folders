@@ -135,7 +135,7 @@ export class SponsorWalletRelayer implements Relayer {
         gas = (estimate * 13n) / 10n;
       }
       const tFee = Date.now();
-      const [nonce, fees] = await Promise.all([
+      let [nonce, fees] = await Promise.all([
         this.nextNonce == null
           ? this.pub.getTransactionCount({ address: this.address, blockTag: "pending" }).then((n) => Number(n))
           : Promise.resolve(this.nextNonce),
@@ -143,18 +143,30 @@ export class SponsorWalletRelayer implements Relayer {
       ]);
       const feeMs = Date.now() - tFee;
       const tSend = Date.now();
-      const signed = await this.wallet.signTransaction({
-        type: "eip1559",
-        to: call.to ?? null,
-        data: call.data,
-        value: call.value ?? 0n,
-        gas,
-        nonce,
-        maxFeePerGas: fees.maxFeePerGas,
-        maxPriorityFeePerGas: fees.maxPriorityFeePerGas,
-      } as never);
       const urls = relayRpcUrls(this.network, this.rpcUrl);
-      const hash = await this.broadcastRaw(signed, urls);
+      const signAndBroadcast = async () => {
+        const signed = await this.wallet.signTransaction({
+          type: "eip1559",
+          to: call.to ?? null,
+          data: call.data,
+          value: call.value ?? 0n,
+          gas,
+          nonce,
+          maxFeePerGas: fees.maxFeePerGas,
+          maxPriorityFeePerGas: fees.maxPriorityFeePerGas,
+        } as never);
+        return this.broadcastRaw(signed, urls);
+      };
+      let hash: Hex;
+      try {
+        hash = await signAndBroadcast();
+      } catch (error) {
+        // Failure path only (no added latency on a good send): another sender used this key and our cached nonce went stale.
+        if (!/nonce too low|sequence too low|already in mpool/i.test(error instanceof Error ? error.message : String(error))) throw error;
+        nonce = Number(await this.pub.getTransactionCount({ address: this.address, blockTag: "pending" }));
+        console.log(`[relay:${this.name}] stale nonce, resyncing to ${nonce}`);
+        hash = await signAndBroadcast();
+      }
       const sendMs = Date.now() - tSend;
       this.nextNonce = nonce + 1;
       this.pending.set(hash.toLowerCase(), {
