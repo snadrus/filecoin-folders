@@ -2912,11 +2912,11 @@ export class DriveApp {
         if (renameFrom) await draft.mv(renameFrom, path);
         return draft.put(path, next, { mime: "application/json" });
       });
-      // Optimistic tx returns once the registry commit is broadcast. Wait until
-      // it is confirmed (or rolled back) before telling ProvenPen the file is saved;
-      // a reload otherwise drops the still-in-flight piece (GEL-23).
-      // latency: not on the payment-to-open path — only after an editor fel-save.
-      await volume.settled();
+      // Optimistic tx returns once the registry commit is broadcast. Wait until the commit lands (or rolls back) before
+      // telling ProvenPen the file is saved; the provider's pieces/added confirmation keeps running in the background and a
+      // failure there still rolls the save back (Andy, t248u; see LATENCY_GUARD.md "Save completes at the registry commit").
+      // The pending save stays in IndexedDB until the provider confirms, so a reload still resumes it (GEL-23).
+      await volume.settled({ pieces: false });
       rememberFelTarget(op.path, path, op.title);
       this.rememberDone({ ...op, pieceCid: stat.pieceCid, stage: "saved" });
       dropOp(op.id);
@@ -3050,7 +3050,7 @@ export class DriveApp {
     const id = this.beginOp({ kind: "commit", label: `Add ${items.length} Filecoin Drive ${items.length === 1 ? "file" : "files"} to your folders`, stage: "saving", volume: this.volumeName });
     const ok = await this.run(async () => {
       await withWalletIntent(INTENTS.adopt(items.length), () => this.volume!.adopt(items));
-      await this.volume!.settled();
+      await this.volume!.settled({ pieces: false });
       this.#draft = null;
       this.#baseline = null;
     });
@@ -3387,7 +3387,7 @@ export class DriveApp {
           }),
         );
         // Uploads must not show completed until the registry commit is confirmed (t163u).
-        await this.volume!.settled();
+        await this.volume!.settled({ pieces: false });
         if (rolled) throw new Error(rolled);
       } finally {
         if (typeof window !== "undefined") window.removeEventListener(SAVE_ROLLED_BACK_EVENT, onRoll);

@@ -593,12 +593,28 @@ export class Volume {
     if (options.onConflict) this.onConflict = options.onConflict;
   }
 
-  /** Resolves when every save so far is confirmed on chain (or has rolled back). Optimistic saves finish in the background. */
-  async settled(): Promise<void> {
+  /**
+   * Resolves when every save so far is confirmed on chain (or has rolled back). Optimistic saves finish in the background.
+   *
+   * `{ pieces: false }` resolves as soon as every registry commit has landed (or been recovered / rolled back), without
+   * waiting for the provider to report `pieces/added`. The provider confirmation, and its re-upload on failure, keep
+   * running in the background and a failure still rolls the save back (`rolled-back` event). The app's Save indicator
+   * uses this: the commit is what the user can see, and the add-pieces transaction is validated before it is broadcast.
+   */
+  async settled(options: { pieces?: boolean } = {}): Promise<void> {
+    if (options.pieces === false) {
+      while (this.#flushing || this.#queue.length || this.#commitLanding.size) {
+        await Promise.all([this.#flushing, ...this.#commitLanding]);
+      }
+      return;
+    }
     while (this.#flushing || this.#queue.length || this.#background.size) {
       await Promise.all([this.#flushing, ...this.#background]);
     }
   }
+
+  /** Background saves whose registry commit has not landed yet (a subset of `#background`). */
+  #commitLanding = new Set<Promise<void>>();
 
   #queue: { mutate: (tree: DirNode) => DirNode; resolve: () => void; reject: (error: unknown) => void }[] = [];
   #flushing: Promise<void> | null = null;
@@ -717,8 +733,9 @@ export class Volume {
   }
 
   async #commitTree(basePiece: string, baseTree: DirNode, next: DirNode, background = false): Promise<void> {
-    // An earlier optimistic save must be confirmed (or rolled back) before building on it.
-    while (!background && this.#background.size) await Promise.all([...this.#background]);
+    // An earlier optimistic save's commit must have landed (or been rolled back) before building on it. The provider's
+    // pieces/added confirmation of that save keeps running in the background and does not hold this one up.
+    while (!background && this.#commitLanding.size) await Promise.all([...this.#commitLanding]);
     let prevPiece = basePiece;
     let base = baseTree;
     let ours = next;
@@ -829,12 +846,19 @@ export class Volume {
     baseVersion: bigint;
   }): void {
     const { staged, committing } = job;
+    let markLanded: () => void = () => undefined;
+    const landing = new Promise<void>((resolve) => (markLanded = resolve));
+    this.#commitLanding.add(landing);
+    void landing.finally(() => this.#commitLanding.delete(landing));
     const run = async (): Promise<void> => {
       try {
         let failure: unknown;
         const [putOk, commitOk] = await Promise.all([
           (staged.confirmed ?? Promise.resolve()).then(() => true, (error: unknown) => ((failure = error), false)),
-          committing.done.then(() => true, (error: unknown) => ((failure = error), false)),
+          committing.done.then(
+            () => (markLanded(), true),
+            (error: unknown) => ((failure = error), false),
+          ),
         ]);
         if (!putOk) {
           // The provider's confirmation failed: upload the same piece again (same CID) and wait for it.
@@ -865,6 +889,8 @@ export class Volume {
         this.#emit({ type: "confirmed", pieceCid: staged.pieceCid });
       } catch (error) {
         await this.#rollback(job, error);
+      } finally {
+        markLanded();
       }
     };
     const tracked = run().catch(() => undefined);

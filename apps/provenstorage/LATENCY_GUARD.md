@@ -2,7 +2,7 @@
 
 After a Stripe purchase is confirmed (webhook verified, credit bound to a warm-pool spare), the ProvenStorage drive must be usable for browsing and staging uploads without waiting for Filecoin inclusion, finality, or SessionKeyRegistry login.
 
-Writes (addPieces / registry commit) may still wait on the per-write SKR gate and on `volume.settled()` before showing "completed". Those waits are after the drive is open.
+Writes (addPieces / registry commit) may still wait on the per-write SKR gate and on `volume.settled({ pieces: false })` (the registry commit landing) before showing "completed". Those waits are after the drive is open.
 
 ## Budget
 
@@ -41,3 +41,25 @@ latency-ack: <reason>
 Example: `latency-ack: first save still waits for SKR login by design; drive open stays instant.`
 
 Do not add a `latency-ack` to waive a real regression of drive-open time without explaining why.
+
+## Save completes at the registry commit (Andy, 2026-12-02, t248u)
+
+Decision: Save / upload-completed finishes when the registry commit lands on chain (`volume.settled({ pieces: false })`). It does **not** wait for the provider's `pieces/added` confirmation. Full `volume.settled()` (commit + provider confirmation) stays for tests, the sponsor worker and ProvenConnect.
+
+Why not finish at the provider's 201 to `addPieces` (Curio v1.29.4, `0e6a710`): the 201 means the add-pieces transaction passed `EstimateGas` against the provider's chain head and was accepted by the mempool (`pdp/handlers_add.go:438` `p.sender.Send` waits for `send_success`, then `:516` writes 201; `tasks/message/sender_eth.go:430` estimate, `:222` broadcast, `:519-570` wait). It is not mined. After the 201 these can still fail or stall:
+
+| Post-201 failure mode | Where | Pre-checkable client-side? |
+| --- | --- | --- |
+| Session key expires between estimate and inclusion (`authorizationExpiry >= block.timestamp`) | `service_contracts/src/lib/LibSignatureVerification.sol:369` | Yes: refuse to start an add with less than ~2 epochs (60-90s) of key life left, and refresh first |
+| Payer lockup / funds drop between estimate and inclusion (concurrent spend or withdrawal; `updatePaymentRates` reverts) | `FWSSAuthorizationModule.sol:129-147` | Yes, mostly: check Pay available funds against the new lockup before add; a concurrent change cannot be excluded |
+| Data set or rail terminated / deleted in the window | `FWSSAuthorizationModule.sol:92`, `:310-314`; `PDPVerifier.sol:914` | Partly (our own action only) |
+| Revert out-of-gas: Curio sends the exact estimate (`SendWithGasOverestimate` is not used by `handleAddPieceToDataSet`, overestimate 1.0) | `sender_eth.go:406`, `:439` | No (provider chooses gas) |
+| Fee spike above 2x the 1h max base fee: tx sits in the mempool; the replacer bumps after 10 epochs up to a fee cap, then stalls | `sender_eth.go:464`; `replacer.go:18`, `replace.go:31` | No |
+| Provider's shared sender key nonce gap or mempool loss: later txs wait; reorg-check resends after 20 min; a still-missing receipt is only marked failed by the 8h chain sync | `sender_eth.go:157-175`; `task_reorg_check.go` (`reorgCheckMinAge` 20m); `receipt_wait_sync.go` `markReceiptLost` | No |
+| Provider or node dies / DB insert fails after broadcast (client sees a 5xx although the tx was sent) | `handlers_add.go:445-515` | No |
+
+A revert is final for Curio: the SQL trigger sets `add_message_ok = FALSE` on a failed or lost receipt (`harmony/harmonydb/sql/20250730-pdp-v0-rename.sql:159-165`), `/pieces/added` reports it, and piece GC then drops the parked piece (`tasks/pdpv0/task_piece_gc.go:169,224`). Nothing re-sends it. A registry commit that already points at that piece would then reference data the provider no longer keeps, so a 201 is too early to say "saved". The commit landing is the point the user can see the result, and the background provider confirmation re-uploads (same CID) or rolls the commit back if the add failed.
+
+Not failure modes (checked): duplicate pieces (PDPVerifier does not reject them, `PDPVerifier.sol:922-946`; duplicate sub-pieces within one request are de-duplicated by Curio), a data set that does not exist (404 before any tx, `handlers_add.go:335`), a bad signature or already-expired key at request time (the estimate reverts, so a 500 before the 201), nonce replay (FWSS nonce is per payer and random, `FWSSAuthorizationModule.sol:106-108`, no `firstAdded` in the signature, so two in-flight adds do not conflict), the provider's own balance for the data (the provider pays gas only; no `msg.value` on an existing data set, `PDPVerifier.sol:912`). The send task retries up to 1000 times on transient errors (`sender_eth.go:340`), so giving up needs the node or the provider to stay down.
+
+If a later change drops the failure modes above (client pre-checks for key expiry and Pay funds, plus a gas overestimate on the provider side), revisit finishing Save at the 201.

@@ -198,6 +198,37 @@ describe("R-PERF-04: optimistic saves", () => {
     expect(events.at(-1)).toMatchObject({ type: "confirmed" });
   });
 
+  it("settled({ pieces: false }) finishes at the registry commit; the provider confirmation completes in the background", async () => {
+    const events: SaveEvent[] = [];
+    let release!: () => void;
+    const gate = new Promise<void>((r) => (release = r));
+    const storage = counting(undefined, { confirm: () => gate });
+    const v = await open(storage, new MemoryRegistry(OWNER), { optimistic: true, onSave: (e) => events.push(e) });
+    await v.put("/a.txt", text("A"));
+    await v.settled({ pieces: false });
+    expect(events.some((e) => e.type === "committed")).toBe(true);
+    expect(events.some((e) => e.type === "confirmed")).toBe(false);
+    // The next save builds on the landed commit without waiting for the first save's pieces/added.
+    await v.put("/b.txt", text("B"));
+    await v.settled({ pieces: false });
+    expect(events.filter((e) => e.type === "confirmed")).toHaveLength(0);
+    release();
+    await v.settled();
+    expect(events.filter((e) => e.type === "confirmed")).toHaveLength(2);
+    expect((await v.ls("/")).map((e) => e.name).sort()).toEqual(["a.txt", "b.txt"]);
+  });
+
+  it("a provider confirmation that fails after settled({ pieces: false }) is still re-uploaded", async () => {
+    const events: SaveEvent[] = [];
+    const storage = counting(undefined, { confirm: (n) => (n === 1 ? Promise.reject(new Error("tx dropped")) : Promise.resolve()) });
+    const v = await open(storage, new MemoryRegistry(OWNER), { optimistic: true, onSave: (e) => events.push(e) });
+    await v.put("/a.txt", text("A"));
+    await v.settled({ pieces: false });
+    await v.settled();
+    expect(storage.log).toHaveLength(2);
+    expect(events.at(-1)).toMatchObject({ type: "confirmed" });
+  });
+
   it("a confirmation that fails is re-uploaded and then confirmed", async () => {
     const events: SaveEvent[] = [];
     const storage = counting(undefined, { confirm: (n) => (n === 1 ? Promise.reject(new Error("tx dropped")) : Promise.resolve()) });
