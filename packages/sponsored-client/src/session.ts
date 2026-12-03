@@ -50,7 +50,16 @@ function handoverCall<T>(id: string, kind: "upload" | "commit" | "dataset", labe
 function withHandoverCalls(storage: Storage, registry: Registry): { storage: Storage; registry: Registry } {
   return {
     storage: { ...storage, put: (data, opts) => handoverCall(`addpieces:${Date.now()}`, "upload", "Add pieces to storage", () => storage.put(data, opts)) },
-    registry: { ...registry, commit: (input) => handoverCall(`commit:${Date.now()}`, "commit", "Commit folder registry", () => registry.commit(input)) },
+    registry: { ...registry, commit: (input) => {
+      const id = `commit:${Date.now()}`;
+      return handoverCall(id, "commit", "Commit folder registry", () => registry.commit({
+        ...input,
+        onSubmitted: (hash) => {
+          if (hash) trackSponsoredOp({ id, kind: "commit", label: "Commit folder registry", state: "sent", txHash: hash });
+          input.onSubmitted?.(hash);
+        },
+      }));
+    } },
   };
 }
 

@@ -26,10 +26,12 @@ import { canPreviewName, fileShareLink, folderShareLink } from "./links.js";
 import { REGISTRY_NOT_DEPLOYED, registryReady } from "./network.js";
 import { qrSvg } from "./qr.js";
 import { loadRemovals, versionsEligibleForRemoval, saveRemovals, schedulePieceRemovals, type RemovalAdapters } from "./removal.js";
-import { SPONSORED_DATASET_NOTE, SPONSORED_DEPOSIT_NOTE, isSponsored } from "./sponsored.js";
+import { SPONSORED_DATASET_NOTE, SPONSORED_DEPOSIT_NOTE, isSponsored, rememberedCheckoutSession, rpcOf, sponsoredCreditStatus } from "./sponsored.js";
 import { chainStepTitle, explorerHref, stepDetail, type ChainReport, type ChainStepView } from "./chain-step.js";
 import { INTENTS, cleanOpLabel, intentText, purposeText, onWalletPrompts, sessionIntent, withWalletIntent, type WalletPrompt, walletPrompts } from "./wallet-prompts.js";
 import { ACTIVITY_DISMISS_MS, dismissActivity, loadDismissed } from "./activity.js";
+import { startActivityWatch, type ResolveOutcome } from "./activity-resolve.js";
+import { receiptRpcUrls, waitForReceipt } from "./receipt.js";
 import { defaultFelTitle, felTarget, rememberFelTarget, remapFelTargets } from "./fel-names.js";
 import { adoptItems, directoryFile, loosePieces, rememberPiece, sniffMime, type LoosePiece } from "./loose.js";
 import { readPieceDetails, type PieceDetail } from "./drive-pieces.js";
@@ -57,7 +59,7 @@ import {
 } from "./model.js";
 import { isSessionPermissionError, type SessionGate, type WalletPanel } from "./onboarding-logic.js";
 import { SponsorRateLimitError, namespacedStorageKey, readNamespacedStorage, writeNamespacedStorage } from "@provenstorage/sponsored-client";
-import { dropFelPlaceholders, dropOp, foldPendingCommits, isBlankFelContent, loadOps, newOp, OPS_CHANNEL, OPS_KEY, opsStorageKey, patchOp, upsertOp, type TrefoldersOp, type OpKind } from "./ops.js";
+import { dropFelPlaceholders, dropOp, foldPendingCommits, isBlankFelContent, loadDoneOps, loadOps, newOp, OPS_CHANNEL, OPS_KEY, opsStorageKey, patchOp, upsertOp, type TrefoldersOp, type OpKind } from "./ops.js";
 import {
   datasetBlurb,
   depositBlurb,
@@ -305,6 +307,7 @@ export class DriveApp {
       if (this.isLoading() || (this.settling && !this.volume)) this.render();
     });
     setInterval(() => {
+      this.adoptConfirmedOps();
       const slow = this.isLoading() && this.#loadSince > 0 && Date.now() - this.#loadSince > LOAD_SLOW_MS;
       if (slow !== this.#loadSlowShown) {
         this.#loadSlowShown = slow;
@@ -662,6 +665,7 @@ export class DriveApp {
       void this.enqueue(() => this.onSubmit(event));
     });
     this.listenForOps();
+    this.startActivityWatch();
     onWalletPrompts((prompts) => {
       this.logWalletPrompts(prompts);
       if (this.root) this.render();
@@ -2613,6 +2617,59 @@ export class DriveApp {
     if (this.root) this.render();
   }
 
+  #activityWatch: { stop: () => void; tick: () => Promise<void> } | null = null;
+
+  /** Same-tab: move just-confirmed ops (e.g. handoverCall) into the Confirmed list and drop them. */
+  private adoptConfirmedOps(): void {
+    for (const op of loadDoneOps()) {
+      if (this.#doneAt.has(op.id)) continue;
+      this.finishOp(op.id);
+    }
+  }
+
+  private applyActivityOutcome(id: string, out: ResolveOutcome): void {
+    if (out.kind === "confirmed") this.finishOp(id);
+    else if (out.kind === "failed") this.failOp(id, out.error);
+    else {
+      patchOp(id, { detail: out.detail, status: "sent", stage: "confirming" });
+      if (this.root) this.render();
+    }
+  }
+
+  private startActivityWatch(): void {
+    this.#activityWatch?.stop();
+    this.adoptConfirmedOps();
+    this.#activityWatch = startActivityWatch({
+      load: () => loadOps().map((op) => ({ id: op.id, kind: op.kind, created: op.created, status: op.status, txHash: op.txHash })),
+      apply: (id, out) => this.applyActivityOutcome(id, out),
+      waitReceipt: (hash) => this.lookupActivityReceipt(hash),
+      creditStatus: async () => {
+        const sessionId = rememberedCheckoutSession();
+        if (!sessionId) return undefined;
+        const status = await Promise.race([
+          sponsoredCreditStatus(sessionId, this.chain).catch(() => undefined),
+          new Promise<undefined>((resolve) => setTimeout(() => resolve(undefined), 8_000)),
+        ]);
+        return status ? { ...status, sessionId } : undefined;
+      },
+    });
+  }
+
+  private async lookupActivityReceipt(hash: string): Promise<"success" | "reverted" | "unknown"> {
+    try {
+      const { createPublicClient, http } = await import("viem");
+      const client = createPublicClient({ transport: withTransientRetry(http(rpcOf(this.chain))) });
+      const receipt = await waitForReceipt(client, hash as `0x${string}`, {
+        timeoutMs: 8_000,
+        pollMs: 2_000,
+        rpcUrls: receiptRpcUrls(this.chain, rpcOf(this.chain)),
+      });
+      return receipt.status === "success" ? "success" : "reverted";
+    } catch {
+      return "unknown";
+    }
+  }
+
   private listenForOps(): void {
     if (this.#opsListening || typeof window === "undefined") return;
     this.#opsListening = true;
@@ -2851,6 +2908,12 @@ export class DriveApp {
     if (op.kind === "fel-save" && op.content && !isBlankFelContent(op.content)) {
       patchOp(id, { status: "pending", stage: "saving", error: "" });
       await this.refresh();
+      return;
+    }
+    if (op.kind === "handover" || op.kind === "session" || op.kind === "deposit" || op.kind === "commit" || op.kind === "wallet" || op.txHash) {
+      patchOp(id, { status: "sent", stage: "confirming", error: "", detail: "Checking the chain again…", created: Date.now() });
+      this.render();
+      await this.#activityWatch?.tick();
       return;
     }
     this.toast(op.pieceCid ? "Still waiting for that piece to show up in the Folder." : "Upload interrupted. Choose the file again.");

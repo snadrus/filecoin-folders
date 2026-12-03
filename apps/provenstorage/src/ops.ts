@@ -40,11 +40,19 @@ interface OpsFile {
   ops: TrefoldersOp[];
 }
 
+/** Keep just-confirmed ops in storage briefly so the same tab can show them as Confirmed. */
+export const DONE_GRACE_MS = 30_000;
+
 export function loadOps(now = Date.now()): TrefoldersOp[] {
   const file = readFile();
-  const fresh = file.ops.filter((op) => now - op.updated <= OPS_MAX_AGE_MS && op.status !== "done");
-  if (fresh.length !== file.ops.length) writeFile({ v: 1, ops: fresh }, false);
-  return fresh;
+  const kept = file.ops.filter((op) => now - op.updated <= OPS_MAX_AGE_MS && (op.status !== "done" || now - op.updated <= DONE_GRACE_MS));
+  if (kept.length !== file.ops.length) writeFile({ v: 1, ops: kept }, false);
+  return kept.filter((op) => op.status !== "done");
+}
+
+export function loadDoneOps(now = Date.now()): TrefoldersOp[] {
+  const file = readFile();
+  return file.ops.filter((op) => op.status === "done" && now - op.updated <= OPS_MAX_AGE_MS);
 }
 
 export function upsertOp(op: TrefoldersOp): void {

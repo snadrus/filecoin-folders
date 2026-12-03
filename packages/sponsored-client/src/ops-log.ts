@@ -15,6 +15,7 @@ export interface SponsoredOp {
   stage: string;
   detail?: string;
   error?: string;
+  txHash?: string;
   created: number;
   updated: number;
 }
@@ -37,11 +38,12 @@ function writeOps(ops: SponsoredOp[]): void {
   } catch { /* private mode */ }
 }
 
-export function trackSponsoredOp(input: { id: string; kind: SponsoredOp["kind"]; label: string; state: SponsoredOpState; detail?: string }): void {
+export function trackSponsoredOp(input: { id: string; kind: SponsoredOp["kind"]; label: string; state: SponsoredOpState; detail?: string; txHash?: string }): void {
   const now = Date.now();
   const status: SponsoredOp["status"] = input.state === "confirmed" ? "done" : input.state === "failed" ? "error" : input.state;
-  const ops = readOps().filter((op) => op.id !== input.id && op.status !== "done");
-  const prev = readOps().find((op) => op.id === input.id);
+  const all = readOps();
+  const prev = all.find((op) => op.id === input.id);
+  const ops = all.filter((op) => op.id !== input.id && (op.status !== "done" || now - op.updated <= 30_000));
   ops.push({
     id: input.id,
     v: 1,
@@ -51,6 +53,7 @@ export function trackSponsoredOp(input: { id: string; kind: SponsoredOp["kind"];
     stage: input.state,
     detail: input.detail,
     error: input.state === "failed" ? input.detail : undefined,
+    txHash: input.txHash ?? prev?.txHash,
     created: prev?.created ?? now,
     updated: now,
   });

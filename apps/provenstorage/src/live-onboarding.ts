@@ -231,10 +231,13 @@ export function createLiveOnboarding(options: LiveOnboardingOptions = {}): Onboa
     }
     mark("sent", handoverProgress({ account, finality }));
     const tick = async () => {
-      const status = await sponsoredCreditStatus(sessionId).catch(() => undefined);
+      const status = await Promise.race([
+        sponsoredCreditStatus(sessionId).catch(() => undefined),
+        new Promise<undefined>((resolve) => setTimeout(() => resolve(undefined), 8_000)),
+      ]);
       const elapsedSec = Math.round((Date.now() - started) / 1000);
       if (!status) {
-        reportLoadStep(`Checking account setup… ${elapsedSec}s`);
+        mark("sent", handoverProgress({ account, finality }, elapsedSec));
         setTimeout(() => void tick(), 2000);
         return;
       }

@@ -1,0 +1,152 @@
+/** Resolve Transaction-log rows that are stuck on "Sent" from a chain receipt and/or sponsor /credits. */
+
+export const ACTIVITY_RESOLVE_TIMEOUT_MS = 10 * 60_000;
+export const ACTIVITY_ATTEMPT_MS = 8_000;
+
+export type ActivityResolveOp = {
+  id: string;
+  kind: string;
+  created: number;
+  status: string;
+  txHash?: string;
+};
+
+export type CreditSnap = {
+  sessionId?: string;
+  status?: string;
+  finality?: string | null;
+  hash?: string | null;
+  hashes?: string[] | null;
+  inclusion?: unknown;
+};
+
+export type ResolveOutcome =
+  | { kind: "confirmed" }
+  | { kind: "failed"; error: string }
+  | { kind: "progress"; detail: string };
+
+const HEX = /^0x[0-9a-fA-F]{64}$/;
+
+export function isTxHash(value: string | null | undefined): value is string {
+  return Boolean(value && HEX.test(value));
+}
+
+function elapsedDetail(created: number, now: number): string {
+  const sec = Math.max(0, Math.round((now - created) / 1000));
+  return `${sec}s elapsed (Filecoin is about 30s per block).`;
+}
+
+function creditHashes(credit: CreditSnap | undefined): string[] {
+  if (!credit) return [];
+  const out: string[] = [];
+  const extra: unknown[] = Array.isArray(credit.inclusion) ? credit.inclusion : [];
+  for (const item of [credit.hash, ...(credit.hashes ?? []), ...extra]) {
+    const h = typeof item === "string" ? item : item && typeof item === "object" && "hash" in item ? (item as { hash?: unknown }).hash : undefined;
+    if (typeof h === "string" && isTxHash(h)) out.push(h);
+  }
+  return out;
+}
+
+/** Only the handover/session rows for this checkout may resolve from /credits (an old credit is still "included"). */
+export function creditBelongsToOp(op: ActivityResolveOp, credit: CreditSnap | undefined): boolean {
+  const sid = credit?.sessionId;
+  if (!sid) return false;
+  return op.id === `handover:${sid}` || op.id === `session-key:${sid}`;
+}
+
+/** One bounded attempt. Never hangs: waitReceipt and creditStatus must themselves be time-limited by the caller. */
+export async function resolveActivityOp(
+  op: ActivityResolveOp,
+  deps: {
+    now?: () => number;
+    timeoutMs?: number;
+    waitReceipt: (hash: string) => Promise<"success" | "reverted" | "unknown">;
+    creditStatus?: () => Promise<CreditSnap | undefined>;
+  },
+): Promise<ResolveOutcome> {
+  const now = (deps.now ?? Date.now)();
+  const timeoutMs = deps.timeoutMs ?? ACTIVITY_RESOLVE_TIMEOUT_MS;
+  const detail = elapsedDetail(op.created, now);
+  if (now - op.created >= timeoutMs) {
+    return { kind: "failed", error: "No confirmation after 10 minutes. Retry to check again." };
+  }
+
+  let credit: CreditSnap | undefined;
+  const mayUseCredit = op.kind === "handover" || op.kind === "session" || !op.txHash;
+  if (deps.creditStatus && mayUseCredit) {
+    try {
+      credit = await deps.creditStatus();
+    } catch {
+      credit = undefined;
+    }
+  }
+  const usesCredit = creditBelongsToOp(op, credit);
+  if (usesCredit && credit) {
+    if (credit.status === "failed") return { kind: "failed", error: "Account setup failed." };
+    if (credit.status === "refunded") return { kind: "failed", error: "Payment was refunded." };
+    if (credit.finality === "included" || credit.finality === "finalized") return { kind: "confirmed" };
+  }
+
+  const hashes: string[] = [];
+  if (isTxHash(op.txHash)) hashes.push(op.txHash);
+  if (usesCredit) {
+    for (const h of creditHashes(credit)) if (!hashes.includes(h)) hashes.push(h);
+  }
+
+  for (const hash of hashes) {
+    const fate = await deps.waitReceipt(hash);
+    if (fate === "success") {
+      if (!op.txHash || hash.toLowerCase() === op.txHash.toLowerCase() || usesCredit) return { kind: "confirmed" };
+    }
+    if (fate === "reverted" && op.txHash && hash.toLowerCase() === op.txHash.toLowerCase()) {
+      return { kind: "failed", error: "Transaction reverted." };
+    }
+    if (fate === "reverted" && usesCredit && !op.txHash) {
+      return { kind: "failed", error: "Transaction reverted." };
+    }
+  }
+
+  return { kind: "progress", detail };
+}
+
+export function startActivityWatch(opts: {
+  intervalMs?: number;
+  autostart?: boolean;
+  load: () => ActivityResolveOp[];
+  apply: (id: string, out: ResolveOutcome) => void;
+  waitReceipt: (hash: string) => Promise<"success" | "reverted" | "unknown">;
+  creditStatus?: () => Promise<CreditSnap | undefined>;
+  now?: () => number;
+  timeoutMs?: number;
+}): { stop: () => void; tick: () => Promise<void> } {
+  let stopped = false;
+  let inFlight: Promise<void> | null = null;
+  const tick = async () => {
+    if (stopped) return;
+    for (const op of opts.load()) {
+      if (stopped) return;
+      if (op.status === "error" || op.status === "done") continue;
+      if (op.status !== "sent" && op.status !== "pending" && op.status !== "retrying") continue;
+      const out = await resolveActivityOp(op, opts);
+      if (stopped) return;
+      opts.apply(op.id, out);
+    }
+  };
+  const run = () => {
+    if (inFlight || stopped) return;
+    inFlight = tick()
+      .catch(() => undefined)
+      .finally(() => {
+        inFlight = null;
+      });
+  };
+  const timer = setInterval(run, opts.intervalMs ?? 2_000);
+  if (opts.autostart !== false) run();
+  return {
+    stop: () => {
+      stopped = true;
+      clearInterval(timer);
+    },
+    tick,
+  };
+}
