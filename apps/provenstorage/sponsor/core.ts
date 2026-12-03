@@ -1361,7 +1361,10 @@ export function createSponsorCore(config: SponsorConfig, deps: SponsorDeps = {})
           await ensureAllowance(config.factory, topUp);
           markTiming(credit, "allowance", { session: sessionId });
           const sessionExpiry = BigInt(credit.sessionExpiry ?? pooled.sessionExpiry);
-          if (credit.sessionKey) {
+          // The spare's pre-built key was parked/registered in Preprocessing (attachPoolSession); re-sending prepareSession for it here
+          // would only put one more tx in front of assign on the payment-to-usable path. Only a different key (browser key) needs parking now.
+          const prebuilt = pooled.poolSession?.installed && pooled.poolSession.address && credit.sessionKey && getAddress(pooled.poolSession.address) === getAddress(credit.sessionKey);
+          if (credit.sessionKey && !prebuilt) {
             const prep = await relayer.send({
               to: pooled.account,
               label: `prepareSession ${pooled.account} (${sessionId})`,

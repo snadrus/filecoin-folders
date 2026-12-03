@@ -16,6 +16,12 @@ const mocks = vi.hoisted(() => ({
   rememberCheckoutSession: vi.fn(),
   sessionSignerExpiry: vi.fn(),
   waitForReceipt: vi.fn(),
+  getExpirations: vi.fn(),
+  passkeyAssert: vi.fn(),
+}));
+vi.mock("@filoz/synapse-core/session-key", async (orig) => ({
+  ...(await orig<typeof import("@filoz/synapse-core/session-key")>()),
+  getExpirations: mocks.getExpirations,
 }));
 
 vi.mock("../src/sponsored.js", async (orig) => ({
@@ -34,7 +40,7 @@ vi.mock("../src/sponsored.js", async (orig) => ({
 }));
 vi.mock("../src/passkey.js", async (orig) => ({
   ...(await orig<typeof import("../src/passkey.js")>()),
-  passkeyAssert: async () => ({}),
+  passkeyAssert: mocks.passkeyAssert,
   encodeContractAssertion: () => "0x",
 }));
 vi.mock("../src/receipt.js", async (orig) => ({
@@ -74,6 +80,7 @@ beforeEach(() => {
   mocks.findPasskeyAccount.mockResolvedValue(null);
   mocks.sessionSignerExpiry.mockResolvedValue(0n);
   mocks.waitForReceipt.mockResolvedValue({ status: "success" });
+  mocks.passkeyAssert.mockResolvedValue({});
   sessionAtOpen = "unset";
   mocks.openSponsoredVolume.mockImplementation(async (opts: { payer: string }) => {
     sessionAtOpen = loadSession(CAL, opts.payer);
@@ -229,5 +236,51 @@ describe("Fix 2: fresh browser on an already-paid sponsored account", () => {
     await io.connect({ rdns: PASSKEY_RDNS, chain: "calibration" });
     await io.authorize("calibration");
     expect(loadSession(CAL, ACCOUNT)).not.toBeNull();
+  });
+});
+
+describe("Preprocessing session key: handed to the paid-up browser and used by the first save", () => {
+  it("claims the key Preprocessing registered, stores it under the same storage key, and the first save adds no session key", async () => {
+    returnFromStripe();
+    const poolKey = generatePrivateKey();
+    const poolAddress = privateKeyToAccount(poolKey).address;
+    const nowSec = Math.floor(Date.now() / 1000);
+    const expiry = String(nowSec + 7 * 24 * 3600);
+    mocks.claimSponsoredSessionKey.mockResolvedValue({ privateKey: poolKey, address: poolAddress, expiry });
+    // Preprocessing (installPoolSession) already logged this key in on chain, before any payment.
+    mocks.getExpirations.mockImplementation(async (_client: unknown, input: { permissions: string[] }) => Object.fromEntries(input.permissions.map((permission) => [permission, BigInt(expiry)])));
+    let opened: { wrapStorage(storage: unknown): { put(data: Uint8Array, options?: object): Promise<unknown> } } | undefined;
+    mocks.openSponsoredVolume.mockImplementation(async (opts: typeof opened & { payer: string }) => {
+      opened = opts;
+      throw new Error(STOP);
+    });
+    const io = createLiveOnboarding();
+    await io.connect({ rdns: PASSKEY_RDNS, chain: "calibration" });
+    await io.enter(INPUT).catch(() => undefined);
+
+    // Handover: the claimed key is this browser's session, under the unchanged storage key; nothing else was generated.
+    expect(mocks.claimSponsoredSessionKey).toHaveBeenCalledTimes(1);
+    expect(localStorage.getItem(sessionStorageKey(CAL, ACCOUNT))).toBeTruthy();
+    const stored = loadSession(CAL, ACCOUNT);
+    expect(stored).toMatchObject({ sessionAddress: poolAddress, expiry, root: ACCOUNT });
+    expect(stored?.privateKey).toBe(poolKey);
+
+    // First save: the add-pieces gate sees the key registered and lets it through with no registration and no prompt.
+    let beforeAdd: (() => Promise<void>) | undefined;
+    const storage = opened!.wrapStorage({
+      async put(_data: Uint8Array, options?: { beforeAdd?: () => Promise<void> }) {
+        beforeAdd = options?.beforeAdd;
+        return { pieceCid: "bafy", size: 1 };
+      },
+      async get() {
+        return new Uint8Array();
+      },
+    });
+    await storage.put(new Uint8Array([1]), {});
+    expect(beforeAdd).toBeTypeOf("function");
+    await beforeAdd!();
+    expect(mocks.relayExecute).not.toHaveBeenCalled(); // no Execute(addSessionKey) relayed
+    expect(mocks.passkeyAssert).not.toHaveBeenCalled(); // no passkey prompt to authorize a key
+    expect(loadSession(CAL, ACCOUNT)?.sessionAddress).toBe(poolAddress); // still the pool key
   });
 });

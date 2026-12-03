@@ -185,7 +185,7 @@ describe("sponsor server (fake chain)", () => {
   let close: (() => void) | undefined;
   afterEach(() => close?.());
 
-  async function start(opts: { pool?: number; secretKey?: string; webhookSecret?: string; network?: "calibration" | "mainnet"; fetch?: typeof fetch; noStripe?: boolean; poolCare?: { minRunwayDays?: number; topUpMonths?: number; maxAgeDays?: number }; alerts?: AlertThresholds; sendEmail?: false } = {}) {
+  async function start(opts: { sponsorKey?: Hex; pool?: number; secretKey?: string; webhookSecret?: string; network?: "calibration" | "mainnet"; fetch?: typeof fetch; noStripe?: boolean; poolCare?: { minRunwayDays?: number; topUpMonths?: number; maxAgeDays?: number }; alerts?: AlertThresholds; sendEmail?: false } = {}) {
     const network = opts.network ?? "calibration";
     const chainId = network === "mainnet" ? 314 : CHAIN_ID;
     const webhookSecret = opts.webhookSecret ?? (network === "mainnet" ? "whsec_live_local" : WHSEC);
@@ -308,6 +308,7 @@ describe("sponsor server (fake chain)", () => {
       {
         pub: pub as never,
         relayer: relayer as never,
+        sponsorKey: opts.sponsorKey,
         fetch: opts.fetch,
         now: () => clock.value,
         sendEmail: opts.sendEmail === false ? undefined : opts.alerts?.enabled
@@ -401,6 +402,56 @@ describe("sponsor server (fake chain)", () => {
     expect((await claim(browserKey, getAddress("0x00000000000000000000000000000000000000ab"))).status).toBe(401); // wrong account
     // Past auth: this harness has no sponsor wrap key, so the claim itself answers 410/503 (never 401/404).
     expect([410, 503]).toContain((await claim(browserKey)).status);
+  });
+
+  it("Preprocessing session key: the spare is built with a wrapped, registered key; the paid-up browser claims it once; no addSessionKey at handover", async () => {
+    const sponsorKey = generatePrivateKey();
+    const { sponsor, sends, post, as, pay, chainSessions } = await start({ pool: 1, sponsorKey });
+    await sponsor.refillPool();
+    const [spare] = Object.values(sponsor.state.pool);
+    // Preprocessing: the key is generated and registered (installPoolSession → SKR, or prepareSession parked) BEFORE any payment.
+    expect(spare!.poolSession).toMatchObject({ installed: expect.stringMatching(/^(skr|parked)$/) });
+    const poolAddress = getAddress(spare!.poolSession!.address);
+    const preparing = sends.filter((send) => send.label.startsWith("installPoolSession") || send.label.startsWith("prepareSession"));
+    expect(preparing.length).toBeGreaterThan(0);
+    const prepared = decodeFunctionData({ abi: lockedAccountAbi, data: preparing[0]!.data });
+    expect((prepared.args as readonly unknown[])[0]).toBe(poolAddress);
+    expect(JSON.stringify(sponsor.state)).not.toMatch(/"privateKey"/); // only the AES-GCM wrapped blob is at rest
+
+    const user = newUser();
+    const browserKey = generatePrivateKey();
+    const browser = privateKeyToAccount(browserKey).address;
+    const checkout = await as(user.signed)("checkout", { ...checkoutBody(5), sessionKey: browser, sessionExpiry: "9999999999" });
+    const sessionId = String(checkout.json.id);
+    const before = sends.length;
+    chainSessions.set(`${spare!.account.toLowerCase()}:${poolAddress.toLowerCase()}`, 9_999_999_999n); // assign's _installInitialSession (or installPoolSession) leaves the key logged in
+    await pay(sessionId, user.id, 500);
+    await sponsor.settled();
+    const credit = sponsor.state.credits[sessionId]!;
+    expect(credit.status).toBe("done");
+    // The handover hands the user the spare's key (not the browser's, not a freshly minted one) …
+    expect(getAddress(credit.sessionKey!)).toBe(poolAddress);
+    expect(credit.poolSessionEnc).toBeTruthy();
+    // … and registers nothing new: the only relayed call is the one assign tx.
+    const handover = sends.slice(before);
+    for (const send of handover) {
+      const name = send.label.split(" ")[0];
+      expect(["assign", "USDFC", "pool"]).toContain(name); // no prepareSession either: Preprocessing already parked this key
+      if (send.to === FACTORY) expect(decodeFunctionData({ abi: lockedFactoryAbi, data: send.data }).functionName).not.toBe("addSessionKey");
+      expect(send.label).not.toMatch(/addSessionKey|installPoolSession|prepareSession/);
+    }
+
+    const claim = async (attempt = 0) => {
+      const body = { session: sessionId, attempt }; // distinct body → distinct signed digest (no replay refusal)
+      return post("/claim-session-key", { ...body, auth: await sessionSponsorSigner(credit.account!, browserKey).auth(CHAIN_ID, "claim-session-key", body) });
+    };
+    const claimed = await claim();
+    expect(claimed.status).toBe(200);
+    expect(getAddress(claimed.json.address as Address)).toBe(poolAddress);
+    expect(privateKeyToAccount(claimed.json.privateKey as Hex).address).toBe(poolAddress); // the browser can sign as the registered key
+    expect(claimed.json.expiry).toBe(credit.sessionExpiry);
+    expect(JSON.stringify(sponsor.state)).not.toContain(String(claimed.json.privateKey)); // never at rest in the clear after the claim
+    expect((await claim(1)).status).toBe(410); // one-time
   });
 
   it("embedded checkout is opt-in per request: ui_mode=embedded and a client secret; hosted stays the default", async () => {
