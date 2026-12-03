@@ -1594,7 +1594,7 @@ export function createLiveOnboarding(options: LiveOnboardingOptions = {}): Onboa
     // addPieces is verified against SessionKeyRegistry, not our receipt poll. Waiting for
     // sessionLanding first made every first save sit an extra Filecoin epoch: Glif's
     // eth_getTransactionReceipt can lag ~30s after the addSessionKey block is already produced.
-    // The activity row still watches the receipt in the background.
+    // The activity row still watches the receipt in the background. Drive open after Stripe is unchanged.
     if (payer && stored) {
       await waitForSessionLogin({
         expiries: () => onchainExpiries(choice, stored.sessionAddress),
