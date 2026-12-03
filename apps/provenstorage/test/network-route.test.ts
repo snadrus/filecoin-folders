@@ -52,11 +52,11 @@ describe("test-account sweep list is Calibration-only", () => {
 describe("warm pool size per network", () => {
   const toml = readFileSync(resolve(__dirname, "../sponsor/wrangler.toml"), "utf8");
   const value = (key: string) => new RegExp(`^${key} = "(\\d+)"`, "m").exec(toml)?.[1];
-  it("Calibration warms 5 spares; mainnet keeps its own, unchanged size of 2", () => {
-    expect(value("SPONSOR_POOL_SIZE")).toBe("5");
+  it("Calibration warms 2 spares for now; mainnet keeps its own, unchanged size of 2", () => {
+    expect(value("SPONSOR_POOL_SIZE")).toBe("2");
     expect(value("SPONSOR_POOL_SIZE_MAINNET")).toBe("2");
-    const env = { SPONSOR_POOL_SIZE: "5", SPONSOR_POOL_SIZE_MAINNET: "2" };
-    expect(networkEnv(env, "calibration").SPONSOR_POOL_SIZE).toBe("5");
+    const env = { SPONSOR_POOL_SIZE: "2", SPONSOR_POOL_SIZE_MAINNET: "2" };
+    expect(networkEnv(env, "calibration").SPONSOR_POOL_SIZE).toBe("2");
     expect(networkEnv(env, "mainnet").SPONSOR_POOL_SIZE).toBe("2");
   });
 });
