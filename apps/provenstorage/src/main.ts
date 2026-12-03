@@ -6,11 +6,13 @@ import { DriveApp, type DriveAppOptions } from "./drive-app.js";
 import { readNetworkPreference } from "./network.js";
 import { prepareOnboarding, resumeOnboarding } from "./onboarding-controller.js";
 import { felBases, openMockSession, storedVolumeName, type Session } from "./session.js";
+import { installSaveTrace } from "./save-trace.js";
 import { applyTheme } from "./theme.js";
 import "./styles.css";
 import "./preview/preview.css";
 
 applyTheme();
+installSaveTrace();
 
 const root = document.querySelector<HTMLElement>("#app");
 if (!root) throw new Error("missing #app");

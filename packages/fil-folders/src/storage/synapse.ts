@@ -305,13 +305,22 @@ function patchCommit(contexts: ContextLike[], beforeAdd?: () => Promise<void>): 
   if (!beforeAdd) return { unpatch: () => undefined };
   const targets = contexts as unknown as { commit?: (...args: unknown[]) => Promise<unknown> }[];
   if (!targets.length || targets.some((ctx) => typeof ctx.commit !== "function")) return { unpatch: () => undefined, upfront: beforeAdd };
+  trace("add.gate.wait");
   const gate = beforeAdd();
-  gate.catch(() => undefined);
+  gate.then(() => trace("add.gate.released"), (error: unknown) => trace("add.gate.failed", errorText(error)));
   const originals = targets.map((ctx) => ctx.commit!);
   targets.forEach((ctx, i) => {
     ctx.commit = async function (this: unknown, ...args: unknown[]) {
       await gate;
-      return originals[i]!.apply(ctx, args);
+      trace("add.commit.start", providerLabel(ctx));
+      try {
+        const out = await originals[i]!.apply(ctx, args);
+        trace("add.commit.ok", providerLabel(ctx));
+        return out;
+      } catch (error) {
+        trace("add.commit.error", `${providerLabel(ctx)} ${errorText(error)}`);
+        throw error;
+      }
     };
   });
   let done = false;
@@ -431,4 +440,22 @@ async function readAll(data: Uint8Array | ReadableStream<Uint8Array>): Promise<U
     offset += part.byteLength;
   }
   return out;
+}
+
+/** Timing breadcrumbs for the save path. The app sets `globalThis.__psTrace`; absent, this does nothing. Never pass secrets. */
+function trace(label: string, detail?: string): void {
+  try {
+    (globalThis as { __psTrace?: (label: string, detail?: string) => void }).__psTrace?.(label, detail);
+  } catch {
+    /* tracing never breaks a save */
+  }
+}
+
+function errorText(error: unknown): string {
+  return (error instanceof Error ? error.message : String(error)).replace(/\s+/g, " ").slice(0, 300);
+}
+
+function providerLabel(ctx: unknown): string {
+  const c = ctx as ContextLike;
+  return `provider=${providerIdOf(c)}`;
 }

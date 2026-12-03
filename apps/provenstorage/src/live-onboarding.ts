@@ -84,6 +84,7 @@ import { WALLETCONNECT_RDNS, connectWalletConnect, walletChoices, walletConnectC
 import { saveCheckpoint, type UploadCheckpoint } from "./copies.js";
 import type { ChainReporter, OnboardingIO } from "./onboarding-io.js";
 import { receiptRpcUrls, waitForReceipt } from "./receipt.js";
+import { saveTrace } from "./save-trace.js";
 import {
   PAYMENT_DEPOSIT,
   SESSION_FUND_WEI,
@@ -1604,8 +1605,13 @@ export function createLiveOnboarding(options: LiveOnboardingOptions = {}): Onboa
     // eth_getTransactionReceipt can lag ~30s after the addSessionKey block is already produced.
     // The activity row still watches the receipt in the background. Drive open after Stripe is unchanged.
     if (payer && stored) {
+      saveTrace("gate.start");
       await waitForSessionLogin({
-        expiries: () => onchainExpiries(choice, stored.sessionAddress),
+        expiries: async () => {
+          const expiries = await onchainExpiries(choice, stored.sessionAddress);
+          saveTrace("gate.poll", `registered=${expiries.every((value) => value > 0n)}`);
+          return expiries;
+        },
         onWait: (elapsedSec) => reportLoadStep(`Registering this browser on Filecoin… ${elapsedSec}s elapsed (about 30s per block).`),
       });
       return;
