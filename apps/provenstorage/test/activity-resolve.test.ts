@@ -71,6 +71,14 @@ describe("resolveActivityOp", () => {
     expect(out.kind).toBe("progress");
   });
 
+  it("still confirms from a late receipt after 10 minutes", async () => {
+    const out = await resolveActivityOp(
+      { ...base, txHash: "0x" + "ab".repeat(32), created: 0 },
+      { now: () => 10 * 60_000, waitReceipt: async () => "success" },
+    );
+    expect(out).toEqual({ kind: "confirmed" });
+  });
+
   it("fails with a retryable error after 10 minutes without a receipt", async () => {
     const out = await resolveActivityOp(
       { ...base, txHash: "0x" + "ab".repeat(32), created: 0 },

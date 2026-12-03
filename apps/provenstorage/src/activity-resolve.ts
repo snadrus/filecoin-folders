@@ -67,9 +67,6 @@ export async function resolveActivityOp(
   const now = (deps.now ?? Date.now)();
   const timeoutMs = deps.timeoutMs ?? ACTIVITY_RESOLVE_TIMEOUT_MS;
   const detail = elapsedDetail(op.created, now);
-  if (now - op.created >= timeoutMs) {
-    return { kind: "failed", error: "No confirmation after 10 minutes. Retry to check again." };
-  }
 
   let credit: CreditSnap | undefined;
   const mayUseCredit = op.kind === "handover" || op.kind === "session" || !op.txHash;
@@ -106,6 +103,9 @@ export async function resolveActivityOp(
     }
   }
 
+  if (now - op.created >= timeoutMs) {
+    return { kind: "failed", error: "No confirmation after 10 minutes. Retry to check again." };
+  }
   return { kind: "progress", detail };
 }
 
