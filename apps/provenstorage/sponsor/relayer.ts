@@ -1,6 +1,6 @@
 // Relayer: anything that can get a call on chain and pay its gas (from /workspace/fil-gasless/e2e/relayer.ts).
 // SponsorWalletRelayer is a self-hosted hot wallet. A Goldsky (or Gelato) backend would implement the same interface.
-import { createPublicClient, createWalletClient, http, type Address, type Hex, type PublicClient, type TransactionReceipt } from "viem";
+import { createPublicClient, createWalletClient, http, keccak256, type Address, type Hex, type PublicClient, type TransactionReceipt } from "viem";
 import { privateKeyToAccount } from "viem/accounts";
 import { calibration, mainnet } from "@filoz/synapse-core/chains";
 import { jsonRpc, receiptRpcUrls, waitForReceipt } from "../src/receipt.js";
@@ -91,6 +91,14 @@ export function publicClient(opts: ChainOptions = {}): PublicClient {
   return createPublicClient({ chain: chainFor(network) as never, transport: http(rpcFor(network, opts.rpc), { retryCount: 1, timeout: 8_000 }) }) as unknown as PublicClient;
 }
 
+/** Classify a broadcast failure that is about the nonce: "low" (used or stale) or "known" (this exact tx is already pooled). */
+export function nonceProblem(error: unknown): "low" | "known" | null {
+  const text = error instanceof Error ? error.message : String(error);
+  if (/already known|known transaction|already in (the )?(mempool|pool)/i.test(text) && !/nonce too low/i.test(text)) return "known";
+  if (/nonce too low|nonce is too low|minimum expected nonce|nonce has already been used|sequence too low|already in mpool/i.test(text)) return "low";
+  return null;
+}
+
 export class SponsorWalletRelayer implements Relayer {
   readonly name = "sponsor-hot-wallet";
   readonly address: Address;
@@ -135,16 +143,20 @@ export class SponsorWalletRelayer implements Relayer {
         gas = (estimate * 13n) / 10n;
       }
       const tFee = Date.now();
-      let [nonce, fees] = await Promise.all([
-        this.nextNonce == null
-          ? this.pub.getTransactionCount({ address: this.address, blockTag: "pending" }).then((n) => Number(n))
-          : Promise.resolve(this.nextNonce),
-        this.fees(),
-      ]);
-      const feeMs = Date.now() - tFee;
-      const tSend = Date.now();
       const urls = relayRpcUrls(this.network, this.rpcUrl);
-      const signAndBroadcast = async () => {
+      let nonce = 0;
+      let hash: Hex = "0x";
+      const [firstNonce, firstFees] = await Promise.all([this.chooseNonce(false), this.fees()]);
+      let fees = firstFees;
+      let sendMs = 0;
+      let feeMs = 0;
+      // The hot key can also be used outside this process (scripts, other agents), and one RPC node can lag behind: a
+      // cached or stale nonce must never fail a purchase. Resync from the pending count and retry the same call.
+      for (let attempt = 0; ; attempt += 1) {
+        if (attempt > 0) fees = await this.fees();
+        feeMs = Date.now() - tFee;
+        nonce = attempt === 0 ? firstNonce : await this.chooseNonce(true);
+        const tSend = Date.now();
         const signed = await this.wallet.signTransaction({
           type: "eip1559",
           to: call.to ?? null,
@@ -155,19 +167,26 @@ export class SponsorWalletRelayer implements Relayer {
           maxFeePerGas: fees.maxFeePerGas,
           maxPriorityFeePerGas: fees.maxPriorityFeePerGas,
         } as never);
-        return this.broadcastRaw(signed, urls);
-      };
-      let hash: Hex;
-      try {
-        hash = await signAndBroadcast();
-      } catch (error) {
-        // Failure path only (no added latency on a good send): another sender used this key and our cached nonce went stale.
-        if (!/nonce too low|sequence too low|already in mpool/i.test(error instanceof Error ? error.message : String(error))) throw error;
-        nonce = Number(await this.pub.getTransactionCount({ address: this.address, blockTag: "pending" }));
-        console.log(`[relay:${this.name}] stale nonce, resyncing to ${nonce}`);
-        hash = await signAndBroadcast();
+        try {
+          hash = await this.broadcastRaw(signed, urls);
+          sendMs = Date.now() - tSend;
+          break;
+        } catch (error) {
+          const kind = nonceProblem(error);
+          if (kind === "known") {
+            // The identical signed tx is already in the mempool (an earlier broadcast raced a timeout): it is ours.
+            hash = keccak256(signed);
+            sendMs = Date.now() - tSend;
+            break;
+          }
+          if (kind === "low" && attempt < 3) {
+            console.warn(`[relay:${this.name}] ${call.label}: nonce ${nonce} too low; resyncing from the pending count (attempt ${attempt + 1})`);
+            this.nextNonce = undefined;
+            continue;
+          }
+          throw error;
+        }
       }
-      const sendMs = Date.now() - tSend;
       this.nextNonce = nonce + 1;
       this.pending.set(hash.toLowerCase(), {
         label: call.label,
@@ -236,6 +255,17 @@ export class SponsorWalletRelayer implements Relayer {
     });
     this.queue = next.catch(() => undefined);
     return next;
+  }
+
+  /**
+   * Next nonce: the higher of our local counter and the network's pending count (queried every time, in parallel with the
+   * fee read), so a send from outside this process, or a lagging RPC, cannot hand us a used nonce.
+   */
+  private async chooseNonce(forceFresh: boolean): Promise<number> {
+    const pending = await this.pub.getTransactionCount({ address: this.address, blockTag: "pending" }).then((n) => Number(n), () => undefined);
+    const local = forceFresh ? undefined : this.nextNonce;
+    if (pending == null && local == null) throw new Error("could not read the sponsor nonce");
+    return Math.max(pending ?? 0, local ?? 0);
   }
 
   /** Pad current tip so we skip a slow fee-oracle round trip inside sendTransaction and still clear the next tipset. */
