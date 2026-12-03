@@ -33,7 +33,7 @@ test.describe("pre-rename links", () => {
 test.describe("pre-rename files", () => {
   test.skip(LIVE, "needs the mock-chain build");
 
-  test("a new document is saved as .trepen under /TrePen, and an old .fipen file still reopens", async ({ page }) => {
+  test("a new document is saved as .pspen under /TrePen, and an old .fipen file still reopens", async ({ page }) => {
     await page.goto("/");
     await expect(page.getByTestId("nav-drive")).toBeVisible();
     const doc = await newFromDrive(page, "ProvenPen document");
@@ -44,7 +44,7 @@ test.describe("pre-rename files", () => {
     await expect(doc.locator("#status")).toHaveText("Saved to Filecoin", { timeout: 20_000 });
     await doc.close();
     await page.bringToFront();
-    const fresh = page.getByTestId("entry").filter({ hasText: ".trepen" }).first();
+    const fresh = page.getByTestId("entry").filter({ hasText: ".pspen" }).first();
     await expect(fresh).toBeVisible();
     await expect(page.getByTestId("entry").filter({ hasText: ".fipen" })).toHaveCount(0);
 

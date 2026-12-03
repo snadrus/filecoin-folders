@@ -721,10 +721,10 @@ try {
 
   const penTitle = "Live E2E Note";
   const penBody = `Hello from ProvenPen live e2e ${new Date().toISOString()}.`;
-  const penNames = [`${penTitle}.trepen`, "Untitled document.trepen"];
+  const penNames = [`${penTitle}.pspen`, "Untitled document.pspen"];
   const entryForPen = () => {
     const named = page.getByTestId("entry").filter({ hasText: penTitle });
-    const untitled = page.getByTestId("entry").filter({ hasText: "Untitled document.trepen" });
+    const untitled = page.getByTestId("entry").filter({ hasText: "Untitled document.pspen" });
     return named.or(untitled).first();
   };
   const entrySettled = async () => {
@@ -841,7 +841,7 @@ try {
         await page.getByRole("button", { name: /^Download$/i }).click();
       }),
     ]);
-    const dest = `${OUT}/${penTitle}.trepen`;
+    const dest = `${OUT}/${penTitle}.pspen`;
     await download.saveAs(dest);
     const raw = readFileSync(dest);
     const downloaded = raw.toString("utf8");

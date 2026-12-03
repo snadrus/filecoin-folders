@@ -247,7 +247,7 @@ try {
   }, (v) => `drive back ${v}s after reload`);
 
   // 4b. ProvenPen file.
-  let docName = "Untitled document.trepen";
+  let docName = "Untitled document.pspen";
   await step("4b new ProvenPen file: type + save", async () => {
     await page.getByTestId("new-button").click();
     const popup = ctx.waitForEvent("page");

@@ -35,17 +35,17 @@ describe.skipIf(!run)("files on a public dataset (devnet)", () => {
     expect((await v.volume.ls("/")).map((e) => e.name)).toContain("hello.txt");
   });
 
-  it("R-FILE-06: ProvenPen (.trepen) and ProvenGrid (.tregrid) documents save and reopen unchanged", async () => {
+  it("R-FILE-06: ProvenPen (.pspen) and ProvenGrid (.psgrid) documents save and reopen unchanged", async () => {
     const pen = JSON.stringify({ v: 1, title: "Notes", text: "ProvenPen on devnet" });
     const grid = JSON.stringify({ v: 1, cells: { A1: "42", A2: "=A1*2" } });
     await v.volume.tx(async (tx) => {
       await tx.mkdir("/TrePen");
-      await tx.put("/TrePen/Notes.trepen", text(pen));
-      await tx.put("/Budget.tregrid", text(grid));
+      await tx.put("/TrePen/Notes.pspen", text(pen));
+      await tx.put("/Budget.psgrid", text(grid));
     });
     const reopened = await openDevnetVolume(sp, user, dataSetId);
-    expect(read(await reopened.volume.get("/TrePen/Notes.trepen"))).toBe(pen);
-    expect(read(await reopened.volume.get("/Budget.tregrid"))).toBe(grid);
+    expect(read(await reopened.volume.get("/TrePen/Notes.pspen"))).toBe(pen);
+    expect(read(await reopened.volume.get("/Budget.psgrid"))).toBe(grid);
   });
 
   it("R-FILE-02 R-FILE-03: rename and move keep the content and survive a fresh open from chain (R-FILE-08)", async () => {
@@ -72,11 +72,11 @@ describe.skipIf(!run)("files on a public dataset (devnet)", () => {
 
   it("R-FILE-05: delete moves to trash (restorable), delete forever schedules the piece removal on chain", async () => {
     const before = await v.volume.history();
-    await v.volume.rm("/Budget.tregrid");
-    expect((await v.volume.ls("/")).map((e) => e.name)).not.toContain("Budget.tregrid");
+    await v.volume.rm("/Budget.psgrid");
+    expect((await v.volume.ls("/")).map((e) => e.name)).not.toContain("Budget.psgrid");
     // Older versions still hold the file (Undo / Manage versions read history).
     const older = before.at(-1)!;
-    expect(read(await v.volume.getAt(older.pieceCid, "/Budget.tregrid"))).toContain("A1");
+    expect(read(await v.volume.getAt(older.pieceCid, "/Budget.psgrid"))).toContain("A1");
     // Delete forever: the session key signs SchedulePieceRemovals; the provider submits it.
     const ctx = await v.synapse.storage.createContext({ dataSetId: BigInt(dataSetId), withCDN: false } as never);
     const pieces: { pieceId: bigint; pieceCid: { toString(): string } }[] = [];

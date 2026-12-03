@@ -11,7 +11,7 @@ describe("copyTarget", () => {
     expect(copyTarget({ ...base, fit: "diverged" })).toEqual({ path: "/Work/Plan (copy from Ada).trepen", mode: "side" });
   });
   it("without a known original path it lands in ProvenPen / ProvenGrid", () => {
-    expect(copyTarget({ ...base, path: "" }).path).toBe("/TrePen/Plan (copy from Ada).trepen");
-    expect(copyTarget({ ...base, kind: "book", path: "", from: "a/b" }).path).toBe("/TreGrid/Plan (copy from a b).tregrid");
+    expect(copyTarget({ ...base, path: "" }).path).toBe("/TrePen/Plan (copy from Ada).pspen");
+    expect(copyTarget({ ...base, kind: "book", path: "", from: "a/b" }).path).toBe("/TreGrid/Plan (copy from a b).psgrid");
   });
 });

@@ -5,8 +5,8 @@ import type { FelKind } from "./model.js";
  * `v` is the file schema. A document is one empty paragraph. A spreadsheet is one sheet with no cells.
  */
 
-const NEW_EXT: Record<FelKind, string> = { felarumi: ".trepen", felanumio: ".tregrid" };
-const KNOWN_EXT = [".fipen", ".trepen", ".felarumi", ".figrid", ".tregrid", ".felanumio"];
+export const NEW_EXT: Record<FelKind, string> = { felarumi: ".pspen", felanumio: ".psgrid" };
+export const KNOWN_EXT = [".pspen", ".psgrid", ".fipen", ".trepen", ".felarumi", ".figrid", ".tregrid", ".felanumio"];
 
 export interface FelarumiDoc {
   v: 1;
@@ -35,24 +35,25 @@ export function blankBytes(kind: FelKind, title: string): Uint8Array {
   return new TextEncoder().encode(JSON.stringify(doc));
 }
 
-export function felFileName(raw: string, kind: FelKind): string {
-  let trimmed = raw.trim();
-  if (!trimmed || /[\\/]/.test(trimmed)) return "";
-  const lower = trimmed.toLowerCase();
+/** The known editor extension on `name`, or "" if it has none. */
+export function knownExt(name: string): string {
+  const lower = name.toLowerCase();
   for (const ext of KNOWN_EXT) {
-    if (lower.endsWith(ext)) {
-      trimmed = trimmed.slice(0, -ext.length).trim();
-      break;
-    }
+    if (lower.endsWith(ext)) return ext;
   }
-  if (!trimmed) return "";
-  return `${trimmed}${NEW_EXT[kind]}`;
+  return "";
 }
 
-export function felTitle(fileName: string, kind: FelKind): string {
-  const lower = fileName.toLowerCase();
-  for (const ext of [NEW_EXT[kind], kind === "felarumi" ? ".felarumi" : ".felanumio"]) {
-    if (lower.endsWith(ext)) return fileName.slice(0, -ext.length);
-  }
-  return fileName;
+export function felFileName(raw: string, kind: FelKind, keepExt?: string): string {
+  let trimmed = raw.trim();
+  if (!trimmed || /[\\/]/.test(trimmed)) return "";
+  const ext = knownExt(trimmed);
+  if (ext) trimmed = trimmed.slice(0, -ext.length).trim();
+  if (!trimmed) return "";
+  return `${trimmed}${keepExt || NEW_EXT[kind]}`;
+}
+
+export function felTitle(fileName: string, _kind?: FelKind): string {
+  const ext = knownExt(fileName);
+  return ext ? fileName.slice(0, -ext.length) : fileName;
 }

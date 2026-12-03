@@ -1,4 +1,4 @@
-import { felFileName } from "./blank.js";
+import { felFileName, knownExt } from "./blank.js";
 import type { FelKind } from "./model.js";
 
 /**
@@ -31,7 +31,7 @@ export function defaultFelTitle(kind: FelKind): string {
 }
 
 export function felKindOfPath(path: string): FelKind {
-  return /\.(figrid|tregrid|felanumio)$/i.test(path) ? "felanumio" : "felarumi";
+  return /\.(psgrid|figrid|tregrid|felanumio)$/i.test(path) ? "felanumio" : "felarumi";
 }
 
 /**
@@ -44,7 +44,7 @@ export function felTarget(origin: string, title: string | undefined): { from: st
   const current = known?.path ?? origin;
   const clean = (title ?? "").trim();
   if (!clean || clean === known?.title) return { from: current, to: current };
-  const name = felFileName(clean, felKindOfPath(origin));
+  const name = felFileName(clean, felKindOfPath(origin), knownExt(current) || undefined);
   if (!name) return { from: current, to: current };
   const dir = current.slice(0, current.lastIndexOf("/")) || "/";
   return { from: current, to: dir === "/" ? `/${name}` : `${dir}/${name}` };

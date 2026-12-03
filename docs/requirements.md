@@ -97,7 +97,7 @@ against FOC devnet; `unit:`/`e2e:`/`forge:` = existing suites (`apps/provenstora
 | R-FILE-03 | Move between folders keeps content. | S10s | devnet:30-files, 40-private; fil-folders:mv-rm |
 | R-FILE-04 | Share links work for a guest with nothing else (public piece / private key in the fragment). | A 2026-11-02, 2026-11-28 | devnet:30-files, 40-private; unit:share-page |
 | R-FILE-05 | Delete goes to trash (restorable); delete forever schedules piece removal on chain. | S20s | devnet:30-files; unit:drive-app |
-| R-FILE-06 | ProvenPen (`.trepen`) and ProvenGrid (`.tregrid`) documents save and reopen unchanged. | A 2026-11-27 (#88) | devnet:30-files, 40-private; e2e-stories:trepen-* |
+| R-FILE-06 | ProvenPen (`.pspen`) and ProvenGrid (`.psgrid`) documents save and reopen unchanged; older `.trepen` / `.tregrid` still open. | A 2026-11-27 (#88) | devnet:30-files, 40-private; e2e-stories:trepen-* |
 | R-FILE-07 | History: older versions can be read (getAt) and restored. | S30s | devnet:30-files (getAt); fil-folders:history |
 | R-FILE-08 | The tree loads from chain on a fresh browser (no local state needed). | A 2026-11-02 | devnet:30-files; unit:recover |
 | R-FILE-09 | Concurrent edits from two devices merge or surface a conflict, never silently lose data. | S40s | unit:conflict; fil-folders:conflict |

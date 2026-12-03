@@ -84,8 +84,8 @@ export function shortAddress(address: string): string {
 
 export function felKind(name: string): FelKind | null {
   const lower = name.toLowerCase();
-  if (lower.endsWith(".fipen") || lower.endsWith(".trepen") || lower.endsWith(".felarumi")) return "felarumi";
-  if (lower.endsWith(".figrid") || lower.endsWith(".tregrid") || lower.endsWith(".felanumio")) return "felanumio";
+  if (lower.endsWith(".pspen") || lower.endsWith(".fipen") || lower.endsWith(".trepen") || lower.endsWith(".felarumi")) return "felarumi";
+  if (lower.endsWith(".psgrid") || lower.endsWith(".figrid") || lower.endsWith(".tregrid") || lower.endsWith(".felanumio")) return "felanumio";
   return null;
 }
 
