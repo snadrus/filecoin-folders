@@ -192,10 +192,8 @@ export interface ViewModel {
   loadStep?: string;
   /** Landing card status while "Create a new storage folder" / Sign in is in flight. */
   connectStatus?: string;
-  /** Naming step after Checkout: shown while the account settles, then as a banner over the open drive. */
-  naming?: { active: boolean; value: string; submitted: boolean };
-  /** Display name of the open folder; "My Folders" until the owner names it. */
-  folderLabel?: string;
+  /** Post-Checkout settling card: shown while the account settles; the drive replaces it the moment it is usable. */
+  settling?: boolean;
   loadSlow?: boolean;
   loadError?: string;
   setupStep: { action: string; label: string } | null;
@@ -245,9 +243,9 @@ export interface WalletPromptView {
   state: "waiting" | "rejected";
 }
 
-/** True while the post-Checkout naming card should stand in for the landing / the "Opening…" shell (never over a setup problem). */
-function namingScreen(model: ViewModel): boolean {
-  if (model.connected || !model.naming?.active) return false;
+/** True while the post-Checkout settling card should stand in for the landing / the "Opening…" shell (never over a setup problem). */
+function settlingScreen(model: ViewModel): boolean {
+  if (model.connected || !model.settling) return false;
   const panel = model.panel;
   if (!panel) return true;
   const ready = Boolean(panel.selectedDatasetId && panel.paymentsReady && (panel.sessionReady || isSponsored()));
@@ -255,7 +253,7 @@ function namingScreen(model: ViewModel): boolean {
 }
 
 function renderScreen(model: ViewModel): string {
-  if (namingScreen(model)) return renderNaming(model);
+  if (settlingScreen(model)) return renderSettling(model);
   if (!model.connected) return model.panel ? renderSetupShell(model) : renderConnect(model);
   return `<div class="shell" data-drawer="${model.drawerOpen ? "open" : "closed"}">
     ${renderTop(model)}
@@ -282,36 +280,17 @@ function renderScreen(model: ViewModel): string {
   </div>`;
 }
 
-/** After Checkout: name the folder while the account settles. The drive replaces this card the moment it is usable. */
-function renderNaming(model: ViewModel): string {
-  const naming = model.naming!;
-  const status = naming.submitted
-    ? `Saved. It will be applied the moment your storage is ready.`
-    : model.loadStep || "Setting up your storage account…";
+/** After Checkout: show payment-received status while the account settles. The drive replaces this card the moment it is usable. */
+function renderSettling(model: ViewModel): string {
+  const status = model.loadStep || "Setting up your storage account…";
   return `<div class="connect">
-    <form class="connect-card naming-card" data-testid="naming">
+    <div class="connect-card" data-testid="settling">
       ${logoSvg(56)}
       <h1>Payment received</h1>
-      <p class="lede">Name your new storage folder while we finish setting it up.</p>
-      <label class="field">Folder name
-        <input data-testid="folder-name-input" name="folder-name" maxlength="60" value="${escapeHtml(naming.value)}" autocomplete="off" ${naming.submitted ? "disabled" : ""} />
-      </label>
-      ${naming.submitted ? "" : `<button class="primary" type="submit" data-testid="folder-name-save">Save name</button>`}
-      <p class="note naming-status" data-testid="naming-status" role="status"><span class="spinner" aria-hidden="true"></span> <span>${escapeHtml(status)}</span></p>
-    </form>
+      <p class="lede">We're finishing setting up your storage. This only takes a few seconds.</p>
+      <p class="note connect-status" data-testid="settling-status" role="status"><span class="spinner" aria-hidden="true"></span> <span>${escapeHtml(status)}</span></p>
+    </div>
   </div>`;
-}
-
-/** The drive got ready before a name was saved: ask without blocking anything. */
-function renderNameBanner(model: ViewModel): string {
-  const naming = model.naming!;
-  return `<form class="name-banner" data-testid="naming" role="region" aria-label="Name your storage folder">
-    <label>Name your storage folder
-      <input data-testid="folder-name-input" name="folder-name" maxlength="60" value="${escapeHtml(naming.value)}" autocomplete="off" />
-    </label>
-    <button class="primary slim" type="submit" data-testid="folder-name-save">Save name</button>
-    <button type="button" class="slim" data-action="naming-skip" data-testid="folder-name-skip">Not now</button>
-  </form>`;
 }
 
 function renderConnect(model: ViewModel): string {
@@ -611,7 +590,7 @@ function renderNav(model: ViewModel): string {
       <span class="material-symbols-outlined" aria-hidden="true">add</span> New
     </button>
     <nav class="places">
-      ${navItem("drive", "folder", model.folderLabel || "My Folders", model.nav)}
+      ${navItem("drive", "folder", "My Folders", model.nav)}
       ${navItem("recent", "schedule", "Recent", model.nav)}
       ${navItem("starred", "star", "Starred", model.nav)}
       ${navItem("loose", "inventory_2", "Loose pieces", model.nav)}
@@ -720,7 +699,6 @@ function renderBrowser(model: ViewModel): string {
   const restored = model.restoreNote ? `<p class="restore-banner" data-testid="staged-restore">${escapeHtml(model.restoreNote)}</p>` : "";
   // The setup note sits at the top of the file list (a sibling in the flex row squeezed the list into a column).
   return `<section class="browser ${model.dragging ? "dragover" : ""}" data-testid="browser" data-view="${model.view}">
-      ${model.naming?.active ? renderNameBanner(model) : ""}
       ${model.setupNote ? `<div class="setup-note" data-testid="setup-note" role="status"><span class="spinner" aria-hidden="true"></span>${escapeHtml(model.setupNote)}${
         model.setupStep
           ? ` <button type="button" class="text-button" data-action="account" data-testid="setup-open-wallet">Wallet &amp; setup</button>`
@@ -1063,7 +1041,7 @@ function renderAccount(model: ViewModel): string {
       <button type="button" data-action="create-dataset" data-testid="create-dataset">Create dataset</button>
       <p class="note">${escapeHtml(model.costs.datasetNote)}</p>
       ${privateFallbackBanner(model)}
-      <p class="account-line">Folder ${escapeHtml(model.folderLabel && model.folderLabel !== "My Folders" ? model.folderLabel : volumeLabel(model.volumeName))} · encryption ${model.encrypted ? "on" : "off"}${model.folderLabel !== undefined && model.connected ? ` <button type="button" class="text" data-action="naming-open" data-testid="folder-rename">Rename</button>` : ""}</p>
+      <p class="account-line">Folder ${escapeHtml(volumeLabel(model.volumeName))} · encryption ${model.encrypted ? "on" : "off"}</p>
       ${(() => {
         const d = panel.datasets.find((x) => x.id === panel.selectedDatasetId);
         const v = d?.visibility;

@@ -1,11 +1,12 @@
-// t216u: landing copy, "Create a new storage folder" -> straight to Checkout, post-Checkout naming (no added latency),
+// t216u: landing copy, "Create a new storage folder" -> straight to Checkout, post-Checkout settling (no added latency),
 // random wallet names the same in every view, and no ellipsis on names.
+// t223u: the post-Checkout folder-name card is gone; the wallet guest name is the only name.
 import { readFileSync, readdirSync, statSync } from "node:fs";
 import { join } from "node:path";
 import { BROWSER_ID_KEY, WALLET_KEY, guestName, resolveDisplayName } from "provenperson/view";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { DriveApp } from "../src/drive-app.js";
-import { applyPendingFolderLabel, cleanFolderLabel, clearNamingPending, loadFolderLabel, markNamingPending, namingPending, pendingFolderLabel, setPendingFolderLabel } from "../src/folder-label.js";
+import { checkoutPending, markCheckoutPending } from "../src/checkout-pending.js";
 import { PASSKEY_EXISTING, PASSKEY_NEW, PASSKEY_RDNS } from "../src/live-onboarding.js";
 import { createMockOnboarding } from "../src/mock-onboarding.js";
 import { prepareOnboarding } from "../src/onboarding-controller.js";
@@ -50,8 +51,9 @@ describe("t216u landing", () => {
       const make = box.querySelector<HTMLButtonElement>("[data-testid=passkey-new]")!;
       expect([make.name, make.value, make.type]).toEqual(["wallet", PASSKEY_NEW, "submit"]);
       expect(make.textContent).toBe("Create a new storage folder");
-      // The folder is named after Checkout, not on the landing page.
+      // No folder-name field on the landing page (the wallet guest name is the account name).
       expect(root.querySelector("[data-testid=volume-name]")).toBeNull();
+      expect(root.querySelector("[data-testid=folder-name-input]")).toBeNull();
     }
   });
 
@@ -67,78 +69,48 @@ describe("t216u landing", () => {
   });
 });
 
-describe("t216u naming after Checkout", () => {
+describe("t216u settling after Checkout", () => {
   beforeEach(() => vi.stubEnv("VITE_SPONSOR_URL", "https://sponsor.example"));
   afterEach(() => { vi.unstubAllEnvs(); localStorage.clear(); document.body.innerHTML = ""; });
 
   it("replaces the landing while the account settles, then yields to the drive (never blocks it)", () => {
-    const settling = mount(renderApp(model({ wallets: passkeyChoices, naming: { active: true, value: "My Folders", submitted: false }, loadStep: "Applying your payment…" })));
+    const settling = mount(renderApp(model({ wallets: passkeyChoices, settling: true, loadStep: "Applying your payment…" })));
     expect(settling.querySelector("[data-testid=connect]")).toBeNull();
-    expect(settling.querySelector<HTMLInputElement>("[data-testid=folder-name-input]")!.value).toBe("My Folders");
-    expect(settling.querySelector("[data-testid=naming-status]")!.textContent).toContain("Applying your payment…");
-    expect(settling.querySelector("[data-testid=folder-name-save]")).toBeTruthy();
+    expect(settling.querySelector("[data-testid=folder-name-input]")).toBeNull();
+    expect(settling.querySelector("[data-testid=folder-name-save]")).toBeNull();
+    expect(settling.querySelector("[data-testid=settling]")).toBeTruthy();
+    expect(settling.querySelector("[data-testid=settling-status]")!.textContent).toContain("Applying your payment…");
+    expect(settling.querySelector("h1")!.textContent).toBe("Payment received");
     // Panel ready (still opening): same card. A setup problem shows the setup shell instead.
-    expect(mount(renderApp(model({ panel: readyPanel(), naming: { active: true, value: "x", submitted: false } }))).querySelector("[data-testid=folder-name-input]")).toBeTruthy();
-    const stuck = mount(renderApp(model({ panel: { ...(readyPanel() as object), paymentsReady: false } as never, naming: { active: true, value: "x", submitted: false } })));
-    expect(stuck.querySelector("[data-testid=folder-name-input]")).toBeNull();
+    expect(mount(renderApp(model({ panel: readyPanel(), settling: true }))).querySelector("[data-testid=settling]")).toBeTruthy();
+    const stuck = mount(renderApp(model({ panel: { ...(readyPanel() as object), paymentsReady: false } as never, settling: true })));
+    expect(stuck.querySelector("[data-testid=settling]")).toBeNull();
     expect(stuck.querySelector("[data-testid=fix-payments]")).toBeTruthy();
-    // Drive connected before a name was saved: the drive shows, the name is a banner.
-    const drive = mount(renderApp(model({ connected: true, owner: "0x00000000000000000000000000000000000000aa", naming: { active: true, value: "My Folders", submitted: false } })));
-    expect(drive.querySelector("[data-testid=browser] [data-testid=naming]")).toBeTruthy();
+    // Drive connected: the drive shows at once; no naming banner.
+    const drive = mount(renderApp(model({ connected: true, owner: "0x00000000000000000000000000000000000000aa", settling: true })));
+    expect(drive.querySelector("[data-testid=settling]")).toBeNull();
+    expect(drive.querySelector("[data-testid=naming]")).toBeNull();
     expect(drive.querySelector("[data-testid=account]")).toBeTruthy();
+    expect(drive.querySelector("[data-testid=breadcrumb]")!.textContent).toBe("My Folders");
+    expect(drive.querySelector("[data-testid=nav-drive]")!.textContent).toContain("My Folders");
+    expect(drive.querySelector("[data-testid=folder-rename]")).toBeNull();
   });
 
-  it("saved but not ready yet: input locked, says it will be applied", () => {
-    const root = mount(renderApp(model({ naming: { active: true, value: "Photos", submitted: true } })));
-    expect(root.querySelector<HTMLInputElement>("[data-testid=folder-name-input]")!.disabled).toBe(true);
-    expect(root.querySelector("[data-testid=naming-status]")!.textContent).toContain("applied the moment your storage is ready");
-  });
-
-  it("folder-label helpers: clean, queue, bind to the account once", () => {
-    expect(cleanFolderLabel("  Family \n photos\t ")).toBe("Family photos");
-    expect(cleanFolderLabel("   ")).toBe("My Folders");
-    expect(cleanFolderLabel("x".repeat(100))).toHaveLength(60);
-    setPendingFolderLabel("Taxes", "calibration");
-    expect(pendingFolderLabel("calibration")).toBe("Taxes");
-    expect(applyPendingFolderLabel("0xAbC0000000000000000000000000000000000001", "calibration")).toBe("Taxes");
-    expect(pendingFolderLabel("calibration")).toBeNull();
-    expect(loadFolderLabel("0xabc0000000000000000000000000000000000001", "calibration")).toBe("Taxes");
-    expect(applyPendingFolderLabel("0xabc0000000000000000000000000000000000001", "calibration")).toBeNull();
-  });
-
-  it("a name saved before the drive is ready is queued and applied on attach; saved after, applied at once", async () => {
-    markNamingPending("calibration");
+  it("attaching the drive clears the settling flag and leaves the registry key alone", async () => {
+    markCheckoutPending("calibration");
     const session = await openMockSession();
     const app = new DriveApp({ volume: null, owner: "", chain: "calibration", encrypted: false, volumeName: "My Drive", cas: { takeMerged: () => false }, felarumiUrl: "x", felanumioUrl: "y" });
     app.mount(document.body.appendChild(document.createElement("div")));
-    app.naming = { active: true, value: "My Folders", submitted: false };
-    app.submitFolderName("  Photos  ");
-    expect(app.folderLabel).toBe("");
-    expect(pendingFolderLabel("calibration")).toBe("Photos");
-    expect(document.querySelector<HTMLInputElement>("[data-testid=folder-name-input]")!.disabled).toBe(true);
+    app.settling = true;
     app.attach({ volume: session.volume, owner: session.owner, chain: "calibration", encrypted: false, volumeName: session.volumeName, cas: session.cas, felarumiUrl: "x", felanumioUrl: "y" });
     await app.settled;
-    expect(app.folderLabel).toBe("Photos");
-    expect(app.naming.active).toBe(false);
-    expect(pendingFolderLabel("calibration")).toBeNull();
-    expect(namingPending("calibration")).toBe(false);
-    expect(document.querySelector("[data-testid=naming]")).toBeNull();
-    expect(document.body.textContent).toContain("Photos");
-    expect(document.querySelector("[data-testid=breadcrumb]")!.textContent).toBe("Photos");
-    expect(document.querySelector("[data-action=drive]")?.textContent ?? document.body.textContent).toContain("Photos");
-    // Drive already ready: the banner applies immediately.
-    app.naming = { active: true, value: "x", submitted: false };
-    app.submitFolderName("Taxes 2026");
-    expect(app.folderLabel).toBe("Taxes 2026");
-    expect(app.naming.active).toBe(false);
-  });
-
-  it("the volume registry key is never touched by a folder name", async () => {
-    const session = await openMockSession();
-    const app = new DriveApp({ volume: session.volume, owner: session.owner, chain: "calibration", encrypted: false, volumeName: session.volumeName, cas: session.cas, felarumiUrl: "x", felanumioUrl: "y" });
-    app.mount(document.body.appendChild(document.createElement("div")));
-    app.submitFolderName("Anything goes");
+    expect(app.settling).toBe(false);
+    expect(checkoutPending("calibration")).toBe(false);
     expect(app.volumeName).toBe(session.volumeName);
+    expect(document.querySelector("[data-testid=settling]")).toBeNull();
+    expect(document.querySelector("[data-testid=folder-name-input]")).toBeNull();
+    expect(document.querySelector("[data-testid=breadcrumb]")!.textContent).toBe("My Folders");
+    expect(document.querySelector("[data-testid=account-label]")!.textContent).toBeTruthy();
   });
 });
 
@@ -162,21 +134,21 @@ describe("t216u create goes straight to Checkout", () => {
     return { app, io, calls };
   }
 
-  it("passkey then Checkout with no setup screen in between; the naming step is armed", async () => {
+  it("passkey then Checkout with no setup screen in between; the settling return is armed", async () => {
     const { app, calls } = await setup({});
     app.walletRdns = PASSKEY_NEW;
     await app.onConnect!({ chain: "calibration", volumeName: "My Drive", encrypt: false, create: true });
     expect(calls.slice(0, 2)).toEqual(["connect", "fixPayments"]);
     expect(app.panel).toBeNull(); // no "Buy storage credits" screen was shown
     expect(app.connectStatus).toBe("Taking you to checkout…");
-    expect(namingPending("calibration")).toBe(true);
+    expect(checkoutPending("calibration")).toBe(true);
   });
 
-  it("a failed Checkout start shows the error on the landing and disarms naming", async () => {
+  it("a failed Checkout start shows the error on the landing and disarms settling", async () => {
     const { app } = await setup({ fixPayments: async () => { throw new Error("sponsor down"); } });
     app.walletRdns = PASSKEY_NEW;
     await expect(app.onConnect!({ chain: "calibration", volumeName: "My Drive", encrypt: false, create: true })).rejects.toThrow("sponsor down");
-    expect(namingPending("calibration")).toBe(false);
+    expect(checkoutPending("calibration")).toBe(false);
   });
 
   it("sign-in (not create) never starts Checkout by itself", async () => {
@@ -184,19 +156,19 @@ describe("t216u create goes straight to Checkout", () => {
     app.walletRdns = PASSKEY_EXISTING;
     await app.onConnect!({ chain: "calibration", volumeName: "My Drive", encrypt: false });
     expect(calls).not.toContain("fixPayments");
-    expect(namingPending("calibration")).toBe(false);
+    expect(checkoutPending("calibration")).toBe(false);
   });
 
-  it("returning from Checkout arms the naming step; a cancel disarms it; a top-up return does not show it", () => {
-    markNamingPending("calibration");
+  it("returning from Checkout arms the settling card; a cancel disarms it; a top-up return does not show it", () => {
+    markCheckoutPending("calibration");
     const mk = () => new DriveApp({ volume: null, owner: "", chain: "calibration", encrypted: false, volumeName: "My Drive", cas: { takeMerged: () => false }, felarumiUrl: "x", felanumioUrl: "y" });
     history.replaceState(null, "", "/?checkout=success&session_id=cs_test_1");
-    expect(mk().naming.active).toBe(true);
+    expect(mk().settling).toBe(true);
     history.replaceState(null, "", "/?checkout=cancel");
-    expect(mk().naming.active).toBe(false);
-    expect(namingPending("calibration")).toBe(false);
+    expect(mk().settling).toBe(false);
+    expect(checkoutPending("calibration")).toBe(false);
     history.replaceState(null, "", "/?checkout=success&session_id=cs_test_2");
-    expect(mk().naming.active).toBe(false);
+    expect(mk().settling).toBe(false);
     history.replaceState(null, "", "/");
   });
 });

@@ -107,7 +107,7 @@ describe("gasless UI (sponsor configured)", () => {
     expect(existing.textContent).toBe("Sign in to an existing storage folder");
     expect([existing.name, existing.value, existing.type]).toEqual(["wallet", PASSKEY_EXISTING, "submit"]);
     expect(root.querySelector("[data-testid=passkey-continue]")).toBeNull();
-    expect(root.querySelector("[data-testid=volume-name]")).toBeNull(); // named after Checkout
+    expect(root.querySelector("[data-testid=volume-name]")).toBeNull(); // no folder-name field on the landing page
     const make = root.querySelector<HTMLButtonElement>("[data-testid=passkey-new]")!;
     expect(make.className).toBe("primary");
     expect(make.textContent).toBe("Create a new storage folder");

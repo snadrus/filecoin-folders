@@ -556,11 +556,4 @@ a.place { text-decoration: none; font-size: 14px; }
 .connect-option { border-top: 0; }
 .passkey-signin + .create-box { border-top: 1px solid var(--line); }
 .connect-status { display: flex; align-items: center; gap: 8px; margin: 12px 0 0; }
-.naming-card .field { margin: 12px 0 8px; }
-.naming-status { display: flex; align-items: center; gap: 8px; margin: 12px 0 0; }
-.name-banner { display: flex; flex-wrap: wrap; align-items: end; gap: 8px 12px; padding: 10px 16px; margin: 0 0 12px; background: var(--restore); border-radius: 12px; }
-.name-banner label { display: flex; flex-direction: column; gap: 4px; flex: 1 1 240px; font-size: 13px; color: var(--accent-dark); }
-.name-banner input { font-size: 16px; min-height: 40px; padding: 0 12px; border: 1px solid var(--line); border-radius: 8px; background: #fff; }
-.name-banner button { min-height: 40px; border-radius: 999px; padding: 0 16px; border: 1px solid var(--line); }
-.name-banner button.primary { border-color: transparent; }
 button.text { color: var(--accent-dark); text-decoration: underline; padding: 0 4px; font-size: inherit; }
