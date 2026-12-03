@@ -205,10 +205,12 @@ export function createSynapseStorage(synapse: SynapseLike, options: SynapseStora
       // Gate only the add-pieces step: the bytes go to the provider while `beforeAdd` waits. Falls back to waiting up front.
       const recheck = checkFunds;
       const gate = patchCommit(contexts, putOptions?.beforeAdd, contexts.length ? recheck : undefined, (response) => {
-        // Curio returns the worst-case payer cost with the 201 (feature-detected; names may change): it replaces the estimate.
+        // Curio returns the worst-case payer cost with the 201 (feature-detected; names may change): reserve max(local, reported).
         const cost = payerCostFrom(response);
         if (cost) {
-          reservation.update(payerCostAmount(cost, ADD_FUNDS_MARGIN_EPOCHS));
+          // The local worst case (it includes the FWSS minimum-rate floor, which Curio's formula may not) stays authoritative.
+          const reported = payerCostAmount(cost, ADD_FUNDS_MARGIN_EPOCHS);
+          if (reported > reservation.amount) reservation.update(reported);
           trace("add.payerCost", "reported");
         }
       });

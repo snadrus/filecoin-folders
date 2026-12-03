@@ -468,7 +468,7 @@ export class DriveApp {
     this.loadError = "";
     this.loadPrefs();
     this.#restoredFromDisk = loadStaged(this.owner, this.volumeName).ops.length > 0;
-    if (this.root) void this.enqueue(() => this.refresh());
+    if (this.root) void this.queueRefresh();
     if (options.volume) void this.recoverPendingUpload();
   }
 
@@ -677,7 +677,7 @@ export class DriveApp {
       this.logWalletPrompts(prompts);
       if (this.root) this.render();
     });
-    void this.enqueue(() => this.refresh());
+    void this.queueRefresh();
   }
 
   async uploadFiles(files: File[], destDir?: string): Promise<void> {
@@ -701,6 +701,22 @@ export class DriveApp {
       const tab = (this.selected.length ? last === path : index === 0) ? "0" : "-1";
       if (el.getAttribute("tabindex") !== tab) el.setAttribute("tabindex", tab);
     });
+  }
+
+  #refreshWaiting: Promise<void> | null = null;
+  /**
+   * Queue a refresh unless one is already waiting its turn: the refresh that starts later reads the latest state anyway.
+   * Ops/BroadcastChannel/storage events fired several times a second during a save, each queued a ~1 s refresh, the queue
+   * never drained, and the next Save click sat behind ~100 of them (measured live: Save #2 never started in 180 s).
+   */
+  private queueRefresh(): Promise<void> {
+    if (this.#refreshWaiting) return this.#refreshWaiting;
+    const waiting = this.enqueue(async () => {
+      this.#refreshWaiting = null; // from here a new request must queue behind this run
+      await this.refresh();
+    });
+    this.#refreshWaiting = waiting;
+    return waiting;
   }
 
   #qid = 0;
@@ -1658,7 +1674,7 @@ export class DriveApp {
         this.toast(target.mode === "version" ? `Saving ${copy.from}'s copy as the new version of “${name}”` : `Saving ${copy.from}'s copy as “${name}”`);
       }
       dropCopy(id);
-      void this.enqueue(() => this.refresh());
+      void this.queueRefresh();
       this.render();
       return;
     }
@@ -1839,7 +1855,7 @@ export class DriveApp {
       this.loadError = "";
       this.render();
       if (!this.volume && this.onRetryLoad) void this.onRetryLoad();
-      else void this.enqueue(() => this.refresh());
+      else void this.queueRefresh();
       return;
     }
     if (action === "retry-activity") {
@@ -1907,7 +1923,7 @@ export class DriveApp {
     if (action === "sort") {
       const key = (actionEl?.dataset.sort ?? "name") as SortKey;
       this.applySort(key);
-      void this.enqueue(() => this.refresh());
+      void this.queueRefresh();
       return;
     }
     if (action === "upload-file" || action === "upload-folder") {
@@ -2258,7 +2274,7 @@ export class DriveApp {
     if (target instanceof HTMLSelectElement && target.dataset.testid === "sort-select") {
       this.sortKey = target.value as SortKey;
       this.sortDir = defaultSortDir(this.sortKey);
-      void this.enqueue(() => this.refresh());
+      void this.queueRefresh();
       return;
     }
     if (target instanceof HTMLSelectElement && target.dataset.testid === "move-dest") {
@@ -2282,7 +2298,7 @@ export class DriveApp {
     if (!target) return;
     if (target.dataset.testid === "search") {
       this.query = target.value;
-      void this.enqueue(() => this.refresh());
+      void this.queueRefresh();
       return;
     }
     if (target.dataset.testid === "felarumi-url") {
@@ -2738,7 +2754,7 @@ export class DriveApp {
       event.returnValue = "";
     });
     window.addEventListener("storage", (event) => {
-      if (event.key === OPS_KEY || event.key === opsStorageKey()) void this.enqueue(() => this.refresh());
+      if (event.key === OPS_KEY || event.key === opsStorageKey()) void this.queueRefresh();
       if (event.key === COPIES_KEY) this.render();
     });
     document.addEventListener("pointerdown", (event) => {
@@ -2794,7 +2810,7 @@ export class DriveApp {
           void this.answerOpen(channel, data.want, data.path ?? "", data.nonce ?? "");
           return;
         }
-        void this.enqueue(() => this.refresh());
+        void this.queueRefresh();
       };
     } catch {
       // BroadcastChannel is optional.
