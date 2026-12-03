@@ -34,3 +34,7 @@ pre { background: #f8f9fa; border: 1px solid #dadce0; border-radius: 8px; paddin
 .status-line.warn { color: #b06000; }
 [data-testid="provendeploy-account"], [data-testid="provendeploy-wallet-chain"], [data-testid="provendeploy-ledger-help"] { overflow-wrap: anywhere; }
 .inline { flex-wrap: wrap; }
+.approval-item .error-box { background: #fce8e6; border: 1px solid #d93025; border-radius: 8px; padding: 10px 12px; color: #c5221f; display: grid; gap: 6px; }
+.approval-item .error-box p { margin: 0; overflow-wrap: anywhere; }
+.approval-item .error-box pre { margin: 0; max-height: 160px; color: #3c4043; }
+.approval-item .error-box button { justify-self: start; }

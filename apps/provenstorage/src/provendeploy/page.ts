@@ -17,8 +17,12 @@ import {
   expectedOwnerOf,
   explorerAddressUrl,
   explorerTxUrl,
+  formatApprovalError,
+  insufficientGasMessage,
+  isSupersededApproval,
   valueWei,
   type ApprovalEntry,
+  type ApprovalErrorView,
   type DecodedCall,
 } from "./approvals.js";
 import { ERC1967_IMPL_SLOT, addressFromSlot, approvalFor, importantContracts, statusLine, statusText, type ContractSpec, type StatusLine } from "./status.js";
@@ -47,6 +51,7 @@ interface ApprovalView {
   txHash?: Hex;
   postAfter?: { current: string; holds: boolean };
   signing?: boolean;
+  signError?: ApprovalErrorView;
 }
 
 export interface DeployPageOptions { walletConnect?: () => Promise<Provider>; openLedger?: typeof openWebHidTransport; hidSupported?: () => boolean }
@@ -83,6 +88,7 @@ export class DeployPage {
   private seq = 0;
   private approvalViews: ApprovalView[] = [];
   private statusViews: { spec: ContractSpec; line: StatusLine }[] = [];
+  private showSuperseded = false;
 
   constructor(private root: HTMLElement, private opts: DeployPageOptions = {}) {}
 
@@ -291,10 +297,24 @@ export class DeployPage {
         if (this.provider) await this.switchWalletChain(id);
         if (!this.locked) this.chainId = id;
         await this.refresh();
+      } else if (action === "dismiss-approval-error") {
+        const view = this.approvalViews.find((item) => item.entry.id === (el.dataset.id ?? ""));
+        if (view) view.signError = undefined;
+        this.render();
       }
     } catch (err) {
       this.busy = "";
-      this.error = err instanceof Error ? err.message.split("\n")[0]! : String(err);
+      if (action === "approve") {
+        const view = this.approvalViews.find((item) => item.entry.id === (el.dataset.id ?? ""));
+        if (view) {
+          view.signError = formatApprovalError(err);
+          view.signing = false;
+        } else {
+          this.error = formatApprovalError(err).message;
+        }
+      } else {
+        this.error = formatApprovalError(err).message;
+      }
       this.render();
     }
   }
@@ -306,6 +326,9 @@ export class DeployPage {
       await this.refresh();
     } else if (t.dataset.testid === "provendeploy-mainnet-ack") {
       this.mainnetAck = t.checked;
+      this.render();
+    } else if (t.dataset.testid === "approvals-show-superseded") {
+      this.showSuperseded = t.checked;
       this.render();
     }
   }
@@ -343,6 +366,8 @@ export class DeployPage {
         txHash: prev?.txHash,
         postAfter: prev?.postAfter,
         checkError: prev?.checkError,
+        signError: prev?.signError,
+        signing: prev?.signing,
       };
     });
     if (seq === this.seq) this.render();
@@ -367,6 +392,7 @@ export class DeployPage {
   private async signApproval(id: string): Promise<void> {
     const view = this.approvalViews.find((item) => item.entry.id === id);
     if (!view) throw new Error("Unknown approval.");
+    view.signError = undefined;
     if (!this.provider || !this.me) throw new Error("Connect a wallet first.");
     const owner = expectedOwnerOf(catalogForChain(this.catalogChainId()));
     if (!canSign({ entry: view.entry, holds: view.holds, account: this.me, walletChainId: this.walletChainId ?? this.chainId, expectedOwner: owner })) {
@@ -379,6 +405,19 @@ export class DeployPage {
     this.busy = `approve:${id}`;
     this.render();
     try {
+      const client = this.client();
+      const balance = await client.getBalance({ address: this.me });
+      let estimatedCostWei: bigint | undefined;
+      try {
+        const gas = await client.estimateGas({ account: this.me, to: getAddress(entry.target), data: entry.calldata as Hex, value });
+        const fees = await client.estimateFeesPerGas();
+        const fee = fees.maxFeePerGas ?? fees.gasPrice;
+        if (fee) estimatedCostWei = gas * fee;
+      } catch {
+        /* still refuse a zero-balance Ledger below */
+      }
+      const gasError = insufficientGasMessage({ chainId: entry.chainId, balanceWei: balance, estimatedCostWei });
+      if (gasError) throw new Error(gasError);
       const hash = (await withWalletIntent(intent, () =>
         this.provider!.request({
           method: "eth_sendTransaction",
@@ -386,15 +425,18 @@ export class DeployPage {
         }),
       )) as Hex;
       view.txHash = hash;
-      const receipt = await this.client().waitForTransactionReceipt({ hash, timeout: 600_000 });
+      const receipt = await client.waitForTransactionReceipt({ hash, timeout: 600_000 });
       if (receipt.status !== "success") throw new Error(`Transaction failed (${hash}).`);
       const encoded = encodeCheckCall(entry.check, entry.target);
-      const result = await this.client().call({ to: encoded.to, data: encoded.data });
+      const result = await client.call({ to: encoded.to, data: encoded.data });
       const data = result.data;
       const current = data && data !== "0x" ? decodeCheckResult(encoded.abi, data) : "";
       view.current = current;
       view.holds = current ? checkHolds(current, entry.check.equals) : false;
       view.postAfter = { current, holds: view.holds === true };
+    } catch (err) {
+      view.signError = formatApprovalError(err);
+      throw err;
     } finally {
       view.signing = false;
       this.busy = "";
@@ -465,8 +507,11 @@ export class DeployPage {
     const catalog = catalogForChain(this.catalogChainId());
     const owner = expectedOwnerOf(catalog);
     const explorer = this.chain.explorer;
-    const items = this.approvalViews.length
-      ? this.approvalViews
+    const entries = this.approvalViews.map((view) => view.entry);
+    const supersededCount = this.approvalViews.filter((view) => isSupersededApproval(view.entry, entries, view.holds)).length;
+    const visible = this.approvalViews.filter((view) => this.showSuperseded || !isSupersededApproval(view.entry, entries, view.holds));
+    const items = visible.length
+      ? visible
           .map((view) => {
             const entry = view.entry;
             const status = displayStatus(entry, view.holds);
@@ -508,6 +553,15 @@ export class DeployPage {
               implCheck && view.current && status !== "superseded" && status !== "cancelled"
                 ? `<p class="status-line ${view.holds ? "ok" : "warn"}" data-testid="approval-idline-${esc(entry.id)}">${esc(statusText(statusLine(view.current, entry.check.equals)))}</p>`
                 : "";
+            const err = view.signError
+              ? `<aside class="error-box" data-testid="approval-error-${esc(entry.id)}" role="alert">
+                  <p><strong>Sign failed</strong> — ${esc(view.signError.message)}</p>
+                  ${view.signError.code ? `<p>Code: <code>${esc(view.signError.code)}</code></p>` : ""}
+                  ${view.signError.cause ? `<p>Cause: ${esc(view.signError.cause)}</p>` : ""}
+                  ${view.signError.data ? `<pre data-testid="approval-error-data-${esc(entry.id)}">${esc(view.signError.data)}</pre>` : ""}
+                  <button type="button" data-action="dismiss-approval-error" data-id="${esc(entry.id)}" data-testid="approval-error-dismiss-${esc(entry.id)}">Dismiss</button>
+                </aside>`
+              : "";
             return `<article class="approval-item" id="approval-${esc(entry.id)}" data-testid="approval-${esc(entry.id)}" data-status="${status}">
               <div><h3>${esc(entry.title)}</h3><p class="note">${esc(entry.description)}</p></div>
               <p class="status ${status}" data-testid="approval-status-${esc(entry.id)}">${status}${note ? ` — ${note}` : ""}</p>${idLine}
@@ -520,13 +574,18 @@ export class DeployPage {
                 <dt>Proposed</dt><dd data-testid="approval-proposed-${esc(entry.id)}">${esc(view.proposed)}</dd>
               </dl>
               ${warnings.map((warning) => `<p class="warn-box">${esc(warning)}</p>`).join("")}
+              ${err}
               ${switchBtn}${sign}${tx}
             </article>`;
           })
           .join("")
-      : `<p class="note" data-testid="approvals-empty">No pending approvals on this network. Add one in <code>deployments/pending-approvals-&lt;network&gt;.json</code>.</p>`;
+      : `<p class="note" data-testid="approvals-empty">${this.approvalViews.length ? "No current approvals on this network. Use “Show superseded” to see replaced proposals." : "No pending approvals on this network. Add one in <code>deployments/pending-approvals-&lt;network&gt;.json</code>."}</p>`;
+    const toggle = supersededCount
+      ? `<label class="ack"><input type="checkbox" data-testid="approvals-show-superseded" ${this.showSuperseded ? "checked" : ""}/> Show superseded (${supersededCount})</label>`
+      : "";
     return `<div class="card" id="approvals" data-testid="provendeploy-approvals"><h2>Approvals</h2>
       <p class="note">Owner transactions for the Ledger ${esc(owner)}. Nothing is sent until you press Sign.</p>
+      ${toggle}
       ${items}
     </div>`;
   }

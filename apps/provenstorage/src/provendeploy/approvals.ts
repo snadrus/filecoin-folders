@@ -221,6 +221,114 @@ export function canSign(input: {
   return true;
 }
 
+export interface ApprovalErrorView {
+  message: string;
+  code?: string;
+  cause?: string;
+  data?: string;
+}
+
+const SECRET_FIELD = /^(privateKey|apiKey|secret|mnemonic|seed|password|authorization|cookie|token)$/i;
+
+function errorText(value: unknown): string {
+  if (value == null) return "";
+  if (typeof value === "string") return value.trim();
+  if (typeof value === "object") {
+    const obj = value as { shortMessage?: unknown; message?: unknown; details?: unknown; name?: string };
+    const text = [obj.shortMessage, obj.message, obj.details].map((part) => (typeof part === "string" ? part.trim() : "")).find(Boolean);
+    if (text) return text;
+    if (value instanceof Error) return (value.name || String(value)).trim();
+  }
+  return String(value).trim();
+}
+
+function revertData(value: unknown, depth = 0): string | undefined {
+  if (value == null || depth > 4) return undefined;
+  if (typeof value === "string") {
+    const text = value.trim();
+    return /^0x[0-9a-fA-F]*/.test(text) && text.length > 2 ? text : undefined;
+  }
+  if (typeof value !== "object") return undefined;
+  const obj = value as Record<string, unknown>;
+  for (const key of ["data", "raw", "returnData", "revertData"]) {
+    if (SECRET_FIELD.test(key)) continue;
+    const found = revertData(obj[key], depth + 1);
+    if (found) return found;
+  }
+  if (obj.cause) return revertData(obj.cause, depth + 1);
+  return undefined;
+}
+
+/** Full Sign/deploy error for an on-page panel: message, code, cause, revert data. Omits secret-named fields. */
+export function formatApprovalError(error: unknown): ApprovalErrorView {
+  const message = errorText(error) || "The request failed.";
+  if (error == null || typeof error !== "object") return { message };
+  const obj = error as Record<string, unknown> & { cause?: unknown; code?: unknown; shortMessage?: unknown };
+  const code = obj.code != null && String(obj.code) !== "" ? String(obj.code) : undefined;
+  const cause = obj.cause != null ? errorText(obj.cause) || undefined : undefined;
+  const data = revertData(error);
+  const view: ApprovalErrorView = { message };
+  if (code) view.code = code;
+  if (cause && cause !== message) view.cause = cause;
+  if (data) view.data = data;
+  return view;
+}
+
+export function chainUnit(chainId: number): { network: string; unit: string } {
+  if (chainId === 314) return { network: "Filecoin Mainnet", unit: "FIL" };
+  if (chainId === 314159) return { network: "Filecoin Calibration", unit: "tFIL" };
+  return { network: `chain ${chainId}`, unit: "FIL" };
+}
+
+/** Read-only preflight: do not prompt the Ledger when it cannot pay gas. */
+export function insufficientGasMessage(input: { chainId: number; balanceWei: bigint; estimatedCostWei?: bigint }): string | null {
+  const { network, unit } = chainUnit(input.chainId);
+  if (input.balanceWei === 0n) {
+    return `This Ledger has 0 ${unit} on ${network}. Fund it with about 0.1 ${unit} for gas, then retry. Nothing was sent.`;
+  }
+  if (input.estimatedCostWei != null && input.estimatedCostWei > 0n && input.balanceWei < input.estimatedCostWei) {
+    return `This Ledger has ${formatEtherApprox(input.balanceWei)} ${unit} on ${network}, which is not enough for the gas (~${formatEtherApprox(input.estimatedCostWei)} ${unit}). Fund it with about 0.1 ${unit}, then retry. Nothing was sent.`;
+  }
+  return null;
+}
+
+function formatEtherApprox(wei: bigint): string {
+  const whole = wei / 10n ** 18n;
+  const frac = wei % 10n ** 18n;
+  if (whole === 0n && frac === 0n) return "0";
+  const decimals = frac.toString().padStart(18, "0").replace(/0+$/, "").slice(0, 6) || "0";
+  return whole > 0n ? `${whole}.${decimals}`.replace(/\.0$/, "") : `0.${decimals}`;
+}
+
+function callName(entry: ApprovalEntry): string | undefined {
+  try {
+    return decodeApprovalCall(entry).name;
+  } catch {
+    const data = entry.calldata.trim();
+    return data.length >= 10 ? data.slice(0, 10).toLowerCase() : undefined;
+  }
+}
+
+/** Explicit superseded/cancelled, or a later catalog entry for the same target and call that replaces it. Done entries stay visible. */
+export function isSupersededApproval(entry: ApprovalEntry, catalog: ApprovalEntry[], holds: boolean | null = null): boolean {
+  const status = displayStatus(entry, holds);
+  if (status === "done") return false;
+  if (status === "superseded" || status === "cancelled") return true;
+  const fn = callName(entry);
+  const idx = catalog.findIndex((item) => item.id === entry.id);
+  for (let i = 0; i < catalog.length; i++) {
+    if (i === idx) continue;
+    const other = catalog[i]!;
+    if (!isAddress(other.target) || !isAddress(entry.target)) continue;
+    if (getAddress(other.target) !== getAddress(entry.target)) continue;
+    const otherFn = callName(other);
+    if (fn && otherFn && fn !== otherFn) continue;
+    if (other.status === "superseded" || other.status === "cancelled") continue;
+    if (i > idx) return true;
+  }
+  return false;
+}
+
 export function explorerAddressUrl(explorer: string | undefined, address: string): string | undefined {
   if (!explorer) return undefined;
   return explorer.endsWith("/") ? `${explorer}${address}` : `${explorer}/${address}`;

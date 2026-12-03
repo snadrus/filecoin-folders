@@ -86,6 +86,14 @@ describe("provendeploy contract status", () => {
     expect(line("fwss")).toMatch(`Target unknown (id=${fwssImpl})`);
     expect(root.querySelector('[data-testid="approval-idline-mainnet-beacon-v3-ec6178"]')?.textContent).toBe(`Needs update from id=${MAIN_V2} to id=${MAIN_V3}`);
     expect(root.querySelector('[data-testid="approval-idline-mainnet-beacon-v3-9aaa"]')).toBeNull();
+    expect(root.querySelector('[data-testid="approval-mainnet-beacon-v3-9aaa"]')).toBeNull();
+    expect(root.querySelector('[data-testid="approval-mainnet-beacon-v3-ec6178"]')).toBeTruthy();
+    const toggle = root.querySelector<HTMLInputElement>('[data-testid="approvals-show-superseded"]');
+    expect(toggle).toBeTruthy();
+    toggle!.checked = true;
+    toggle!.dispatchEvent(new Event("change", { bubbles: true }));
+    expect(root.querySelector('[data-testid="approval-mainnet-beacon-v3-9aaa"]')).toBeTruthy();
+    expect(root.querySelector('[data-testid="approval-mainnet-beacon-v3-9aaa"]')?.getAttribute("data-status")).toBe("superseded");
     expect(ERC1967_IMPL_SLOT).toMatch(/^0x360894/);
     vi.unstubAllGlobals();
   });

@@ -11,6 +11,9 @@ import {
   encodeCheckCall,
   expectedOwnerOf,
   explorerTxUrl,
+  formatApprovalError,
+  insufficientGasMessage,
+  isSupersededApproval,
   parseCheckAbi,
   validateCatalog,
   valueWei,
@@ -128,6 +131,41 @@ describe("provendeploy approvals", () => {
     expect(validateCatalog(catalogForChain(314159))).toEqual([]);
   });
 });
+
+
+  it("formats sign errors with code, cause, and revert data, and omits secret fields", () => {
+    const err = Object.assign(new Error("insufficient funds for gas * price + value"), {
+      code: -32000,
+      shortMessage: "The total cost (gas * gas fee + value) of executing this transaction exceeds the balance of the account.",
+      cause: { message: "insufficient funds", data: "0x08c379a00000000000000000000000000000000000000000000000000000000000000020" },
+      privateKey: "0x" + "ab".repeat(32),
+    });
+    const view = formatApprovalError(err);
+    expect(view.message).toMatch(/insufficient funds|exceeds the balance/i);
+    expect(view.code).toBe("-32000");
+    expect(view.cause).toMatch(/insufficient funds/i);
+    expect(view.data).toMatch(/^0x08c379a0/);
+    expect(JSON.stringify(view)).not.toMatch(/privateKey|abababab/);
+  });
+
+  it("tells the owner to fund the Ledger when the balance cannot cover gas", () => {
+    expect(insufficientGasMessage({ chainId: 314, balanceWei: 0n })).toMatch(/0 FIL on Filecoin Mainnet.*0\.1 FIL/);
+    expect(insufficientGasMessage({ chainId: 314159, balanceWei: 0n })).toMatch(/0 tFIL on Filecoin Calibration/);
+    expect(insufficientGasMessage({ chainId: 314, balanceWei: 10n ** 15n, estimatedCostWei: 10n ** 16n })).toMatch(/not enough for the gas/);
+    expect(insufficientGasMessage({ chainId: 314, balanceWei: 10n ** 17n, estimatedCostWei: 10n ** 16n })).toBeNull();
+  });
+
+  it("hides the obsolete 9AAa upgrade as superseded, and detects a later same-target replacement even without a status flag", () => {
+    const catalog = catalogForChain(314);
+    const obsolete = catalog.entries[0]!;
+    const upgrade = catalog.entries[1]!;
+    expect(isSupersededApproval(obsolete, catalog.entries, false)).toBe(true);
+    expect(isSupersededApproval(upgrade, catalog.entries, false)).toBe(false);
+    expect(isSupersededApproval(catalog.entries[2]!, catalog.entries, false)).toBe(false);
+    const unmarked = { ...obsolete, status: "pending" as const };
+    expect(isSupersededApproval(unmarked, [unmarked, upgrade], false)).toBe(true);
+    expect(isSupersededApproval({ ...obsolete, status: "pending" }, catalog.entries, true)).toBe(false);
+  });
 
 
 describe("approvals catalog is locked to the build network", () => {
