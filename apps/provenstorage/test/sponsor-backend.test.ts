@@ -403,12 +403,37 @@ describe("sponsor server (fake chain)", () => {
     expect([410, 503]).toContain((await claim(browserKey)).status);
   });
 
-  it("hosted checkout stays the default when the request does not ask for embedded", async () => {
-    const { as } = await start({ pool: 0 });
+  it("embedded checkout is opt-in per request: ui_mode=embedded and a client secret; hosted stays the default", async () => {
+    const bodies: string[] = [];
+    const fetchStripe = (async (url: string, init?: RequestInit) => {
+      if (!String(url).includes("/v1/checkout/sessions")) return new Response("{}", { status: 404 });
+      const form = String(init?.body ?? "");
+      bodies.push(form);
+      const embedded = form.includes("ui_mode=embedded");
+      return new Response(JSON.stringify({ id: `cs_test_${bodies.length}`, url: embedded ? null : "https://checkout.stripe.com/c/pay/cs_test_x", client_secret: embedded ? "cs_test_secret" : null, livemode: false }), { status: 200 });
+    }) as typeof fetch;
+    const { as } = await start({ pool: 0, secretKey: "sk_test_x", fetch: fetchStripe });
     const user = newUser();
     const hosted = await as(user.signed)("checkout", checkoutBody(5));
     expect(hosted.status).toBe(200);
-    expect(String(hosted.json.url)).toContain("checkout=success");
+    expect(hosted.json.clientSecret).toBeUndefined();
+    expect(bodies[0]).not.toContain("ui_mode");
+    const embedded = await as(user.signed)("checkout", { ...checkoutBody(6), embedded: true });
+    expect(embedded.status).toBe(200);
+    expect(embedded.json).toMatchObject({ clientSecret: "cs_test_secret", url: "" });
+    expect(bodies[1]).toContain("ui_mode=embedded");
+    expect(bodies[1]).not.toContain("success_url");
+    // Stripe refusing embedded falls back to the hosted page in the same request (no second owner signature).
+    const refusing = (async (url: string, init?: RequestInit) => {
+      const form = String(init?.body ?? "");
+      if (form.includes("ui_mode=embedded")) return new Response(JSON.stringify({ error: { message: "nope" } }), { status: 400 });
+      return fetchStripe(url, init);
+    }) as typeof fetch;
+    const second = await start({ pool: 0, secretKey: "sk_test_x", fetch: refusing });
+    const fallback = await second.as(newUser().signed)("checkout", { ...checkoutBody(5), embedded: true });
+    expect(fallback.status).toBe(200);
+    expect(fallback.json.clientSecret).toBeUndefined();
+    expect(String(fallback.json.url)).toContain("checkout.stripe.com");
   });
 
   it("warm pool: first purchase hands over a ready account in one assign tx; top-up above the 1 USDFC seed", async () => {

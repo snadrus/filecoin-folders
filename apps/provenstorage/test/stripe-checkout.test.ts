@@ -29,7 +29,7 @@ describe("createCheckoutSession payment methods", () => {
     expect(body).not.toContain("allowed_payment_method_types");
   });
 
-  it("embedded mode: ui_mode=embedded, never redirects, returns the client secret, no success/cancel URL", async () => {
+  it("embedded mode: ui_mode=embedded, redirects only if required (to the success URL), returns the client secret", async () => {
     let body = "";
     const fetchImpl = (async (_url: string, init?: RequestInit) => {
       body = String(init?.body ?? "");
@@ -45,7 +45,8 @@ describe("createCheckoutSession payment methods", () => {
     }, fetchImpl);
     expect(session).toEqual({ id: "cs_test_embed", url: "", livemode: false, clientSecret: "cs_test_embed_secret_x" });
     expect(body).toContain("ui_mode=embedded");
-    expect(body).toContain("redirect_on_completion=never");
+    expect(body).toContain("redirect_on_completion=if_required");
+    expect(body).toContain("return_url=");
     expect(body).not.toContain("success_url");
     expect(body).not.toContain("cancel_url");
     expect(body).toContain("phone_number_collection%5Benabled%5D=true");

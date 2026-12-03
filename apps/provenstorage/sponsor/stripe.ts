@@ -96,7 +96,7 @@ export interface CheckoutInput {
   metadata: Record<string, string>;
   clientReferenceId: string;
   /**
-   * Embedded Checkout (ui_mode=embedded, redirect_on_completion=never): the payment form mounts inside the app page,
+   * Embedded Checkout (ui_mode=embedded, redirect_on_completion=if_required): the payment form mounts inside the app page,
    * so the page never unloads and in-memory keys survive. The app's onComplete takes the place of success_url.
    */
   embedded?: boolean;
@@ -121,8 +121,10 @@ function form(input: Record<string, string | number>): string {
 export async function createCheckoutSession(secretKey: string, input: CheckoutInput, fetchImpl: typeof fetch = fetch): Promise<CheckoutSession> {
   const body: Record<string, string | number> = {
     mode: "payment",
+    // Embedded: card/Link finish in the page (onComplete); a payment method that must redirect returns to the
+    // same success URL the hosted page uses, which the app already handles.
     ...(input.embedded
-      ? { ui_mode: "embedded", redirect_on_completion: "never" }
+      ? { ui_mode: "embedded", redirect_on_completion: "if_required", return_url: input.successUrl }
       : { success_url: input.successUrl, cancel_url: input.cancelUrl }),
     client_reference_id: input.clientReferenceId,
     // Omit payment_method_types so Checkout uses the Dashboard payment method configuration

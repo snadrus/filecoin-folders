@@ -838,7 +838,17 @@ export function createSponsorCore(config: SponsorConfig, deps: SponsorDeps = {})
     };
     await assertFunded(cents, first);
     let session: CheckoutSession;
-    if (config.stripe.secretKey) session = await createCheckoutSession(config.stripe.secretKey, input, deps.fetch);
+    if (config.stripe.secretKey) {
+      try {
+        session = await createCheckoutSession(config.stripe.secretKey, input, deps.fetch);
+      } catch (error) {
+        // Embedded is an optimization: if Stripe refuses it, hand back the hosted page (no second owner signature).
+        if (!("embedded" in input)) throw error;
+        console.warn("[sponsor] embedded checkout refused; hosted fallback:", error instanceof Error ? error.message : error);
+        const { embedded: _embedded, ...hosted } = input;
+        session = await createCheckoutSession(config.stripe.secretKey, hosted, deps.fetch);
+      }
+    }
     else if (config.stripe.fake) session = fakeCheckoutSession(input);
     else throw new HttpError(503, "Stripe not configured: card payments need STRIPE_SECRET_KEY on the sponsor");
     try {
