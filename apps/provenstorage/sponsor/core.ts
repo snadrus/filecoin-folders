@@ -75,6 +75,8 @@ const ZERO_ADDRESS = getAddress(`0x${"0".repeat(40)}`);
 const ACCOUNT_TTL_SEC = 365n * 86400n;
 /** Curio contract (Andy, t252u): a session key handed to a buyer must have at least this much validity left; the client refreshes below it too. */
 export const POOL_SESSION_MIN_SEC = 2 * 60 * 60;
+/** Life of a pre-built pool key (capped at the account's own expiry). Spares carry ~15 days, so a buyer gets at least ~15 days; the client renews at < 24 h. */
+export const POOL_SESSION_TTL_SEC = 30 * 24 * 60 * 60;
 // Padded FEVM gas for prepareSession; assign uses assignGasLimit() (estimate or 500M floor).
 // A 250M cap still OOGed on Calibration 2026-11-29 (248.2M used; estimate 338.7M). Cron retried
 // the same cap, so the spare stayed unassigned and addPieces returned InvalidSignature.
@@ -706,36 +708,71 @@ export function createSponsorCore(config: SponsorConfig, deps: SponsorDeps = {})
   }
 
 
-  /** Generate a session key for a ready spare, encrypt it at rest, and park it (prepareSession). SKR login before assign needs the Ledger-approved installPoolSession upgrade. */
-  async function attachPoolSession(entry: PoolEntry): Promise<void> {
-    if (entry.status !== "ready" && entry.status !== "seeding") return;
-    if (entry.poolSession?.enc || !deps.sponsorKey) return;
-    if (Number(entry.sessionExpiry) - Math.floor(now() / 1000) < POOL_SESSION_MIN_SEC) return; // less than 2 h of key life: no pre-built key
-    const wrapped = await generateWrappedPoolSession(deps.sponsorKey, entry.sessionExpiry);
-    entry.poolSession = wrapped;
-    save();
-    const expiry = BigInt(entry.sessionExpiry);
+  /**
+   * True when this spare's implementation has `installPoolSession` (admin, unassigned only): simulated from the admin, no tx.
+   * The live implementation may not have it yet (the beacon upgrade is Ledger-only), so the worker detects it per spare and
+   * falls back to parking the key with `prepareSession`; spares are upgraded to a registered key once the beacon moves.
+   */
+  async function canInstallPoolSession(account: Address, key: Address, expiry: bigint): Promise<boolean> {
+    try {
+      await pub.call({ account: relayer.address, to: account, data: encodeFunctionData({ abi: lockedAccountAbi, functionName: "installPoolSession", args: [key, expiry] }) });
+      return true;
+    } catch {
+      return false;
+    }
+  }
+
+  /** Register the spare's pre-built key on the SessionKeyRegistry now (before any payment), when the implementation allows it. */
+  async function registerPoolSession(entry: PoolEntry): Promise<boolean> {
+    const session = entry.poolSession;
+    if (!session?.address) return false;
+    const expiry = BigInt(session.expiry || entry.sessionExpiry);
+    if (!(await canInstallPoolSession(entry.account, session.address, expiry))) return false;
     try {
       await relayer.relay({
         to: entry.account,
         label: `installPoolSession ${entry.account}`,
-        data: encodeFunctionData({ abi: lockedAccountAbi, functionName: "installPoolSession", args: [wrapped.address, expiry] }),
+        data: encodeFunctionData({ abi: lockedAccountAbi, functionName: "installPoolSession", args: [session.address, expiry] }),
       });
-      entry.poolSession.installed = "skr";
+      session.installed = "skr";
       save();
-    } catch {
-      try {
-        await relayer.relay({
-          to: entry.account,
-          label: `prepareSession ${entry.account}`,
-          data: encodeFunctionData({ abi: lockedAccountAbi, functionName: "prepareSession", args: [wrapped.address, expiry] }),
-        });
-        entry.poolSession.installed = "parked";
-        save();
-      } catch (error) {
-        console.warn("[sponsor] pre-build session park", error instanceof Error ? error.message : error);
-      }
+      return true;
+    } catch (error) {
+      console.warn("[sponsor] installPoolSession", error instanceof Error ? error.message : error);
+      return false;
     }
+  }
+
+  /** Generate a session key for a ready spare, encrypt it at rest, register it (installPoolSession) or park it (prepareSession). */
+  async function attachPoolSession(entry: PoolEntry): Promise<void> {
+    if (entry.status !== "ready" && entry.status !== "seeding") return;
+    if (entry.poolSession?.enc || !deps.sponsorKey) return;
+    const nowSec = Math.floor(now() / 1000);
+    // The key never outlives the account, and a spare with less than 2 h of key life gets no pre-built key at all.
+    const keyExpiry = Math.min(Number(entry.sessionExpiry), nowSec + POOL_SESSION_TTL_SEC);
+    if (keyExpiry - nowSec < POOL_SESSION_MIN_SEC) return;
+    const wrapped = await generateWrappedPoolSession(deps.sponsorKey, String(keyExpiry));
+    entry.poolSession = wrapped;
+    save();
+    if (await registerPoolSession(entry)) return;
+    try {
+      await relayer.relay({
+        to: entry.account,
+        label: `prepareSession ${entry.account}`,
+        data: encodeFunctionData({ abi: lockedAccountAbi, functionName: "prepareSession", args: [wrapped.address, BigInt(keyExpiry)] }),
+      });
+      entry.poolSession.installed = "parked";
+      save();
+    } catch (error) {
+      console.warn("[sponsor] pre-build session park", error instanceof Error ? error.message : error);
+    }
+  }
+
+  /** After the beacon gains installPoolSession: move spares whose key is only parked to a registered key (before they are bought). */
+  async function upgradeParkedPoolSession(entry: PoolEntry): Promise<void> {
+    if (entry.status !== "ready" || assigningNow.has(entry.account) || entry.poolSession?.installed !== "parked" || !entry.poolSession.address) return;
+    if (Number(entry.poolSession.expiry || entry.sessionExpiry) - Math.floor(now() / 1000) < POOL_SESSION_MIN_SEC) return;
+    await registerPoolSession(entry);
   }
 
   async function claimPoolSession(identity: Identity, body: Record<string, unknown>): Promise<{ privateKey: Hex; address: Address; expiry: string }> {
@@ -2670,6 +2707,8 @@ export function createSponsorCore(config: SponsorConfig, deps: SponsorDeps = {})
         entry.care = { at: new Date(now()).toISOString(), action: "ok" };
         if (!entry.poolSession?.enc && !entry.poolSession?.address) {
           try { await attachPoolSession(entry); } catch (error) { console.warn("[sponsor] pool session upgrade", error instanceof Error ? error.message : error); }
+        } else if (entry.poolSession?.installed === "parked") {
+          try { await upgradeParkedPoolSession(entry); } catch (error) { console.warn("[sponsor] pool session register", error instanceof Error ? error.message : error); }
         }
         save();
         continue;

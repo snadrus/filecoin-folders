@@ -197,4 +197,105 @@ contract LockedSignerAccountV3Test is Test {
         vm.expectRevert();
         a.execute(address(pay), 0, withdraw, n, dl, abi.encodePacked(r, s, v));
     }
+
+    // ---- Pre-registered pool session key (t255u): installPoolSession before payment, handed over at assign ----
+
+    function _spareWithPreRegisteredKey(uint256 salt, uint256 keyExpiry) internal returns (LockedSignerAccountV3 a) {
+        vm.prank(admin);
+        LockedSignerAccountV2 spare = f.createPooled(salt, EXP);
+        a = LockedSignerAccountV3(address(spare));
+        vm.prank(admin);
+        a.installPoolSession(sess, keyExpiry);
+    }
+
+    function test_preRegisteredKeyIsLiveBeforePaymentAndAfterAssignWithoutAnyAddSessionKey() public {
+        LockedSignerAccountV3 a = _spareWithPreRegisteredKey(21, EXP);
+        // Registered on the SessionKeyRegistry for addPieces while the account is still an ownerless spare.
+        assertEq(skr.authorizationExpiry(address(a), sess, a.ADD_PIECES()), EXP);
+        assertEq(a.owner(), address(0));
+        vm.prank(admin);
+        f.assign(LockedSignerAccountV2(address(a)), user, 0, 0, 0);
+        // Handover registered nothing new and executed nothing: nonce is still 0, the same key is live for addPieces.
+        assertEq(a.nonce(), 0);
+        assertEq(a.owner(), user);
+        assertEq(a.sessionSigners(sess), EXP);
+        assertEq(skr.authorizationExpiry(address(a), sess, a.ADD_PIECES()), EXP);
+        assertGe(skr.authorizationExpiry(address(a), sess, a.ADD_PIECES()), block.timestamp + 2 hours);
+        // Only the (idempotent) initial-session slot is consumed; the owner cannot be pushed out by it.
+        assertTrue(a.initialSessionInstalled());
+    }
+
+    function test_preRegisteredKeyMayCallAnyContractButNotFundsOrRegistry() public {
+        LockedSignerAccountV3 a = _spareWithPreRegisteredKey(22, EXP);
+        vm.prank(admin);
+        f.assign(LockedSignerAccountV2(address(a)), user, 0, 0, 0);
+        uint256 n = a.nonce(); uint256 dl = block.timestamp + 60;
+        // Any contract: an arbitrary target and selector pass the session policy.
+        assertTrue(a.isSessionAllowed(address(0xC0FFEE), bytes4(0x12345678)));
+        assertTrue(a.isSessionAllowed(address(reg), LRegistry.commit.selector));
+        bytes memory ok = abi.encodeCall(LRegistry.commit, (bytes32(0), bytes32(0), "", 1));
+        (uint8 v, bytes32 r, bytes32 s) = vm.sign(sessPk, a.executeDigest(address(reg), 0, ok, n, dl));
+        a.execute(address(reg), 0, ok, n, dl, abi.encodePacked(r, s, v));
+        assertEq(reg.n(), 1);
+        // Extract protection is unchanged: no token, Pay or registry calls, no fund selectors, no value.
+        _expectSessionDenied(a, address(tok), abi.encodeCall(LToken.transfer, (sess, 1)));
+        _expectSessionDenied(a, address(pay), abi.encodeCall(LPay.withdrawTo, (address(tok), sess, 1)));
+        _expectSessionDenied(a, address(skr), _login(address(0xBAD)));
+        assertEq(tok.bal(sess), 0);
+        assertEq(pay.bal(sess), 0);
+    }
+
+    function _expectSessionDenied(LockedSignerAccountV3 a, address target, bytes memory data) internal {
+        uint256 nn = a.nonce(); uint256 dl = block.timestamp + 60;
+        (uint8 v, bytes32 r, bytes32 s) = vm.sign(sessPk, a.executeDigest(target, 0, data, nn, dl));
+        vm.expectRevert(abi.encodeWithSelector(LockedSignerAccountV3.CallNotAllowed.selector, target, bytes4(data)));
+        a.execute(target, 0, data, nn, dl, abi.encodePacked(r, s, v));
+    }
+
+    function test_installPoolSessionIsAdminOnlyUnassignedOnlyAndClampedToAccountExpiry() public {
+        vm.prank(admin);
+        LockedSignerAccountV2 spare = f.createPooled(23, EXP);
+        LockedSignerAccountV3 a = LockedSignerAccountV3(address(spare));
+        // Neither the owner-to-be, a session key nor a stranger can register a key before payment.
+        for (uint256 i; i < 3; i++) {
+            address caller = i == 0 ? user : i == 1 ? sess : address(0xBEEF);
+            vm.prank(caller);
+            vm.expectRevert(LockedSignerAccountV3.NotAdmin.selector);
+            a.installPoolSession(sess, EXP);
+        }
+        vm.prank(admin);
+        vm.expectRevert(LockedSignerAccountV3.BadSession.selector);
+        a.installPoolSession(address(0), EXP);
+        // Headroom: the key can never outlive the account (the worker sets its own ~30 d TTL and refuses < 2 h at handover).
+        vm.prank(admin);
+        a.installPoolSession(sess, EXP + 1_000_000);
+        assertEq(a.sessionSigners(sess), EXP);
+        assertEq(skr.authorizationExpiry(address(a), sess, a.ADD_PIECES()), EXP);
+        // A short key stays short; the contract never extends it.
+        vm.prank(admin);
+        a.installPoolSession(sess, block.timestamp + 3 hours);
+        assertEq(a.sessionSigners(sess), block.timestamp + 3 hours);
+        // After assign nobody (not even the admin) can install a pool session again.
+        vm.prank(admin);
+        f.assign(spare, user, 0, 0, 0);
+        vm.prank(admin);
+        vm.expectRevert(LockedSignerAccountV3.NotUnassigned.selector);
+        a.installPoolSession(address(0xBAD), EXP);
+    }
+
+    function test_parkedKeyFromPrepareSessionCanBeUpgradedToRegisteredBeforeAssign() public {
+        vm.prank(admin);
+        LockedSignerAccountV2 spare = f.createPooled(24, EXP);
+        LockedSignerAccountV3 a = LockedSignerAccountV3(address(spare));
+        vm.prank(admin);
+        a.prepareSession(sess, EXP); // what a spare built against the current implementation holds: parked, not registered
+        assertEq(skr.authorizationExpiry(address(a), sess, a.ADD_PIECES()), 0);
+        vm.prank(admin);
+        a.installPoolSession(sess, EXP); // worker upgrade pass after the beacon moves
+        assertEq(skr.authorizationExpiry(address(a), sess, a.ADD_PIECES()), EXP);
+        vm.prank(admin);
+        f.assign(spare, user, 0, 0, 0);
+        assertEq(a.sessionSigners(sess), EXP);
+        assertEq(a.nonce(), 0);
+    }
 }

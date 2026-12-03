@@ -13,7 +13,7 @@ import { isPoolPlaceholderMetadata, parseDatasetRequestMetadata, poolPrivateMeta
 import { folderRegistryV2Abi } from "fil-folders";
 import { lockedAccountAbi, lockedFactoryAbi } from "../src/sponsored-abi.js";
 import { assertLivemode, assertStripeMode, assertStripeObjectMode, assertStripeSecrets, stripeSignatureHeader, verifyStripeSignature } from "../sponsor/stripe.js";
-import { POOL_SESSION_MIN_SEC, assertBodyMatchesNetwork, validateConfig } from "../sponsor/core.js";
+import { POOL_SESSION_MIN_SEC, POOL_SESSION_TTL_SEC, assertBodyMatchesNetwork, validateConfig } from "../sponsor/core.js";
 import { DEMO_PRIMER_CHECKOUT_PATH, DEMO_PRIMER_SLUG } from "../sponsor/demo-primer.js";
 import { networkEnv, sponsorNetworkForRequest, sponsorPathForRequest } from "../sponsor/network-route.js";
 import { derToRS, encodeContractAssertion } from "../src/passkey.js";
@@ -205,6 +205,8 @@ describe("sponsor server (fake chain)", () => {
     const chainSessions = new Map<string, bigint>();
     const block = { number: 1000n, hash: (`0x${"ab".repeat(32)}`) as Hex };
     const holdInclusion = { value: false };
+    const installPoolSessionSupported = { value: true }; // false = the current implementation (no installPoolSession)
+    const installSelector = encodeFunctionData({ abi: lockedAccountAbi, functionName: "installPoolSession", args: [`0x${"00".repeat(20)}`, 0n] }).slice(0, 10);
     const predicted = (args: readonly unknown[]) => getAddress(keccak256(toHex(JSON.stringify(args, (_, v) => (typeof v === "bigint" ? v.toString() : v)))).slice(0, 42));
     const pub = {
       async readContract({ functionName, args, address }: { functionName: string; args?: readonly unknown[]; address?: Address }) {
@@ -244,7 +246,8 @@ describe("sponsor server (fake chain)", () => {
         }
         return { number: block.number, hash: block.hash, transactions: blockTxs.slice() };
       },
-      async call() {
+      async call(args?: { data?: Hex }) {
+        if (!installPoolSessionSupported.value && args?.data?.startsWith(installSelector)) throw new Error("execution reverted");
         return { data: "0x" };
       },
       async estimateGas() {
@@ -278,6 +281,7 @@ describe("sponsor server (fake chain)", () => {
         return next;
       },
       async relay(call: { label: string; to?: Address; data: Hex }) {
+        if (!installPoolSessionSupported.value && call.data.startsWith(installSelector)) throw new Error("execution reverted");
         const hash = await this.send(call);
         return { status: "success", transactionHash: hash } as never;
       },
@@ -344,7 +348,7 @@ describe("sponsor server (fake chain)", () => {
       const response = await fetch(`${base}${path}`);
       return { status: response.status, json: (await response.json()) as Record<string, unknown> };
     };
-    return { chainSessions, pub, sponsor, sends, post, get, as, pay, opened, openedMetadata, factoryAccounts, sponsorUsdfc, sponsorFil, payAccounts, terminated, clock, onChainUnassigned, droppedReceipts, revertedReceipts, receiptsHidden, blockTxs, block, holdInclusion, relayer, emails, chainId, webhookSecret, network };
+    return { installPoolSessionSupported, chainSessions, pub, sponsor, sends, post, get, as, pay, opened, openedMetadata, factoryAccounts, sponsorUsdfc, sponsorFil, payAccounts, terminated, clock, onChainUnassigned, droppedReceipts, revertedReceipts, receiptsHidden, blockTxs, block, holdInclusion, relayer, emails, chainId, webhookSecret, network };
   }
 
   const newUser = () => {
@@ -469,6 +473,27 @@ describe("sponsor server (fake chain)", () => {
     await second.sponsor.refillPool();
     const [late] = Object.values(second.sponsor.state.pool);
     expect(late!.poolSession).toBeUndefined();
+  });
+
+  it("detects installPoolSession: current implementation parks the key, then the cron registers it once the beacon is upgraded", async () => {
+    const sponsorKey = generatePrivateKey();
+    const { sponsor, sends, installPoolSessionSupported } = await start({ pool: 1, sponsorKey });
+    installPoolSessionSupported.value = false; // the live Calibration implementation today
+    await sponsor.refillPool();
+    const [spare] = Object.values(sponsor.state.pool);
+    expect(spare!.poolSession).toMatchObject({ installed: "parked" });
+    expect(sends.some((send) => send.label.startsWith("installPoolSession"))).toBe(false); // no reverting tx is sent when unsupported
+    expect(sends.some((send) => send.label === `prepareSession ${spare!.account}`)).toBe(true);
+    const parkedAddress = spare!.poolSession!.address;
+    installPoolSessionSupported.value = true; // Ledger upgradeTo(new implementation) lands
+    await sponsor.cronTick();
+    const after = sponsor.state.pool[spare!.account]!;
+    expect(after.poolSession).toMatchObject({ installed: "skr", address: parkedAddress }); // same key, now registered before purchase
+    expect(sends.filter((send) => send.label.startsWith("installPoolSession")).length).toBe(1);
+    // 30-day key life, 2 h headroom rule.
+    const left = Number(after.poolSession!.expiry) - Math.floor(Date.now() / 1000);
+    expect(left).toBeGreaterThanOrEqual(POOL_SESSION_MIN_SEC);
+    expect(left).toBeLessThanOrEqual(POOL_SESSION_TTL_SEC);
   });
 
   it("embedded checkout is opt-in per request: ui_mode=embedded and a client secret; hosted stays the default", async () => {
