@@ -829,6 +829,88 @@ describe("sponsor server (fake chain)", () => {
     expect(await sponsor.retryAwaiting()).toMatchObject({ refunded: [], retried: [] }); // once
   });
 
+  describe("automatic retry of paid credits that ended failed", () => {
+    async function paidThenFailed(opts: { fetch?: typeof fetch; secretKey?: string } = {}) {
+      const h = await start({ pool: 0, ...opts });
+      const user = newUser();
+      expect((await h.as(user.signed)("checkout", checkoutBody(5))).status).toBe(200);
+      const send = h.relayer.send.bind(h.relayer);
+      let failing = true;
+      h.relayer.send = (async (call: never) => {
+        if (failing) throw new Error("rpc: temporarily unavailable");
+        return send(call);
+      }) as never;
+      await h.pay("cs_test_fail", user.id, 500);
+      await h.sponsor.settled();
+      expect(h.sponsor.state.credits.cs_test_fail).toMatchObject({ status: "failed", paymentIntent: "pi_cs_test_fail" });
+      return { ...h, user, heal: () => { failing = false; } };
+    }
+
+    it("retries with backoff, credits exactly once, and stops once done", async () => {
+      const h = await paidThenFailed();
+      const sentBefore = h.sends.length;
+      expect(await h.sponsor.retryFailedCredits()).toMatchObject({ retried: ["cs_test_fail"] }); // still broken: fails again
+      expect(h.sponsor.state.credits.cs_test_fail).toMatchObject({ status: "failed", retries: 1 });
+      expect(await h.sponsor.retryFailedCredits()).toMatchObject({ retried: [] }); // backing off
+      h.heal();
+      expect((await h.sponsor.retryFailedCredits()).retried).toEqual([]); // still inside the backoff window
+      h.clock.value += 31 * 60_000;
+      expect((await h.sponsor.retryFailedCredits()).retried).toEqual(["cs_test_fail"]);
+      expect(h.sponsor.state.credits.cs_test_fail).toMatchObject({ status: "done", path: "create" });
+      expect(h.sends.length).toBeGreaterThan(sentBefore);
+      const after = h.sends.length;
+      h.clock.value += 31 * 60_000;
+      expect(await h.sponsor.retryFailedCredits()).toMatchObject({ retried: [], delivered: [] });
+      expect(h.sends).toHaveLength(after); // done credits are never touched again
+      expect(h.sends.filter((s) => s.label.startsWith("create")).length).toBe(1);
+    });
+
+    it("gives up after the retry cap and leaves it failed", async () => {
+      const h = await paidThenFailed();
+      for (let i = 0; i < 12; i++) {
+        h.clock.value += 31 * 60_000;
+        await h.sponsor.retryFailedCredits();
+      }
+      expect(h.sponsor.state.credits.cs_test_fail).toMatchObject({ status: "failed", retries: 8 });
+      h.clock.value += 31 * 60_000;
+      expect((await h.sponsor.retryFailedCredits()).exhausted).toEqual(["cs_test_fail"]);
+      expect(h.sponsor.hasRetryableFailedCredits()).toBe(false);
+    });
+
+    it("never retries a payment Stripe shows as refunded: marks it refunded, nothing sent", async () => {
+      const fetchMock = (async (url: string, init?: RequestInit) => {
+        if (url.includes("/v1/payment_intents/")) return new Response(JSON.stringify({ id: "pi_cs_test_fail", latest_charge: { amount_refunded: 500 } }));
+        if (init?.method === "POST") return new Response(JSON.stringify({ id: "cs_test_fail", url: "https://checkout.stripe.com/c/pay/cs_test_fail" }));
+        return new Response(JSON.stringify({ id: "cs_test_fail", payment_intent: { latest_charge: { balance_transaction: { fee: 45, currency: "usd" } } } }));
+      }) as typeof fetch;
+      const h = await paidThenFailed({ secretKey: "sk_test_x", fetch: fetchMock });
+      h.heal();
+      const sent = h.sends.length;
+      expect(await h.sponsor.retryFailedCredits()).toMatchObject({ refunded: ["cs_test_fail"], retried: [] });
+      expect(h.sponsor.state.credits.cs_test_fail).toMatchObject({ status: "refunded" });
+      expect(h.sends).toHaveLength(sent);
+      expect(await h.sponsor.retryFailedCredits()).toMatchObject({ refunded: [], retried: [] });
+    });
+
+    it("does not retry an unpaid/disputed credit or one that already has a refund", async () => {
+      const h = await start({ pool: 0 });
+      const base = { identity: newUser().id, chargeCents: 500, feeCents: 45, netCents: 455, reserveCents: 20, setupCents: 150, creditCents: 285, usdfc: "2850000000000000000", depositUsdfc: "0", status: "failed" as const, hashes: [] as never[], error: "x" };
+      h.sponsor.state.credits.cs_nopay = { ...base } as never;
+      h.sponsor.state.credits.cs_disputed = { ...base, paymentIntent: "pi_d", disputed: { type: "dispute", at: "now" } } as never;
+      h.sponsor.state.credits.cs_refunded = { ...base, paymentIntent: "pi_r", refundId: "re_1" } as never;
+      expect(await h.sponsor.retryFailedCredits()).toMatchObject({ retried: [], delivered: [], refunded: [], exhausted: [] });
+      expect(h.sends).toHaveLength(0);
+    });
+
+    it("runs from the cron tick", async () => {
+      const h = await paidThenFailed();
+      h.heal();
+      h.clock.value += 31 * 60_000;
+      expect((await h.sponsor.cronTick()).failedCredits.retried).toEqual(["cs_test_fail"]);
+      expect(h.sponsor.state.credits.cs_test_fail!.status).toBe("done");
+    });
+  });
+
   it("pool refill pauses rather than spending owed USDFC", async () => {
     const { sponsor, sends, sponsorUsdfc } = await start({ pool: 3 });
     sponsorUsdfc.value = 5n * 10n ** 17n; // 0.5 USDFC < 1 USDFC seed

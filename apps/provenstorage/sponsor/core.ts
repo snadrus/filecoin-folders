@@ -36,7 +36,7 @@ import { RateLimiter } from "./ratelimit.js";
 import { DatasetMetadataError, MAX_PRIVATE_DATASETS, parseDatasetRequestMetadata, poolPrivateMetadata, privateDatasetOnChainMetadata, type PrivateDatasetMetadata } from "./private-dataset.js";
 import { SponsorWalletRelayer, chainFor, publicClient, relayRpcUrls, type Relayer } from "./relayer.js";
 import { sweepAccount, type SweepResult } from "./sweeplib.js";
-import { assertLivemode, assertStripeObjectMode, assertStripeSecrets, checkoutSessionIdForPaymentIntent, createCheckoutSession, estimateStripeFeeCents, fakeCheckoutSession, refundPayment, retrieveCheckoutSession, stripeFeeCents, verifyStripeSignature, type CheckoutSession, type Network } from "./stripe.js";
+import { assertLivemode, assertStripeObjectMode, assertStripeSecrets, checkoutSessionIdForPaymentIntent, createCheckoutSession, estimateStripeFeeCents, fakeCheckoutSession, paymentRefundedCents, refundPayment, retrieveCheckoutSession, stripeFeeCents, verifyStripeSignature, type CheckoutSession, type Network } from "./stripe.js";
 import { DEMO_PRIMER_CENTS, DEMO_PRIMER_CHECKOUT_PATH, DEMO_PRIMER_LINE_NAME, DEMO_PRIMER_SLUG, isDemoPrimerMetadata, isDemoPrimerPath } from "./demo-primer.js";
 import { FINALITY_EPOCHS, receiptFate, waitForReceipt, waitForTxInHead, type RecordedInclusion } from "../src/receipt.js";
 import { assertRelayAllowed, blockAccount, emptyGasState, gasStatus, lifetimeCapWei, limitsFromEnv, recordRelayFailure, releaseGas, reserveGas, reservedCostWei, resetLifetimeCounters, settleGas, GasBudgetError, type GasBudgetLimits, type GasBudgetState } from "./gas-budget.js";
@@ -230,6 +230,9 @@ export interface CreditRecord {
   paymentIntent?: string;
   credential?: string;
   refundId?: string;
+  /** Automatic retries of a paid credit that ended `failed` (see retryFailedCredits). */
+  retries?: number;
+  nextRetryAt?: string;
   hash?: Hex;
   error?: string;
   sessionKey?: Address;
@@ -2071,6 +2074,86 @@ export function createSponsorCore(config: SponsorConfig, deps: SponsorDeps = {})
    * Cron: retry credits parked for funds (nothing was sent for them, so a retry is safe); refund through Stripe once
    * one has waited refundAfterHours. Without a Stripe key (local fake) they just keep waiting.
    */
+  /** A paid credit that ended `failed` is retried by cron/alarm: up to this many times, with exponential backoff. */
+  const MAX_CREDIT_RETRIES = 8;
+  const creditRetryDelayMs = (attempt: number) => Math.min(30 * 60_000, 30_000 * 2 ** attempt);
+  const retryableFailed = (credit: CreditRecord) =>
+    credit.status === "failed" && Boolean(credit.paymentIntent) && !credit.refundId && !credit.disputed && (credit.retries ?? 0) < MAX_CREDIT_RETRIES;
+
+  /** True while some paid, failed credit still has retries left (keeps the Durable Object alarm armed). */
+  function hasRetryableFailedCredits(): boolean {
+    return Object.values(state.credits).some(retryableFailed);
+  }
+
+  /**
+   * Automatic completion of a credit that was paid (Stripe confirmed) but ended `failed` (nonce collision, RPC error, ...).
+   * Never double-credits: a payment already refunded in Stripe is marked `refunded` and not retried; earlier txs are checked
+   * first (resubmitGate): still open → fee-bump the same nonce, landed → recognised (delivered, or only the account exists so
+   * the deposit is still owed), none can land → one fresh run through queueCredit. Runs from cron/alarm only, never on the
+   * payment-to-usable path. Failures back off 30s, 1m, 2m … 30m and stop after MAX_CREDIT_RETRIES.
+   */
+  async function retryFailedCredits(): Promise<{ retried: string[]; delivered: string[]; refunded: string[]; rebroadcast: string[]; exhausted: string[]; errors: string[] }> {
+    const out = { retried: [] as string[], delivered: [] as string[], refunded: [] as string[], rebroadcast: [] as string[], exhausted: [] as string[], errors: [] as string[] };
+    for (const [id, credit] of Object.entries(state.credits)) {
+      if (credit.status === "failed" && credit.paymentIntent && !credit.refundId && !credit.disputed && (credit.retries ?? 0) >= MAX_CREDIT_RETRIES) {
+        out.exhausted.push(id);
+        continue;
+      }
+      if (!retryableFailed(credit)) continue;
+      if (credit.nextRetryAt && now() < Date.parse(credit.nextRetryAt)) continue;
+      try {
+        // Refunded in Stripe already (by us, or by hand in the dashboard): resolved, never credited.
+        if (config.stripe.secretKey && credit.paymentIntent && (await paymentRefundedCents(config.stripe.secretKey, credit.paymentIntent, deps.fetch)) > 0) {
+          credit.status = "refunded";
+          credit.refundId = "refunded-in-stripe";
+          credit.error = "payment was refunded in Stripe; not credited";
+          out.refunded.push(id);
+          save();
+          continue;
+        }
+        const attempt = (credit.retries ?? 0) + 1;
+        credit.retries = attempt;
+        credit.nextRetryAt = new Date(now() + creditRetryDelayMs(attempt)).toISOString();
+        save();
+        const gate = await resubmitGate(credit);
+        if (gate === "rebroadcast") {
+          out.rebroadcast.push(id);
+          continue;
+        }
+        if (gate === "landed") {
+          let delivered = false;
+          for (const tx of Object.values(credit.sentTxs ?? {})) {
+            if (!/^(assign|credit) /.test(tx.label)) continue;
+            const receipt = await pub.getTransactionReceipt({ hash: tx.hash }).catch(() => undefined);
+            if (receipt?.status === "success") delivered = true;
+          }
+          if (delivered) {
+            credit.status = "done";
+            delete credit.error;
+            out.delivered.push(id);
+            save();
+            continue;
+          }
+          // Only the account creation landed: keep the account record, the deposit is still owed.
+        } else {
+          // Nothing earlier can land: forget a half-made account record so the create path runs again from the start.
+          const record = state.users[credit.identity];
+          if (record && record.via === "create" && !(await isSponsoredAccount(record.account).catch(() => false))) delete state.users[credit.identity];
+        }
+        credit.status = "pending";
+        delete credit.error;
+        out.retried.push(id);
+        void queueCredit(id, credit.credential);
+      } catch (error) {
+        out.errors.push(`${id}: ${error instanceof Error ? error.message : String(error)}`);
+      }
+    }
+    save();
+    await creditQueue;
+    for (const id of out.exhausted) console.error("[sponsor] paid credit still failed after automatic retries:", id);
+    return out;
+  }
+
   async function retryAwaiting(): Promise<{ retried: string[]; refunded: string[]; errors: string[] }> {
     const out = { retried: [] as string[], refunded: [] as string[], errors: [] as string[] };
     const maxAgeMs = (config.refundAfterHours ?? 24) * 3600_000;
@@ -2769,13 +2852,14 @@ export function createSponsorCore(config: SponsorConfig, deps: SponsorDeps = {})
     const assigns = await retryUnassignedHandovers();
     const finality = await checkHandoverFinality();
     const credits = await retryAwaiting();
+    const failedCredits = await retryFailedCredits();
     const grants = await retryPendingGrants();
     const trimmed = await trimPool();
     const care = await maintainPoolSpares();
     const alerts = await checkBalanceAlerts();
     void refillPool();
     const swept = await sweepDeferred();
-    return { reconciled, finality, assigns, credits, grants, trimmed, care, alerts, swept, pool: poolStatus().counts };
+    return { reconciled, finality, assigns, credits, failedCredits, grants, trimmed, care, alerts, swept, pool: poolStatus().counts };
   }
 
   /** Off-chain reserve + creation fees from delivered purchases: dollars owed back to the sponsor. */
@@ -2964,7 +3048,7 @@ export function createSponsorCore(config: SponsorConfig, deps: SponsorDeps = {})
   // Resume credits interrupted by a restart only if nothing was sent yet (never resend).
   for (const [id, credit] of Object.entries(state.credits)) if (credit.status === "pending" && !credit.hashes?.length) void queueCredit(id);
 
-  return { handle, state, relayer, pub, config, pricing, onStripeEvent, refillPool, sweepDeferred, retryAwaiting, trimPool, reconcileAssigning, checkHandoverFinality, maintainPoolSpares, checkBalanceAlerts, cronTick, status, poolStatus, settled: async () => { await creditQueue; await Promise.all([...executeSettlements]); } };
+  return { handle, state, relayer, pub, config, pricing, onStripeEvent, refillPool, sweepDeferred, retryAwaiting, retryFailedCredits, hasRetryableFailedCredits, trimPool, reconcileAssigning, checkHandoverFinality, maintainPoolSpares, checkBalanceAlerts, cronTick, status, poolStatus, settled: async () => { await creditQueue; await Promise.all([...executeSettlements]); } };
 }
 
 export type SponsorCore = ReturnType<typeof createSponsorCore>;

@@ -218,6 +218,16 @@ export async function refundPayment(secretKey: string, paymentIntent: string, me
   return { id: json.id, status: json.status ?? "unknown" };
 }
 
+/** Cents already refunded on a PaymentIntent's charge (0 when none, or when it has no charge yet). */
+export async function paymentRefundedCents(secretKey: string, paymentIntent: string, fetchImpl: typeof fetch = fetch): Promise<number> {
+  const url = `https://api.stripe.com/v1/payment_intents/${encodeURIComponent(paymentIntent)}?expand[]=latest_charge`;
+  const response = await fetchImpl(url, { headers: { authorization: `Bearer ${secretKey}` } });
+  const json = (await response.json()) as { latest_charge?: { amount_refunded?: number } | string | null; error?: { message?: string } };
+  if (!response.ok) throw new Error(`Stripe: ${json.error?.message ?? response.status}`);
+  const charge = json.latest_charge;
+  return charge && typeof charge === "object" && typeof charge.amount_refunded === "number" ? charge.amount_refunded : 0;
+}
+
 /** Map a PaymentIntent to its Checkout Session id (webhook may arrive as payment_intent.succeeded first). */
 export async function checkoutSessionIdForPaymentIntent(
   secretKey: string,

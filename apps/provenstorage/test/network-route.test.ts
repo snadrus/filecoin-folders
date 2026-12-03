@@ -1,3 +1,5 @@
+import { readFileSync } from "node:fs";
+import { resolve } from "node:path";
 import { describe, expect, it } from "vitest";
 import { networkEnv, sponsorNetworkForRequest, sponsorPathForRequest } from "../sponsor/network-route.js";
 
@@ -44,5 +46,17 @@ describe("test-account sweep list is Calibration-only", () => {
     const env = { SPONSOR_SWEEP_TEST_ACCOUNTS: "0x0000000000000000000000000000000000000001" } as Record<string, string>;
     expect(networkEnv(env, "mainnet").SPONSOR_SWEEP_TEST_ACCOUNTS).toBeUndefined();
     expect(networkEnv(env, "calibration").SPONSOR_SWEEP_TEST_ACCOUNTS).toBeDefined();
+  });
+});
+
+describe("warm pool size per network", () => {
+  const toml = readFileSync(resolve(__dirname, "../sponsor/wrangler.toml"), "utf8");
+  const value = (key: string) => new RegExp(`^${key} = "(\\d+)"`, "m").exec(toml)?.[1];
+  it("Calibration warms 5 spares; mainnet keeps its own, unchanged size of 2", () => {
+    expect(value("SPONSOR_POOL_SIZE")).toBe("5");
+    expect(value("SPONSOR_POOL_SIZE_MAINNET")).toBe("2");
+    const env = { SPONSOR_POOL_SIZE: "5", SPONSOR_POOL_SIZE_MAINNET: "2" };
+    expect(networkEnv(env, "calibration").SPONSOR_POOL_SIZE).toBe("5");
+    expect(networkEnv(env, "mainnet").SPONSOR_POOL_SIZE).toBe("2");
   });
 });

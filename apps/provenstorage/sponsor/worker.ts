@@ -109,7 +109,7 @@ export class SponsorDO extends DurableObject<Env> {
     const ready = !legacy && !Object.values(state.pool).some((entry) => entry.factory)
       ? Object.values(state.pool).filter((entry) => entry.status === "ready" || entry.status === "seeding").length
       : currentReady;
-    return pending || landing || ready < size || needsClassify;
+    return pending || landing || ready < size || needsClassify || this.core.hasRetryableFailedCredits();
   }
 
   /** Keep an alarm armed while there is background work (pending credits or a short pool). */
@@ -137,12 +137,19 @@ export class SponsorDO extends DurableObject<Env> {
   private async runAlarm(): Promise<void> {
     await this.core.settled();
     await this.core.checkHandoverFinality();
+    // Paid credits that ended `failed` get another go (backoff inside); never on the payment-to-usable path.
+    await this.core.retryFailedCredits();
     await this.core.trimPool();
     await this.core.refillPool({ max: POOL_BUILDS_PER_ALARM });
     await this.core.settled();
     // A failed build stops the refill until the next cron tick (no hot loop on a broken provider).
     const failedRecently = Object.values(this.core.state.pool).some((entry) => entry.status === "failed" && !entry.error?.startsWith("interrupted"));
     if (!failedRecently) await this.arm(2_000);
+    // Wake for the next failed-credit retry (not a hot loop: wait out the backoff).
+    const due = Object.values(this.core.state.credits)
+      .filter((credit) => credit.status === "failed" && credit.paymentIntent && !credit.refundId && !credit.disputed && (credit.retries ?? 0) < 8)
+      .map((credit) => (credit.nextRetryAt ? Date.parse(credit.nextRetryAt) : 0));
+    if (due.length) await this.arm(Math.min(60_000, Math.max(5_000, Math.min(...due) - Date.now())));
   }
 
   async fetch(request: Request): Promise<Response> {
