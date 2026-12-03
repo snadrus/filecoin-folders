@@ -213,3 +213,12 @@ covered by `contracts/test/LockedSignerAccount.t.sol` (`test_recoveryTreasuryRec
 ## Automatic USDFC refill (GEL-4)
 
 Stripe USDC payout → Squid swap to USDFC on Filecoin when the mainnet sponsor is below a threshold. Dry-run by default; see [`docs/usdfc-refill.md`](../../../docs/usdfc-refill.md) for the secrets Andy must set and how to turn it on.
+
+## Stripe Link primer (Calibration only)
+
+`POST /demo_primer/<slug>/checkout` on the Calibration worker (`fast-cal.scionbase.ai`) opens a test-mode Checkout Session
+with the same mode and payment-method settings as the product checkout (Dashboard methods, including Link; phone
+collection on). Metadata is `primer=1`. The webhook ignores those sessions: no account, credit, pool, USDFC, or wallet
+changes. The mainnet worker returns 404. The matching static page is in the Calibration site only, at a hard-to-find
+`/demo_primer/<slug>/` URL (noindex, not linked from the app). It never touches passkeys.
+

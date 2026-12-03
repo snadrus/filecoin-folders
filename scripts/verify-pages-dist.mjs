@@ -1,6 +1,7 @@
 import fs from "node:fs";
 import http from "node:http";
 import path from "node:path";
+import { fileURLToPath } from "node:url";
 
 const dist = path.resolve(process.argv[2] || "apps/provenstorage/dist");
 const routes = ["/", "/identity/", "/provenclub/", "/person/", "/slack/callback/", "/wallet/", "/trepen/", "/tregrid/", "/felarumi/", "/felanumio/", "/fipen/", "/figrid/", "/ficlub/", "/fideploy/", "/provendeploy/", "/proofpen/", "/proofgrid/", "/provenpen/", "/provengrid/"];
@@ -100,6 +101,28 @@ for (const route of routes) {
 }
 
 server.close();
+
+const slugFile = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "../apps/provenstorage/sponsor/demo-primer.ts");
+const slugMatch = fs.readFileSync(slugFile, "utf8").match(/DEMO_PRIMER_SLUG = "([a-zA-Z0-9]{16,})"/);
+if (!slugMatch) missing.push("could not read DEMO_PRIMER_SLUG");
+else {
+  const primerDir = path.join(dist, "demo_primer");
+  const primerPage = path.join(primerDir, slugMatch[1], "index.html");
+  const isCal = fs.existsSync(path.join(dist, "robots.txt"));
+  if (isCal) {
+    if (!fs.existsSync(primerPage)) missing.push("calibration dist missing demo_primer page");
+    else {
+      const html = fs.readFileSync(primerPage, "utf8");
+      if (!html.includes("noindex")) missing.push("demo_primer page missing noindex");
+      if (!html.includes(slugMatch[1])) missing.push("demo_primer page missing slug");
+      if (!html.includes("fast-cal.scionbase.ai")) missing.push("demo_primer page must call the Cal sponsor");
+      if (/navigator\.credentials|PublicKeyCredential|webauthn/i.test(html)) missing.push("demo_primer page must not touch passkeys");
+    }
+  } else if (fs.existsSync(primerDir)) {
+    missing.push("demo_primer must not ship in the mainnet dist");
+  }
+}
+
 if (missing.length) {
   console.error(missing.join("\n"));
   process.exit(1);

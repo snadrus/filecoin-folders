@@ -14,6 +14,7 @@ import { folderRegistryV2Abi } from "fil-folders";
 import { lockedAccountAbi, lockedFactoryAbi } from "../src/sponsored-abi.js";
 import { assertLivemode, assertStripeMode, assertStripeObjectMode, assertStripeSecrets, stripeSignatureHeader, verifyStripeSignature } from "../sponsor/stripe.js";
 import { assertBodyMatchesNetwork, validateConfig } from "../sponsor/core.js";
+import { DEMO_PRIMER_CHECKOUT_PATH, DEMO_PRIMER_SLUG } from "../sponsor/demo-primer.js";
 import { networkEnv, sponsorNetworkForRequest, sponsorPathForRequest } from "../sponsor/network-route.js";
 import { derToRS, encodeContractAssertion } from "../src/passkey.js";
 import { passkeySponsorSigner, sessionSponsorSigner, sponsorRequestTyped, walletSponsorSigner } from "../src/sponsored.js";
@@ -1370,6 +1371,90 @@ describe("sponsor server (fake chain)", () => {
     expect(String(sponsor.state.credits.cs_top_no_registry!.error)).toMatch(/registry/);
   });
   });
+
+  it("Cal Stripe Link primer uses product Checkout settings and the webhook credits nothing", async () => {
+    let stripeBody = "";
+    let stripeCalls = 0;
+    const fetchMock = (async (url: string, init?: RequestInit) => {
+      if (String(url).includes("/v1/checkout/sessions") && init?.method === "POST") {
+        stripeCalls += 1;
+        stripeBody = String(init.body ?? "");
+        return new Response(JSON.stringify({ id: "cs_test_primer", url: "https://checkout.stripe.com/c/pay/cs_test_primer", livemode: false }), { status: 200 });
+      }
+      return new Response("{}", { status: 200 });
+    }) as typeof fetch;
+    const { post, get, sponsor } = await start({ secretKey: "sk_test_x", fetch: fetchMock, pool: 1 });
+    await sponsor.refillPool();
+    const usersBefore = Object.keys(sponsor.state.users).length;
+    const creditsBefore = Object.keys(sponsor.state.credits).length;
+    const checkoutsBefore = Object.keys(sponsor.state.checkouts).length;
+    const poolBefore = JSON.stringify(sponsor.state.pool);
+    const urls = {
+      successUrl: `http://localhost/demo_primer/${DEMO_PRIMER_SLUG}/?primed=1`,
+      cancelUrl: `http://localhost/demo_primer/${DEMO_PRIMER_SLUG}/?canceled=1`,
+    };
+
+    expect((await post("/demo_primer/not-the-real-slug-xx/checkout", { slug: "not-the-real-slug-xx", ...urls })).status).toBe(404);
+    expect((await post(DEMO_PRIMER_CHECKOUT_PATH, { slug: "wrong", ...urls })).status).toBe(404);
+    expect((await post(DEMO_PRIMER_CHECKOUT_PATH, { successUrl: "http://localhost/?primed=1", cancelUrl: urls.cancelUrl })).status).toBe(400);
+
+    const created = await post(DEMO_PRIMER_CHECKOUT_PATH, { slug: DEMO_PRIMER_SLUG, ...urls });
+    expect(created).toMatchObject({ status: 200, json: { id: "cs_test_primer", url: "https://checkout.stripe.com/c/pay/cs_test_primer" } });
+    expect(stripeBody).toContain("mode=payment");
+    expect(stripeBody).toContain("phone_number_collection%5Benabled%5D=true");
+    expect(stripeBody).toContain("metadata%5Bprimer%5D=1");
+    expect(stripeBody).toContain("payment_intent_data%5Bmetadata%5D%5Bprimer%5D=1");
+    expect(stripeBody).toContain("line_items%5B0%5D%5Bprice_data%5D%5Bunit_amount%5D=100");
+    expect(stripeBody).not.toContain("payment_method_types");
+    expect(Object.keys(sponsor.state.checkouts)).toHaveLength(checkoutsBefore);
+
+    const raw = JSON.stringify({ id: "evt_primer", type: "checkout.session.completed", livemode: false, data: { object: { id: "cs_test_primer", payment_status: "paid", currency: "usd", amount_total: 100, payment_intent: "pi_primer", metadata: { primer: "1", network: "calibration" } } } });
+    const hook = await post("/stripe/webhook", raw, { "stripe-signature": stripeSignatureHeader(raw, WHSEC) });
+    expect(hook).toMatchObject({ status: 200, json: { received: true, ignored: "demo primer" } });
+    expect(hook.json).not.toHaveProperty("credited");
+    expect(Object.keys(sponsor.state.credits)).toHaveLength(creditsBefore);
+    expect(Object.keys(sponsor.state.users)).toHaveLength(usersBefore);
+    expect(JSON.stringify(sponsor.state.pool)).toBe(poolBefore);
+    expect((await get("/credits?session=cs_test_primer")).json).toMatchObject({ status: "unknown" });
+
+    const piRaw = JSON.stringify({ id: "evt_primer_pi", type: "payment_intent.succeeded", livemode: false, data: { object: { id: "pi_primer_2", currency: "usd", amount: 100, metadata: { primer: "1", network: "calibration" } } } });
+    const piHook = await post("/stripe/webhook", piRaw, { "stripe-signature": stripeSignatureHeader(piRaw, WHSEC) });
+    expect(piHook).toMatchObject({ status: 200, json: { received: true, ignored: "demo primer" } });
+    expect(Object.keys(sponsor.state.credits)).toHaveLength(creditsBefore);
+    expect(stripeCalls).toBe(1);
+  });
+
+  it("mainnet refuses the Stripe Link primer endpoint and does not call Stripe", async () => {
+    let stripeCalls = 0;
+    const fetchMock = (async (url: string, init?: RequestInit) => {
+      if (String(url).includes("stripe.com")) stripeCalls += 1;
+      return new Response(JSON.stringify({ id: "cs_live_nope", url: "https://checkout.stripe.com/c/pay/cs_live_nope", livemode: true }), { status: 200 });
+    }) as typeof fetch;
+    const { post } = await start({ network: "mainnet", fetch: fetchMock });
+    const res = await post(DEMO_PRIMER_CHECKOUT_PATH, {
+      slug: DEMO_PRIMER_SLUG,
+      successUrl: `https://provenstorage.scionbase.ai/demo_primer/${DEMO_PRIMER_SLUG}/?primed=1`,
+      cancelUrl: `https://provenstorage.scionbase.ai/demo_primer/${DEMO_PRIMER_SLUG}/?canceled=1`,
+    });
+    expect(res).toMatchObject({ status: 404, json: { error: "not found" } });
+    expect(stripeCalls).toBe(0);
+  });
+
+  it("rate-limits the Stripe Link primer per IP", async () => {
+    const fetchMock = (async () => new Response(JSON.stringify({ id: "cs_test_primer_rl", url: "https://checkout.stripe.com/c/pay/cs_test_primer_rl", livemode: false }), { status: 200 })) as typeof fetch;
+    const { post } = await start({ secretKey: "sk_test_x", fetch: fetchMock });
+    const body = {
+      slug: DEMO_PRIMER_SLUG,
+      successUrl: `http://localhost/demo_primer/${DEMO_PRIMER_SLUG}/?primed=1`,
+      cancelUrl: `http://localhost/demo_primer/${DEMO_PRIMER_SLUG}/?canceled=1`,
+    };
+    const headers = { "x-forwarded-for": "203.0.113.9" };
+    const results: number[] = [];
+    for (let i = 0; i < 11; i += 1) results.push((await post(DEMO_PRIMER_CHECKOUT_PATH, body, headers)).status);
+    expect(results.slice(0, 10).every((status) => status === 200)).toBe(true);
+    expect(results[10]).toBe(429);
+  });
+
 });
 
 describe("request body never chooses the sponsor network", () => {

@@ -5,6 +5,7 @@
 //   GET  /pricing                             → minimums, setup fee, reserve, default purchase
 //   GET  /account?user=0x… | ?x=0x…&y=0x… | ?credential=… → { account, x?, y? } (null before the first purchase)
 //   POST /checkout  {auth, usd, successUrl, cancelUrl} → Stripe Checkout Session → { id, url, first }
+//   POST /demo_primer/<slug>/checkout         → Calibration-only Stripe Link primer (no passkey, no credit)
 //   POST /stripe/webhook                      → Stripe-signed checkout.session.completed / payment_intent.succeeded → credit (once per session)
 //   GET  /credits?session=cs_…                → { status, account, usdfc, path, hashes }
 //   POST /dataset   {auth, metadata}          → dataset for an account that has none (normally pre-made)
@@ -36,6 +37,7 @@ import { DatasetMetadataError, MAX_PRIVATE_DATASETS, parseDatasetRequestMetadata
 import { SponsorWalletRelayer, chainFor, publicClient, relayRpcUrls, type Relayer } from "./relayer.js";
 import { sweepAccount, type SweepResult } from "./sweeplib.js";
 import { assertLivemode, assertStripeObjectMode, assertStripeSecrets, checkoutSessionIdForPaymentIntent, createCheckoutSession, estimateStripeFeeCents, fakeCheckoutSession, refundPayment, retrieveCheckoutSession, stripeFeeCents, verifyStripeSignature, type CheckoutSession, type Network } from "./stripe.js";
+import { DEMO_PRIMER_CENTS, DEMO_PRIMER_CHECKOUT_PATH, DEMO_PRIMER_LINE_NAME, DEMO_PRIMER_SLUG, isDemoPrimerMetadata, isDemoPrimerPath } from "./demo-primer.js";
 import { FINALITY_EPOCHS, receiptFate, waitForReceipt, waitForTxInHead, type RecordedInclusion } from "../src/receipt.js";
 import { assertRelayAllowed, blockAccount, emptyGasState, gasStatus, lifetimeCapWei, limitsFromEnv, recordRelayFailure, releaseGas, reserveGas, reservedCostWei, settleGas, GasBudgetError, type GasBudgetLimits, type GasBudgetState } from "./gas-budget.js";
 import { EXECUTE_TYPES, executeDomain } from "../src/sponsored-abi.js";
@@ -135,7 +137,7 @@ export interface SponsorConfig {
     /** success/cancel URLs must start with one of these (empty = any, Calibration only). */
     allowedOrigins: string[];
   };
-  limits?: { executePerMinute?: number; executeIpPerMinute?: number; setupPerHour?: number; checkoutPerHour?: number; checkoutIpPerHour?: number };
+  limits?: { executePerMinute?: number; executeIpPerMinute?: number; setupPerHour?: number; checkoutPerHour?: number; checkoutIpPerHour?: number; primerIpPerHour?: number };
   /** Accounts to retry `sweep` on (cron), until something is swept. */
   sweepAccounts?: Address[];
   gasLimits?: GasBudgetLimits;
@@ -453,6 +455,7 @@ export function createSponsorCore(config: SponsorConfig, deps: SponsorDeps = {})
     checkoutIp: new RateLimiter(config.limits?.checkoutIpPerHour ?? 30, 3_600_000, now),
     setup: new RateLimiter(config.limits?.setupPerHour ?? 20, 3_600_000, now),
     checkout: new RateLimiter(config.limits?.checkoutPerHour ?? 10, 3_600_000, now),
+    primerIp: new RateLimiter(config.limits?.primerIpPerHour ?? 10, 3_600_000, now),
   };
 
   const recordFor = (identity: Identity): UserRecord | undefined =>
@@ -811,6 +814,34 @@ export function createSponsorCore(config: SponsorConfig, deps: SponsorDeps = {})
     state.checkouts[session.id] = { identity: id, cents, first, at: now(), ...sessionFromBody };
     save();
     return { ...session, first };
+  }
+
+  /** Calibration-only: a real test-mode Checkout Session so Stripe Link can remember the browser. No passkey, no credit. */
+  async function primerCheckout(body: Record<string, unknown>): Promise<CheckoutSession> {
+    if (config.network !== "calibration") throw new HttpError(404, "not found");
+    if (body.slug != null && String(body.slug) !== DEMO_PRIMER_SLUG) throw new HttpError(404, "not found");
+    if (!config.stripe.secretKey) throw new HttpError(503, "Stripe not configured");
+    const successUrl = checkPrimerRedirect(body.successUrl, "successUrl");
+    const cancelUrl = checkPrimerRedirect(body.cancelUrl, "cancelUrl");
+    const session = await createCheckoutSession(config.stripe.secretKey, {
+      lineItems: [{ name: DEMO_PRIMER_LINE_NAME, cents: DEMO_PRIMER_CENTS }],
+      successUrl,
+      cancelUrl,
+      clientReferenceId: "demo-primer",
+      metadata: { primer: "1", network: config.network, chainId: String(config.chainId) },
+    }, deps.fetch);
+    try {
+      assertStripeObjectMode(session, config.network, "checkout session");
+    } catch (error) {
+      throw new HttpError(400, (error as Error).message);
+    }
+    return session;
+  }
+
+  function checkPrimerRedirect(url: unknown, name: string): string {
+    const href = checkRedirect(url, name);
+    if (!isDemoPrimerPath(new URL(href).pathname)) throw new HttpError(400, `${name} must return to the primer page`);
+    return href;
   }
 
   const minFil = () => parseUnits(config.minSponsorFil ?? "0.005", 18);
@@ -1378,6 +1409,7 @@ export function createSponsorCore(config: SponsorConfig, deps: SponsorDeps = {})
   async function applyPaidCheckout(session: Record<string, unknown>, livemode: boolean, meta: { webhookAt?: string; eventType?: string } = {}): Promise<{ received: true; credited?: string; duplicate?: boolean; ignored?: string }> {
     const id = String(session.id ?? "");
     if (!id) throw new HttpError(400, "event without session id");
+    if (isDemoPrimerMetadata((session.metadata ?? {}) as Record<string, string>)) return { received: true, ignored: "demo primer" };
     try {
       assertLivemode(Boolean(livemode), config.network);
       assertStripeObjectMode({ id, livemode: typeof session.livemode === "boolean" ? session.livemode : livemode }, config.network, "checkout session");
@@ -1467,6 +1499,7 @@ export function createSponsorCore(config: SponsorConfig, deps: SponsorDeps = {})
     console.log(`[handover-timing] ${JSON.stringify({ stage: "webhook", at: webhookAt, type: event.type })}`);
     if (event.type === "payment_intent.succeeded") {
       const pi = event.data?.object ?? {};
+      if (isDemoPrimerMetadata((pi.metadata ?? {}) as Record<string, string>)) return { received: true, ignored: "demo primer" };
       const sessionId = await checkoutIdFromPaymentIntent(pi);
       if (!sessionId) return { received: true, ignored: "payment_intent without checkout session" };
       if (state.credits[sessionId]) return { received: true, duplicate: true, credited: state.credits[sessionId]!.usdfc };
@@ -2803,6 +2836,13 @@ export function createSponsorCore(config: SponsorConfig, deps: SponsorDeps = {})
         return ok(credit ? { status: credit.status, account: credit.account ?? null, usdfc: credit.usdfc, path: credit.path ?? null, hash: credit.hash ?? null, hashes: credit.hashes, error: credit.error ?? null, finality: credit.finality ?? null, sessionKey: credit.sessionKey ?? null, dataSetId: record?.dataSetId ?? null, inclusion: credit.inclusion ?? [], timing: credit.timing ?? null, paidAt: credit.paidAt ?? null } : { status: state.checkouts[id] ? "awaiting-payment" : "unknown" });
       }
       if (req.method === "POST" && url.pathname === "/stripe/webhook") return ok(await onStripeEvent(req.body, req.header("stripe-signature")));
+      if (req.method === "POST" && url.pathname.startsWith("/demo_primer/")) {
+        if (config.network !== "calibration") throw new HttpError(404, "not found");
+        const ip = req.header("cf-connecting-ip") || req.header("x-forwarded-for")?.split(",")[0]?.trim();
+        if (!limits.primerIp.take(`primer-ip:${ip || "unknown"}`)) throw new HttpError(429, "rate limited");
+        if (url.pathname !== DEMO_PRIMER_CHECKOUT_PATH) throw new HttpError(404, "not found");
+        return ok(await primerCheckout(parseJson(req.body)));
+      }
       if (req.method === "POST" && url.pathname === "/checkout") {
         const body = parseJson(req.body);
         assertBodyMatchesNetwork(body, config.network, config.chainId);

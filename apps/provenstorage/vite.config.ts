@@ -1,6 +1,7 @@
-import { mkdirSync, writeFileSync } from "node:fs";
+import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { resolve } from "node:path";
 import { defineConfig, type Plugin } from "vite";
+import { DEMO_PRIMER_SLUG } from "./sponsor/demo-primer.js";
 
 function networkSitePlugin(): Plugin {
   const network = process.env.VITE_NETWORK;
@@ -16,6 +17,12 @@ function networkSitePlugin(): Plugin {
       const outDir = resolve(__dirname, "dist");
       mkdirSync(outDir, { recursive: true });
       writeFileSync(resolve(outDir, "robots.txt"), "User-agent: *\nDisallow: /\n");
+      const html = readFileSync(resolve(__dirname, "demo-primer.html"), "utf8")
+        .replaceAll("%%DEMO_PRIMER_SLUG%%", DEMO_PRIMER_SLUG)
+        .replaceAll("%%DEMO_PRIMER_SPONSOR%%", "https://fast-cal.scionbase.ai");
+      const dir = resolve(outDir, "demo_primer", DEMO_PRIMER_SLUG);
+      mkdirSync(dir, { recursive: true });
+      writeFileSync(resolve(dir, "index.html"), html);
     },
   };
 }

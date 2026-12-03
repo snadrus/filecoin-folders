@@ -1,0 +1,108 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <meta name="robots" content="noindex, nofollow" />
+    <title>Stripe Link primer</title>
+    <link rel="icon" href="../../favicon.svg" />
+    <style>
+      :root {
+        color: #1f1f1f;
+        background: #fff;
+        font-family: "Roboto", "Open Sans", "Segoe UI", sans-serif;
+        font-size: 16px;
+        line-height: 1.45;
+      }
+      * { box-sizing: border-box; }
+      body {
+        margin: 0;
+        min-height: 100vh;
+        display: flex;
+        align-items: center;
+        justify-content: center;
+        background: #f8fafd;
+        color: #1f1f1f;
+      }
+      main {
+        width: min(440px, calc(100% - 32px));
+        background: #fff;
+        border: 1px solid #e0e3e7;
+        border-radius: 16px;
+        padding: 28px 24px;
+        box-shadow: 0 8px 28px rgba(32, 33, 36, 0.12);
+      }
+      h1 { margin: 0 0 8px; font-size: 22px; font-weight: 600; }
+      p { margin: 0 0 16px; color: #5f6368; }
+      button {
+        appearance: none;
+        border: 0;
+        border-radius: 24px;
+        background: #0090ff;
+        color: #fff;
+        font: inherit;
+        font-weight: 600;
+        padding: 12px 20px;
+        cursor: pointer;
+        width: 100%;
+      }
+      button:hover { background: #0074d4; }
+      button:disabled { opacity: 0.6; cursor: default; }
+      .ok { color: #0b7a3b; font-weight: 600; }
+      .err, .cancel { color: #b3261e; }
+      .status { min-height: 1.4em; margin: 16px 0 0; }
+    </style>
+  </head>
+  <body>
+    <main>
+      <h1>Stripe Link primer</h1>
+      <p>This page never creates a passkey or a storage folder. It only opens a test-mode Stripe Checkout so Link can remember this browser before a demo.</p>
+      <button type="button" id="prime">Open Stripe Checkout</button>
+      <p class="status" id="status" hidden></p>
+    </main>
+    <script>
+      const SLUG = "%%DEMO_PRIMER_SLUG%%";
+      const SPONSOR = "%%DEMO_PRIMER_SPONSOR%%";
+      const status = document.getElementById("status");
+      const button = document.getElementById("prime");
+      const params = new URLSearchParams(location.search);
+
+      function show(text, cls) {
+        status.hidden = false;
+        status.className = "status" + (cls ? " " + cls : "");
+        status.textContent = text;
+      }
+
+      if (params.has("primed")) {
+        show("Primed, Link should remember this browser", "ok");
+      } else if (params.has("canceled")) {
+        show("Checkout canceled. You can try again.", "cancel");
+      }
+
+      button.addEventListener("click", async () => {
+        button.disabled = true;
+        show("Opening Checkout…");
+        try {
+          const here = location.origin + "/demo_primer/" + SLUG + "/";
+          const response = await fetch(SPONSOR + "/demo_primer/" + SLUG + "/checkout", {
+            method: "POST",
+            headers: { "content-type": "application/json" },
+            body: JSON.stringify({
+              slug: SLUG,
+              successUrl: here + "?primed=1",
+              cancelUrl: here + "?canceled=1",
+            }),
+          });
+          const json = await response.json();
+          if (!response.ok || !json.url) {
+            throw new Error(json.error || "Checkout could not be created (" + response.status + ")");
+          }
+          location.href = json.url;
+        } catch (error) {
+          button.disabled = false;
+          show(error instanceof Error ? error.message : String(error), "err");
+        }
+      });
+    </script>
+  </body>
+</html>
