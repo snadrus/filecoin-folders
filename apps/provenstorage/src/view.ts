@@ -156,6 +156,7 @@ export interface ViewModel {
   storageUsed: number;
   newMenu: boolean;
   accountMenu: boolean;
+  toolsMenu?: boolean;
   context: ContextState | null;
   dialog: DialogState | null;
   details: {
@@ -342,6 +343,7 @@ function sponsoredSignIn(model: ViewModel): string {
       <h2 class="connect-option-title" data-testid="create-title">Create a new storage folder, just $${price}</h2>
       <p class="note create-pitch" data-testid="create-pitch">No need for a crypto wallet.</p>
       <p class="note create-setup-fee" data-testid="create-setup-fee">${escapeHtml(SPONSORED_FIRST_PURCHASE_NOTE)}</p>
+      <p class="note processing-fees" data-testid="create-processing-fees">Processing fees apply</p>
       ${button("passkey:new", "Create a new storage folder", true, "passkey-new")}
     </div>`
       : ""}
@@ -603,6 +605,7 @@ function renderNav(model: ViewModel): string {
     <div class="storage storage-open ${runway.low ? "low" : ""}" data-testid="storage-runway" data-action="show-costs" role="button" tabindex="0" title="What it costs">
       <p class="runway-headline" data-testid="runway-headline">${runwayHtml(runway.headline, runway.datasetLabel)}</p>
       ${runway.detail ? `<p class="runway-detail" data-testid="runway-detail">${runwayHtml(runway.detail, runway.datasetLabel)}</p>` : ""}
+      <p class="processing-fees" data-testid="processing-fees">Processing fees apply</p>
       ${runway.showAdd ? `<button type="button" class="primary slim" data-action="add-funds" data-testid="add-funds">Add funds</button>` : ""}
     </div>
     <span class="sr-only" data-testid="open-dataset" data-dataset-id="${escapeHtml(model.openDatasetId ?? "")}"></span>
@@ -642,7 +645,7 @@ function renderDatasetSection(model: ViewModel): string {
     })
     .join("");
   return `<section class="account-section dataset-section" id="wallet-datasets" data-testid="dataset-menu" role="menu" aria-label="Datasets">
-    <p class="section-title">Datasets (${panel.datasets.length})</p>
+    <p class="section-title">Datasets</p>
     ${items}
   </section>`;
 }
@@ -702,7 +705,7 @@ function renderBrowser(model: ViewModel): string {
   return `<section class="browser ${model.dragging ? "dragover" : ""}" data-testid="browser" data-view="${model.view}">
       ${model.setupNote ? `<div class="setup-note" data-testid="setup-note" role="status"><span class="spinner" aria-hidden="true"></span>${escapeHtml(model.setupNote)}${
         model.setupStep
-          ? ` <button type="button" class="text-button" data-action="account" data-testid="setup-open-wallet">Wallet &amp; setup</button>`
+          ? ` <button type="button" class="text-button" data-action="account" data-testid="setup-open-wallet">Wallet</button>`
           : ""
       }</div>` : ""}
     ${restored}
@@ -1015,12 +1018,38 @@ function renderPreview(preview: PreviewState): string {
   </div>`;
 }
 
+
+/** Create dataset, session refresh, and both disconnects live in one Tools popup.
+ *  "Disconnect session key" forgets this browser's session key (and refunds leftover tFIL on a full wallet).
+ *  "Disconnect account" signs out of the drive. They are different actions. */
+function renderTools(model: ViewModel): string {
+  const panel = model.panel;
+  const sessionReady = Boolean(panel?.sessionReady);
+  const sessionBtn = sessionReady
+    ? `<button type="button" data-action="refresh-session" data-testid="session-refresh">Refresh session key</button>
+       <button type="button" data-action="refund-session" data-testid="refund-session" title="Forget this browser's session key${isSponsored() ? "" : " and send leftover tFIL/FIL back to your wallet"}">${isSponsored() ? "Disconnect session key" : "Disconnect session key and refund"}</button>`
+    : "";
+  const popup = model.toolsMenu
+    ? `<div class="menu tools-menu" data-menu="tools" data-testid="tools-menu">
+        ${datasetVisibilityPicker()}
+        <button type="button" data-action="create-dataset" data-testid="create-dataset">Create dataset</button>
+        <p class="note">${escapeHtml(model.costs.datasetNote)}</p>
+        ${sessionBtn}
+        <button type="button" data-action="disconnect" data-testid="disconnect">Disconnect account</button>
+      </div>`
+    : "";
+  return `<div class="tools-slot">
+    <button type="button" data-action="open-tools" data-testid="tools-toggle" aria-expanded="${model.toolsMenu ? "true" : "false"}">Tools</button>
+    ${popup}
+  </div>`;
+}
+
 function renderAccount(model: ViewModel): string {
   const panel = model.panel;
   const step = model.setupStep;
   const setup = panel
     ? `<section class="account-section" data-testid="wallet-setup">
-      <p class="section-title">Wallet &amp; setup</p>
+      <p class="section-title">Wallet</p>
       ${isSponsored() ? "" : `<p class="account-line">${escapeHtml(panel.fil)} FIL · ${escapeHtml(panel.usdfc)} USDFC</p>`}
       ${isSponsored()
         ? sponsoredCredits(model, "primary slim")
@@ -1030,26 +1059,20 @@ function renderAccount(model: ViewModel): string {
            <p class="note">${escapeHtml(model.costs.depositNote)}</p>`}
       <p class="account-line" data-testid="session-status">${panel.sessionReady ? `Session key ready${panel.sessionExpiry ? ` until ${escapeHtml(panel.sessionExpiry)}` : ""}` : "Session key missing"}</p>
       ${panel.sessionReady
-        ? `<button type="button" data-action="refresh-session" data-testid="session-refresh">Refresh session key</button>
-           <button type="button" data-action="refund-session" data-testid="refund-session" title="Send the session key's leftover tFIL/FIL back to your wallet and forget the key in this browser">${isSponsored() ? "Disconnect session" : "Disconnect session and refund"}</button>`
+        ? ""
         : isSponsored() && panel.paymentsReady && panel.sessionPending
         ? `<p class="account-line" data-testid="session-progress" role="status">Registering this browser on Filecoin… first save waits until the key lands.</p>`
         : `<button type="button" class="primary slim" data-action="authorize" data-testid="authorize-session">${escapeHtml(step?.action === "authorize" ? step.label : "Authorize session key")}</button>
            <p class="note" data-testid="session-lazy-note">Not needed to browse. Your first save asks for it (1 signature).</p>`}
       ${step && step.action !== "fix-payments" && step.action !== "authorize" ? `<button type="button" class="primary slim" data-action="${step.action}" data-testid="setup-step">${escapeHtml(step.label)}</button>` : ""}
-      ${datasetVisibilityPicker()}
-      <button type="button" data-action="create-dataset" data-testid="create-dataset">Create dataset</button>
-      <p class="note">${escapeHtml(model.costs.datasetNote)}</p>
       ${privateFallbackBanner(model)}
       <p class="account-line">Folder ${escapeHtml(volumeLabel(model.volumeName))} · encryption ${model.encrypted ? "on" : "off"}</p>
       ${(() => {
         const d = panel.datasets.find((x) => x.id === panel.selectedDatasetId);
-        const v = d?.visibility;
-        const badge = v ? `<p class="account-line" data-testid="current-visibility">This dataset: ${visibilityBadge(v)}</p>` : "";
         const terminate = d && /^\d+$/.test(d.id) && panel.sessionReady
           ? `<button type="button" class="danger slim" data-action="terminate-dataset" data-testid="terminate-dataset" title="Ends storage for this dataset. Its files can no longer be read.">Delete dataset #${escapeHtml(d.id)}</button>`
           : "";
-        return badge + terminate;
+        return terminate;
       })()}
     </section>`
     : "";
@@ -1059,17 +1082,7 @@ function renderAccount(model: ViewModel): string {
     ${renderDatasetSection(model)}
     ${setup}
     <label class="check"><input data-testid="autosave-uploads" type="checkbox" ${model.autoSaveUploads ? "checked" : ""}/> Auto-save uploads</label>
-    <button type="button" data-action="show-costs" data-testid="show-costs">What it costs</button>
-    <details class="advanced" data-testid="advanced-editors">
-      <summary>Advanced</summary>
-      <label class="field">ProvenPen URL
-        <input data-testid="felarumi-url" value="${escapeHtml(model.felarumiUrl)}" />
-      </label>
-      <label class="field">ProvenGrid URL
-        <input data-testid="felanumio-url" value="${escapeHtml(model.felanumioUrl)}" />
-      </label>
-    </details>
-    <button type="button" data-action="disconnect" data-testid="disconnect">Disconnect</button>
+    ${renderTools(model)}
   </div>`;
 }
 

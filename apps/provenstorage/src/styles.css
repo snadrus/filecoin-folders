@@ -568,6 +568,35 @@ a.place { text-decoration: none; font-size: 14px; }
 .create-box .connect-option-title { font-size: 18px; line-height: 1.3; }
 .create-box .create-pitch { margin: 0 0 4px; }
 .create-box .create-setup-fee { margin: 0 0 12px; white-space: normal; overflow: visible; text-overflow: unset; }
+.create-box .processing-fees,
+.storage .processing-fees {
+  margin: 0 0 8px;
+  font-size: 12px;
+  color: var(--muted);
+  white-space: normal;
+  overflow: visible;
+  text-overflow: unset;
+}
+.tools-slot { position: relative; margin-top: 8px; }
+.tools-slot > button { width: 100%; }
+.tools-menu {
+  position: absolute;
+  left: 0;
+  right: 0;
+  top: calc(100% + 4px);
+  z-index: 6;
+  width: auto;
+  max-width: 100%;
+  padding: 10px;
+  box-sizing: border-box;
+}
+.tools-menu .note, .tools-menu button, .tools-menu label {
+  white-space: normal;
+  overflow: visible;
+  text-overflow: unset;
+}
+.tools-menu button { width: 100%; }
+
 .connect-option { border-top: 0; }
 .passkey-signin + .create-box { border-top: 1px solid var(--line); }
 .connect-status { display: flex; align-items: center; gap: 8px; margin: 12px 0 0; }

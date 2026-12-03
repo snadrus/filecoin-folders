@@ -145,7 +145,9 @@ describe("drive feedback", () => {
     root.querySelector<HTMLButtonElement>("[data-testid=account]")!.click();
     expect(root.querySelector("[data-testid=chain-calibration]")).toBeNull();
     expect(root.querySelector("[data-testid=chain-mainnet]")).toBeNull();
-    expect(root.querySelector("[data-testid=advanced-editors]")?.hasAttribute("open")).toBe(false);
+    expect(root.querySelector("[data-testid=advanced-editors]")).toBeNull();
+    expect(root.querySelector("[data-testid=show-costs]")).toBeNull();
+    expect(root.querySelector("[data-testid=tools-toggle]")).toBeTruthy();
     expect(root.querySelector("[data-testid=storage-meter]")).toBeNull();
     expect(root.querySelector("[data-testid=storage-runway]")).toBeTruthy();
 

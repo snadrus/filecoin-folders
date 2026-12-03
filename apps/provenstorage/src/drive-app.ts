@@ -230,6 +230,7 @@ export class DriveApp {
   busy = false;
   newMenu = false;
   accountMenu = false;
+  toolsMenu = false;
   drawerOpen = false;
   context: ContextModel | null = null;
   dialog: DialogModel | null = null;
@@ -585,6 +586,7 @@ export class DriveApp {
     this.entries = [];
     this.selected = [];
     this.accountMenu = false;
+      this.toolsMenu = false;
     this.render();
   }
 
@@ -1068,6 +1070,7 @@ export class DriveApp {
 
   private async switchDataset(id: string): Promise<void> {
     this.accountMenu = false;
+      this.toolsMenu = false;
     // Compare against the open volume, not the menu highlight: a create or a stale
     // auto-pick can select a dataset while uploads still go to a previously opened one.
     if (!id || (id === this.openDatasetId && this.volume)) {
@@ -1688,12 +1691,14 @@ export class DriveApp {
       this.newMenu = false;
       this.context = null;
       if (action !== "account" && action !== "open-datasets") this.accountMenu = false;
+      this.toolsMenu = false;
     }
     if (action === "toggle-drawer" || action === "close-drawer") {
       this.drawerOpen = action === "toggle-drawer" ? !this.drawerOpen : false;
       this.newMenu = false;
       this.context = null;
       this.accountMenu = false;
+      this.toolsMenu = false;
       this.render();
       return;
     }
@@ -1739,6 +1744,7 @@ export class DriveApp {
       this.newMenu = !this.newMenu;
       this.context = null;
       this.accountMenu = false;
+      this.toolsMenu = false;
       this.render();
       return;
     }
@@ -1756,6 +1762,14 @@ export class DriveApp {
     }
     if (action === "account") {
       this.accountMenu = !this.accountMenu;
+      this.toolsMenu = false;
+      this.newMenu = false;
+      this.render();
+      return;
+    }
+    if (action === "open-tools") {
+      this.toolsMenu = !this.toolsMenu;
+      this.accountMenu = true;
       this.newMenu = false;
       this.render();
       return;
@@ -1787,6 +1801,7 @@ export class DriveApp {
     }
     if (action === "show-costs") {
       this.accountMenu = false;
+      this.toolsMenu = false;
       this.newMenu = false;
       this.costsOpen = true;
       this.render();
@@ -1999,6 +2014,7 @@ export class DriveApp {
       this.owner = "";
       this.encrypted = false;
       this.accountMenu = false;
+      this.toolsMenu = false;
       this.details = null;
       this.onDisconnect?.();
       this.render();
@@ -2177,6 +2193,7 @@ export class DriveApp {
     }
     this.newMenu = false;
     this.accountMenu = false;
+      this.toolsMenu = false;
     this.context = { x, y, paths: [...this.selected], target: path };
     this.render();
   }
@@ -2263,6 +2280,7 @@ export class DriveApp {
       this.newMenu = false;
       this.context = null;
       this.accountMenu = false;
+      this.toolsMenu = false;
       this.dialog = null;
       this.revokePreview();
       this.render();
@@ -2695,6 +2713,7 @@ export class DriveApp {
       if (!this.newMenu && !this.accountMenu && !this.context) return;
       this.newMenu = false;
       this.accountMenu = false;
+      this.toolsMenu = false;
       this.context = null;
       this.root?.querySelectorAll("[data-menu], .sheet-scrim").forEach((node) => node.remove());
       // Removing the scrim mid-gesture would otherwise click whatever sat under it
@@ -2726,6 +2745,7 @@ export class DriveApp {
       this.costsOpen = false;
       this.newMenu = false;
       this.accountMenu = false;
+      this.toolsMenu = false;
       this.context = null;
       this.dialog = null;
       this.revokePreview();
@@ -3208,6 +3228,7 @@ export class DriveApp {
       storageUsed: this.storageUsed,
       newMenu: this.newMenu,
       accountMenu: this.accountMenu,
+      toolsMenu: this.toolsMenu,
       drawerOpen: this.drawerOpen,
       context: this.context
         ? {

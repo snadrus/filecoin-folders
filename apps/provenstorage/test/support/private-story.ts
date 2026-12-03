@@ -65,6 +65,7 @@ export async function runPrivateStory(io: StoryIO): Promise<void> {
     say(`adopting existing private dataset #${id} (no second create)`);
   } else {
     await openMenu(page);
+    if (!(await page.getByTestId("create-dataset").first().isVisible().catch(() => false)) && (await page.getByTestId("tools-toggle").first().isVisible().catch(() => false))) await page.getByTestId("tools-toggle").click();
     await page.getByTestId("create-dataset").first().click();
     say("clicked create-dataset (private is the default)");
     let lastTry = Date.now();
@@ -110,7 +111,7 @@ export async function runPrivateStory(io: StoryIO): Promise<void> {
     return openId === id && !(await visible(page, "drive-loading")) && !reading;
   });
   await openMenu(page);
-  const current = (await page.getByTestId("current-visibility").innerText().catch(() => "")).trim();
+  const current = (await page.getByTestId("dataset-visibility").first().innerText().catch(() => "")).trim();
   await snap(page, "private-open");
   steps.privateOpen = { ok: badge === "private" && /Private/.test(current), badge, current };
   if (!/Private/.test(current)) throw new Error(`current dataset not shown private: ${current}`);

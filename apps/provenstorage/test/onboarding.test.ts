@@ -230,7 +230,8 @@ describe("lazy session key (Andy decision 1-3)", () => {
 
   it("Disconnect session and refund forgets the key; the next save authorizes again", async () => {
     const { app, root } = await openMockDrive();
-    if (!root.querySelector("[data-testid=refund-session]")) root.querySelector<HTMLElement>("[data-action=account]")?.click();
+    if (!root.querySelector("[data-testid=account-menu]")) root.querySelector<HTMLElement>("[data-action=account]")?.click();
+    if (!root.querySelector("[data-testid=tools-menu]")) root.querySelector<HTMLElement>("[data-testid=tools-toggle]")?.click();
     expect(root.querySelector("[data-testid=refund-session]")).toBeTruthy();
     root.querySelector<HTMLElement>("[data-testid=refund-session]")?.click();
     await settle(app);
@@ -418,7 +419,7 @@ describe("dataset visibility", () => {
     expect(root.querySelector("[data-testid=nav-drive]")).toBeTruthy();
     root.querySelector<HTMLButtonElement>("[data-testid=account]")?.click();
     await settle(app);
-    expect(root.querySelector("[data-testid=current-visibility]")?.textContent).toContain("Private");
+    expect(root.querySelector("[data-testid=dataset-visibility]")?.textContent).toContain("Private");
   });
 
   it("a passkey without PRF falls back to a public dataset with a notice, not a hard fail", async () => {
@@ -442,7 +443,7 @@ describe("dataset visibility", () => {
     expect(root.querySelector("[data-testid=connect-full-wallet]")).toBeTruthy();
     root.querySelector<HTMLButtonElement>("[data-testid=account]")?.click();
     await settle(app);
-    expect(root.querySelector("[data-testid=current-visibility]")?.textContent).toMatch(/Public/i);
+    expect(root.querySelector("[data-testid=dataset-visibility]")?.textContent).toMatch(/Public/i);
   });
 });
 
@@ -453,9 +454,14 @@ describe("open volume follows the selected dataset", () => {
     expect(root.querySelector("[data-testid=open-dataset]")?.getAttribute("data-dataset-id")).toBe("1");
     expect(app.openDatasetId).toBe("1");
     const openMenu = async () => {
-      if (root.querySelector("[data-testid=create-dataset]")) return;
-      root.querySelector<HTMLElement>("[data-action=account], [data-testid=account]")?.click();
-      await settle(app);
+      if (!root.querySelector("[data-testid=account-menu]")) {
+        root.querySelector<HTMLElement>("[data-action=account], [data-testid=account]")?.click();
+        await settle(app);
+      }
+      if (!root.querySelector("[data-testid=tools-menu]")) {
+        root.querySelector<HTMLElement>("[data-testid=tools-toggle]")?.click();
+        await settle(app);
+      }
     };
     await openMenu();
     await openMenu();
@@ -485,9 +491,14 @@ describe("open volume follows the selected dataset", () => {
     await settle(app);
     expect(root.querySelector("[data-testid=open-dataset]")?.getAttribute("data-dataset-id") ?? app.openDatasetId).toBe("1");
     const openMenu = async () => {
-      if (root.querySelector("[data-testid=create-dataset]")) return;
-      root.querySelector<HTMLElement>("[data-action=account], [data-testid=account]")?.click();
-      await settle(app);
+      if (!root.querySelector("[data-testid=account-menu]")) {
+        root.querySelector<HTMLElement>("[data-action=account], [data-testid=account]")?.click();
+        await settle(app);
+      }
+      if (!root.querySelector("[data-testid=tools-menu]")) {
+        root.querySelector<HTMLElement>("[data-testid=tools-toggle]")?.click();
+        await settle(app);
+      }
     };
     await openMenu();
     await openMenu();
