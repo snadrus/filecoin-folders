@@ -16,6 +16,7 @@ import { restoreMemoryVolume } from "./volume-persist.js";
 import { readNamespacedStorage, writeNamespacedStorage } from "@provenstorage/sponsored-client";
 import { createPublicClient, createWalletClient, custom, http, type Address, type Hex } from "viem";
 import { filecoinCalibration } from "viem/chains";
+import { receiptRpcUrls, waitForReceipt } from "./receipt.js";
 
 export const CALIBRATION_REGISTRY = "0x4893FfF3611240fbB4Be68eFe4AA0Ec634279331" as const;
 export const CALIBRATION_FROM_BLOCK = 4207373n;
@@ -186,6 +187,7 @@ export async function connectInjected(options: {
       publicClient,
       walletClient,
       fromBlock: CALIBRATION_FROM_BLOCK,
+      waitForReceipt: (hash) => waitForReceipt(publicClient, hash, { pollMs: 1_000, rpcUrls: receiptRpcUrls("calibration", CALIBRATION_RPC) }),
     }),
   );
   const volume = await openVolume({

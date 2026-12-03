@@ -20,7 +20,7 @@ export { FIL_FOLDERS_NAMESPACE, PIECE_CID_MAX_BYTES, folderCommitPermission, nam
 export { folderRegistryAbi } from "./registry/abi.js";
 export { MemoryRegistry, createMemoryRegistry } from "./registry/memory.js";
 export type { CommittedRecord, Registry, RegistryCommit } from "./registry/types.js";
-export { createViemRegistry, DEFAULT_MAX_BLOCK_RANGE } from "./registry/viem.js";
+export { createViemRegistry, DEFAULT_MAX_BLOCK_RANGE, pollForReceipt } from "./registry/viem.js";
 export { folderRegistryV2Abi } from "./registry/abi-v2.js";
 export { createMigratingRegistry, type MigratingRegistry, type MigratingRegistryOptions } from "./registry/migrating.js";
 export * from "./registry/deployments.js";

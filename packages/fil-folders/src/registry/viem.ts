@@ -8,9 +8,10 @@ import {
   type Address,
   type Hex,
   type PublicClient,
+  type TransactionReceipt,
   type WalletClient,
 } from "viem";
-import { retryTransient } from "../rpc-retry.js";
+import { isTransientRpcError } from "../rpc-retry.js";
 import { RegistryCallError, RegistryCasConflict, RegistryNotAuthorized } from "../errors.js";
 import { PIECE_CID_MAX_BYTES } from "../ids.js";
 import { committedEvent, folderRegistryAbi } from "./abi.js";
@@ -48,6 +49,13 @@ export interface ViemRegistryOptions {
   migrate?: boolean;
   /** Wraps the one-time v1 → v2 move (label the wallet prompt). */
   wrapMigration?: <T>(info: { owner: Address; ns: Hex; key: Hex }, fn: () => Promise<T>) => Promise<T>;
+  /**
+   * Wait for a commit / setWriter receipt. Default polls `getTransactionReceipt` every 1s.
+   * viem's waitForTransactionReceipt against a single lagging FEVM RPC (Glif) can sit a full
+   * Filecoin epoch (~30s) after the block is already produced. Pass a multi-RPC waiter
+   * (ProvenStorage `waitForReceipt` with `receiptRpcUrls`) on Calibration and mainnet.
+   */
+  waitForReceipt?: (hash: Hex) => Promise<TransactionReceipt>;
 }
 
 /** Glif's public Calibration endpoint caps `eth_getLogs` at 360 blocks. */
@@ -82,9 +90,11 @@ class ViemRegistry implements Registry {
   readonly maxBlockRange: bigint;
   readonly scanCache: Pick<Storage, "getItem" | "setItem"> | null;
   readonly v2: boolean;
+  readonly waitForReceipt?: (hash: Hex) => Promise<TransactionReceipt>;
 
   constructor(options: ViemRegistryOptions) {
     this.v2 = options.abiVersion === 2;
+    this.waitForReceipt = options.waitForReceipt;
     this.fromBlock = options.fromBlock ?? 0n;
     this.maxBlockRange = options.maxBlockRange ?? DEFAULT_MAX_BLOCK_RANGE;
     this.scanCache =
@@ -135,7 +145,7 @@ class ViemRegistry implements Registry {
         asOwner ? [input.ns, input.key, piece, prev] : [input.owner, input.ns, input.key, piece, prev],
       );
       input.onSubmitted?.(hash);
-      const receipt = await waitReceipt(this.publicClient, hash);
+      const receipt = await this.#waitReceipt(hash);
       const decoded = committedFromReceipt(receipt.logs, this.v2);
       return {
         owner: input.owner,
@@ -156,7 +166,7 @@ class ViemRegistry implements Registry {
   async setWriter(ns: Hex, writer: Address, allowed: boolean): Promise<void> {
     try {
       const hash = await this.#write("setWriter", [ns, writer, allowed]);
-      await waitReceipt(this.publicClient, hash);
+      await this.#waitReceipt(hash);
     } catch (error) {
       rethrowRegistry(error);
     }
@@ -267,7 +277,12 @@ class ViemRegistry implements Registry {
       chain: this.walletClient.chain,
     } as never);
   }
+  async #waitReceipt(hash: Hex): Promise<TransactionReceipt> {
+    if (this.waitForReceipt) return this.waitForReceipt(hash);
+    return pollForReceipt(this.publicClient, hash);
+  }
 }
+
 
 function signerAddress(wallet: WalletClient): Address {
   const account = wallet.account;
@@ -363,7 +378,32 @@ function fromCached(item: CachedScan["records"][number]): CommittedRecord {
   return record;
 }
 
-/** FEVM RPCs can fail a receipt poll with a null round or a "future epoch" from a lagging node; keep waiting. */
-async function waitReceipt(client: PublicClient, hash: Hex) {
-  return retryTransient(() => client.waitForTransactionReceipt({ hash }), { maxWaitMs: 180_000 });
+/** Poll getTransactionReceipt every 1s. Survives FEVM "null round" / "future epoch" replies; still only as fast as this client. */
+export async function pollForReceipt(
+  client: Pick<PublicClient, "getTransactionReceipt">,
+  hash: Hex,
+  opts: { timeoutMs?: number; pollMs?: number; sleep?: (ms: number) => Promise<void> } = {},
+): Promise<TransactionReceipt> {
+  const deadline = Date.now() + (opts.timeoutMs ?? 180_000);
+  const poll = opts.pollMs ?? 1_000;
+  const sleep = opts.sleep ?? ((ms: number) => new Promise<void>((resolve) => setTimeout(resolve, ms)));
+  let last: unknown;
+  for (;;) {
+    try {
+      const receipt = await client.getTransactionReceipt({ hash });
+      if (receipt?.blockHash) return receipt;
+    } catch (error) {
+      last = error;
+      const text = error instanceof Error ? error.message : String(error);
+      if (!isTransientRpcError(error) && !/not found|could not be found|TransactionReceiptNotFound/i.test(text)) throw error;
+    }
+    if (Date.now() >= deadline) {
+      const detail = last instanceof Error ? last.message.split("\n")[0] : String(last ?? "not yet mined");
+      throw new Error(`timed out waiting for ${hash}: ${detail}`);
+    }
+    const left = deadline - Date.now();
+    if (left <= 0) continue;
+    await sleep(Math.min(poll, left));
+  }
 }
+

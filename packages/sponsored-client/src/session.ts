@@ -223,6 +223,8 @@ export interface OpenSponsoredVolumeOptions {
    * name to open. Used to adopt a head written under a legacy or mis-labeled key.
    */
   pickVolumeName?: (ctx: { registry: Registry; owner: Address; volumeName: string; privateName: string | null }) => Promise<string>;
+  /** Multi-RPC receipt waiter for registry commits (Glif can lag a full epoch). */
+  waitForReceipt?: ViemRegistryOptions["waitForReceipt"];
 }
 
 export interface PrivateVolumeParts {
@@ -280,6 +282,7 @@ export async function openSponsoredVolume(opts: OpenSponsoredVolumeOptions): Pro
     // Gasless: the account itself is the owner, so commits go to allowlisted `commit`, not `commitFor`.
     signer: "auto",
     ...(opts.wrapMigration ? { wrapMigration: opts.wrapMigration } : {}),
+    ...(opts.waitForReceipt ? { waitForReceipt: opts.waitForReceipt } : {}),
   });
   if (opts.wrapRegistry) registry = opts.wrapRegistry(registry);
   ({ storage, registry } = withHandoverCalls(storage, registry));

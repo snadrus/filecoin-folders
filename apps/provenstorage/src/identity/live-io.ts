@@ -1,4 +1,5 @@
 import { walletWithPublicReads } from "../split-transport.js";
+import { receiptRpcUrls, waitForReceipt } from "../receipt.js";
 import { withTransientRetry } from "fil-folders";
 import { calibration, mainnet } from "@filoz/synapse-core/chains";
 import { createSynapseStorage, createViemRegistry } from "fil-folders";
@@ -301,6 +302,7 @@ export function createLiveIdentityIO(choice: ChainChoice = readNetworkPreference
         walletClient: createWalletClient({ account: owner, chain, transport: walletWithPublicReads(p, rpc) }),
         signer: "auto",
         scanCache: null,
+        waitForReceipt: (hash) => waitForReceipt(client, hash, { pollMs: 1_000, rpcUrls: receiptRpcUrls(choice, rpc) }),
       });
       return saveIdentity(identity as IdentityV1, { storage, registry, onStep, withIntent: (intent, fn) => withWalletIntent(intent, fn) });
     },

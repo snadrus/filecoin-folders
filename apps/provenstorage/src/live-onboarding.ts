@@ -83,7 +83,7 @@ import { addressAfterResolve, isUsableAccountAddress } from "./boot-owner.js";
 import { WALLETCONNECT_RDNS, connectWalletConnect, walletChoices, walletConnectConfig, type WalletConnectLike } from "./wallets.js";
 import { saveCheckpoint, type UploadCheckpoint } from "./copies.js";
 import type { ChainReporter, OnboardingIO } from "./onboarding-io.js";
-import { waitForReceipt } from "./receipt.js";
+import { receiptRpcUrls, waitForReceipt } from "./receipt.js";
 import {
   PAYMENT_DEPOSIT,
   SESSION_FUND_WEI,
@@ -306,6 +306,11 @@ export function createLiveOnboarding(options: LiveOnboardingOptions = {}): Onboa
 
   function rpcOf(choice: ChainChoice): string {
     return choice === "mainnet" ? MAINNET_RPC : CALIBRATION_RPC;
+  }
+
+  /** Multi-RPC receipt waiter so a registry commit does not sit a full epoch on a lagging Glif node. */
+  function waitCommitReceipt(choice: ChainChoice, client: PublicClient) {
+    return (hash: Hex) => waitForReceipt(client, hash, { pollMs: 1_000, rpcUrls: receiptRpcUrls(choice, rpcOf(choice)) });
   }
 
   function requireRoot(): Address {
@@ -772,6 +777,7 @@ export function createLiveOnboarding(options: LiveOnboardingOptions = {}): Onboa
       wrapMigration: labelMigration,
           address: config.address,
           publicClient: client,
+          waitForReceipt: waitCommitReceipt(choice, client),
           walletClient: createWalletClient({ account: address, chain: chainOf(choice), transport: withTransientRetry(http(rpcOf(choice))) }),
           fromBlock: config.fromBlock,
           signer: "session-key",
@@ -1204,6 +1210,7 @@ export function createLiveOnboarding(options: LiveOnboardingOptions = {}): Onboa
           pickVolumeName: ({ registry, owner, volumeName, privateName }) =>
             pickOpenVolumeName({ registry, owner, volumeName, privateName }),
           chain: input.chain,
+          waitForReceipt: waitCommitReceipt(input.chain, publicClient(input.chain)),
           volumeName: input.volumeName,
           datasetId: datasetId || undefined,
           payer,
@@ -1334,6 +1341,7 @@ export function createLiveOnboarding(options: LiveOnboardingOptions = {}): Onboa
       wrapMigration: labelMigration,
           address: config.address,
           publicClient: client,
+          waitForReceipt: waitCommitReceipt(input.chain, client),
           walletClient: registryWallet,
           fromBlock: config.fromBlock,
           // Gasless: the account itself is the owner, so commits go to `commit` (allowlisted), not `commitFor`.
@@ -1428,6 +1436,7 @@ export function createLiveOnboarding(options: LiveOnboardingOptions = {}): Onboa
       wrapMigration: labelMigration,
           address: config.address,
           publicClient: client,
+          waitForReceipt: waitCommitReceipt(input.chain, client),
           walletClient: createWalletClient({ account: address, chain, transport: withTransientRetry(http(rpcOf(input.chain))) }),
           fromBlock: config.fromBlock,
           signer: "session-key",
@@ -1582,16 +1591,19 @@ export function createLiveOnboarding(options: LiveOnboardingOptions = {}): Onboa
   /** Wait (bounded) for the stored session key's background registration before a write the provider verifies on chain. */
   async function sessionLanded(choice: ChainChoice, address: Address): Promise<void> {
     const stored = loadSession(chainOf(choice).id, address);
+    // addPieces is verified against SessionKeyRegistry, not our receipt poll. Waiting for
+    // sessionLanding first made every first save sit an extra Filecoin epoch: Glif's
+    // eth_getTransactionReceipt can lag ~30s after the addSessionKey block is already produced.
+    // The activity row still watches the receipt in the background.
+    if (payer && stored) {
+      await waitForSessionLogin({
+        expiries: () => onchainExpiries(choice, stored.sessionAddress),
+        onWait: (elapsedSec) => reportLoadStep(`Registering this browser on Filecoin… ${elapsedSec}s elapsed (about 30s per block).`),
+      });
+      return;
+    }
     const pending = stored && sessionLanding.get(stored.sessionAddress.toLowerCase());
     if (pending) await Promise.race([pending, new Promise((resolve) => setTimeout(resolve, 150_000))]);
-    // Pool checkout has no sessionLanding promise: the sponsor parks the key and factory.assign
-    // installs it later. addPieces is verified on chain, so wait for the SKR login, then fail
-    // visibly instead of posting InvalidSignature in a tight loop.
-    if (!payer || !stored) return;
-    await waitForSessionLogin({
-      expiries: () => onchainExpiries(choice, stored.sessionAddress),
-      onWait: (elapsedSec) => reportLoadStep(`Registering this browser on Filecoin… ${elapsedSec}s elapsed (about 30s per block).`),
-    });
   }
 
   function gateWrites<T extends { put?: unknown }>(choice: ChainChoice, storage: T): T {
@@ -1676,7 +1688,7 @@ export function createLiveOnboarding(options: LiveOnboardingOptions = {}): Onboa
         .catch(() => undefined);
     }, 2000);
     try {
-      return await waitForReceipt(reader, hash, { pollMs: 3_000 });
+      return await waitForReceipt(reader, hash, { pollMs: 1_000, rpcUrls: receiptRpcUrls(choice, rpcOf(choice)) });
     } finally {
       clearInterval(timer);
     }
