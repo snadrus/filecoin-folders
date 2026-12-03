@@ -601,3 +601,10 @@ a.place { text-decoration: none; font-size: 14px; }
 .passkey-signin + .create-box { border-top: 1px solid var(--line); }
 .connect-status { display: flex; align-items: center; gap: 8px; margin: 12px 0 0; }
 button.text { color: var(--accent-dark); text-decoration: underline; padding: 0 4px; font-size: inherit; }
+
+/* First-time browser: Create only; "I already have a drive" is a small link that reveals sign-in. */
+.have-drive { margin-top: 14px; text-align: center; }
+.have-drive > summary { cursor: pointer; display: inline-block; font-size: 0.85rem; color: var(--muted, #6b7280); text-decoration: underline; list-style: none; }
+.have-drive > summary::-webkit-details-marker { display: none; }
+.have-drive[open] > summary { margin-bottom: 10px; }
+.have-drive .connect-option { text-align: left; }

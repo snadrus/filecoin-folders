@@ -503,6 +503,13 @@ export class DriveApp {
     if (options.volume) void this.recoverPendingUpload();
   }
 
+  /** First-time browser (no drive ever opened or created here): the landing page shows only Create. */
+  knownVisitor = true;
+
+  setKnownVisitor(known: boolean): void {
+    this.knownVisitor = known;
+  }
+
   setWallets(wallets: { rdns: string; name: string }[]): void {
     this.wallets = wallets;
     if (!this.walletRdns && wallets[0]) this.walletRdns = wallets[0].rdns;
@@ -3315,6 +3322,7 @@ export class DriveApp {
       setupError: this.setupError,
       privateFallbackNotice: this.privateFallbackNotice,
       preferFullWallet: this.preferFullWallet,
+      knownVisitor: this.knownVisitor,
       stagedCount: this.staged.length,
       restoreNote: this.restoreNote,
       autoSaveUploads: this.autoSaveUploads,

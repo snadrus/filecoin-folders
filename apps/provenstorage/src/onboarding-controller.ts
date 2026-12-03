@@ -13,6 +13,7 @@ import { shouldPeekOnResume } from "./boot-owner.js";
 import { clearCheckoutPending, markCheckoutPending } from "./checkout-pending.js";
 
 export async function prepareOnboarding(app: DriveApp, io: OnboardingIO): Promise<void> {
+  app.setKnownVisitor(io.knownVisitor?.() ?? true);
   try {
     app.setWallets(await io.discover());
   } catch {

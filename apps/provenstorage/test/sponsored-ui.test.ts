@@ -120,6 +120,41 @@ describe("gasless UI (sponsor configured)", () => {
     expect(advanced.querySelector("[data-testid=encrypt]")).toBeTruthy();
   });
 
+  it("a browser that never opened or created a drive sees only Create; sign-in hides behind 'I already have a drive'", () => {
+    const choices = [{ rdns: PASSKEY_NEW, name: "" }, { rdns: PASSKEY_EXISTING, name: "" }, { rdns: "io.metamask", name: "MetaMask" }];
+    const root = mount(renderApp(model({ wallets: choices, walletRdns: PASSKEY_NEW, knownVisitor: false })));
+    const create = root.querySelector("[data-testid=create-volume]")!;
+    expect(create.querySelector<HTMLButtonElement>("[data-testid=passkey-new]")!.textContent).toBe("Create a new storage folder");
+    const hidden = root.querySelector<HTMLDetailsElement>("[data-testid=have-drive]")!;
+    expect(hidden.open).toBe(false);
+    expect(hidden.querySelector("[data-testid=have-drive-link]")!.textContent).toBe("I already have a drive");
+    // Sign-in (and the wallet option) live only inside the collapsed link, after Create; nothing sign-in-ish is outside it.
+    expect(hidden.querySelector("[data-testid=passkey-existing]")).toBeTruthy();
+    expect(hidden.querySelector("[data-testid=advanced]")).toBeTruthy();
+    expect(hidden.contains(create)).toBe(false);
+    expect(create.compareDocumentPosition(hidden) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    for (const button of root.querySelectorAll("button")) if (!hidden.contains(button)) expect(button.dataset.testid).toBe("passkey-new");
+    expect(root.querySelector(".lede")!.textContent).not.toMatch(/Sign in/);
+    // A connect error re-opens the link so the visitor sees where it came from.
+    expect(mount(renderApp(model({ wallets: choices, knownVisitor: false, connectError: "nope" }))).querySelector<HTMLDetailsElement>("[data-testid=have-drive]")!.open).toBe(true);
+  });
+
+  it("a browser that has opened a drive (knownVisitor true or unknown) keeps sign-in first and no hidden link", () => {
+    const choices = [{ rdns: PASSKEY_NEW, name: "" }, { rdns: PASSKEY_EXISTING, name: "" }];
+    for (const knownVisitor of [true, undefined]) {
+      const root = mount(renderApp(model({ wallets: choices, walletRdns: PASSKEY_EXISTING, knownVisitor })));
+      expect(root.querySelector("[data-testid=have-drive]")).toBeNull();
+      expect(root.querySelector(".lede")!.textContent).toMatch(/^Sign in/);
+      expect(root.querySelector("[data-testid=passkey-signin]")!.compareDocumentPosition(root.querySelector("[data-testid=create-volume]")!) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    }
+  });
+
+  it("without passkey support a first-time browser still gets sign-in/wallet (nothing to hide behind)", () => {
+    const root = mount(renderApp(model({ wallets: [{ rdns: "io.metamask", name: "MetaMask" }], knownVisitor: false })));
+    expect(root.querySelector("[data-testid=have-drive]")).toBeNull();
+    expect(root.querySelector("[data-testid=connect-wallet]")).toBeTruthy();
+  });
+
   it("sign-in: a passkey saved on this device is the one-tap default", () => {
     const root = mount(renderApp(model({ wallets: [{ rdns: PASSKEY_RDNS, name: "Continue with your passkey" }, { rdns: PASSKEY_NEW, name: "" }, { rdns: PASSKEY_EXISTING, name: "" }], walletRdns: PASSKEY_RDNS })));
     const buttons = [...root.querySelectorAll<HTMLButtonElement>("[data-testid=passkey-signin] button")];

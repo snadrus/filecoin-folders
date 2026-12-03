@@ -171,6 +171,24 @@ const PASSKEY_KEY = "fifolders:passkey";
 /** Credential id of a passkey made by "Create a new storage folder" that has not paid yet. */
 const UNPAID_PASSKEY_KEY = "fifolders:passkey-unpaid";
 const PERMITTED_KEY = "fifolders:wallet-permitted";
+/** Set once this browser opens or creates a drive (any sign-in); never cleared by sign-out. A first-time browser has none. */
+const KNOWN_DRIVE_KEY = "fifolders:known-drive";
+
+/** This browser has opened or created a drive before (saved passkey, or the known-drive flag). */
+export function hasDriveRecord(): boolean {
+  try {
+    return hasSavedPasskey() || readNamespacedStorage(KNOWN_DRIVE_KEY) === "1";
+  } catch {
+    return true; // storage unreadable: do not hide sign-in from someone who may already have a drive
+  }
+}
+function rememberKnownDrive(): void {
+  try {
+    writeNamespacedStorage(KNOWN_DRIVE_KEY, "1");
+  } catch {
+    /* private mode: the saved passkey still marks this browser */
+  }
+}
 
 function loadPasskey(): PasskeyPublicKey | null {
   try {
@@ -199,6 +217,7 @@ export function createLiveOnboarding(options: LiveOnboardingOptions = {}): Onboa
   const confirmedLogins = new Map<string, number>();
   function rememberLogin(stored: { chainId: number; root: string; sessionAddress: string }): void {
     confirmedLogins.set(stored.sessionAddress.toLowerCase(), Date.now());
+    rememberKnownDrive();
     markFreshLogin(stored.chainId, stored.root);
   }
   function forgetLogin(stored: { chainId: number; root: string; sessionAddress: string }): void {
@@ -831,6 +850,7 @@ export function createLiveOnboarding(options: LiveOnboardingOptions = {}): Onboa
   }
 
   return {
+    knownVisitor: hasDriveRecord,
     async discover() {
       wallets = await discoverWallets();
       const choices = walletChoices(wallets.map((wallet) => ({ rdns: wallet.rdns, name: wallet.name })));
@@ -866,6 +886,7 @@ export function createLiveOnboarding(options: LiveOnboardingOptions = {}): Onboa
               ? await existing()
               : (loadPasskey() ?? (await existing()));
         writeNamespacedStorage(PASSKEY_KEY, JSON.stringify(passkey));
+        rememberKnownDrive();
         if (input.rdns === PASSKEY_NEW) {
           writeNamespacedStorage(UNPAID_PASSKEY_KEY, passkey.credentialId);
           freshPasskey = !(unpaid && saved);

@@ -211,6 +211,8 @@ export interface ViewModel {
   privateFallbackNotice?: string;
   /** Re-open the connect screen with Connect full wallet expanded. */
   preferFullWallet?: boolean;
+  /** False: this browser never opened or created a drive, so the landing page shows only Create. Undefined/true: sign-in first. */
+  knownVisitor?: boolean;
   stagedCount: number;
   restoreNote: string;
   autoSaveUploads: boolean;
@@ -300,7 +302,7 @@ function renderConnect(model: ViewModel): string {
       ${logoSvg(56)}
       <h1>ProvenStorage</h1>
       ${isSponsored()
-        ? `<p class="lede">Sign in to your folders on Filecoin.</p>${sponsoredSignIn(model)}`
+        ? `<p class="lede">${model.knownVisitor === false ? "Store your files on Filecoin." : "Sign in to your folders on Filecoin."}</p>${sponsoredSignIn(model)}`
         : `<p class="lede">A Folder on Filecoin. Files live in pieces. The registry head is the current snapshot.</p>
       <label class="field">Folder name
         <input data-testid="volume-name" name="volume" value="${escapeHtml(volumeLabel(model.volumeName))}" autocomplete="off" />
@@ -348,13 +350,22 @@ function sponsoredSignIn(model: ViewModel): string {
       ${button("passkey:new", "Create a new storage folder", true, "passkey-new")}
     </div>`
     : "";
-  return `${signInBox}${createBox}
-    <details class="advanced" data-testid="advanced" ${passkeys.length && !model.preferFullWallet ? "" : "open"}>
+  const advanced = `<details class="advanced" data-testid="advanced" ${passkeys.length && !model.preferFullWallet ? "" : "open"}>
       <summary>Connect full wallet</summary>
       ${wallets.length ? `<label class="field">Wallet <select name="wallet-pick" data-testid="wallet-pick">${walletOptions}</select></label>` : `<p class="note">No browser wallet found.</p>`}
       <label class="check"><input data-testid="encrypt" name="encrypt" type="checkbox" ${model.encrypt ? "checked" : ""}/> Encrypt this Folder (wallet only)</label>
       <button type="submit" name="wallet" value="" data-testid="connect-wallet">Connect full wallet</button>
     </details>`;
+  // A browser that has never opened or created a drive sees only Create; sign-in sits behind a small link.
+  if (model.knownVisitor === false && canCreate)
+    return `${createBox}
+    <details class="have-drive" data-testid="have-drive" ${model.connectError || model.preferFullWallet ? "open" : ""}>
+      <summary data-testid="have-drive-link">I already have a drive</summary>
+      ${signInBox}
+      ${advanced}
+    </details>`;
+  return `${signInBox}${createBox}
+    ${advanced}`;
 }
 
 /** Gasless mode: available USDFC credit and a card top-up (Stripe Checkout). */

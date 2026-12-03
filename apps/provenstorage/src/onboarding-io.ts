@@ -6,6 +6,8 @@ export type ChainReporter = (report: ChainReport) => void;
 
 export interface OnboardingIO {
   discover(): Promise<{ rdns: string; name: string }[]>;
+  /** False when this browser has never opened or created a drive (the landing page then offers only Create). Absent: known. */
+  knownVisitor?(): boolean;
   connect(input: { rdns: string | null; chain: ChainChoice }): Promise<void>;
   /** Restore the permitted account without `eth_requestAccounts`. */
   silent(chain: ChainChoice): Promise<boolean>;
