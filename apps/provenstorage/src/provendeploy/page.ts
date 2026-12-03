@@ -563,7 +563,7 @@ export class DeployPage {
                 </aside>`
               : "";
             return `<article class="approval-item" id="approval-${esc(entry.id)}" data-testid="approval-${esc(entry.id)}" data-status="${status}">
-              <div><h3>${esc(entry.title)}</h3><p class="note">${esc(entry.description)}</p></div>
+              <div><h3>${esc(entry.title)}</h3><p class="note">${esc(entry.description)}</p>${(entry.links ?? []).filter((link) => /^https:\/\//.test(link.url)).map((link) => `<p class="note"><a href="${esc(link.url)}" target="_blank" rel="noopener" data-testid="approval-link-${esc(entry.id)}">${esc(link.label)}</a></p>`).join("")}</div>
               <p class="status ${status}" data-testid="approval-status-${esc(entry.id)}">${status}${note ? ` — ${note}` : ""}</p>${idLine}
               <dl>
                 <dt>Chain</dt><dd>${esc(chainLabel)} (${entry.chainId})</dd>

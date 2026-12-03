@@ -17,6 +17,35 @@
         "equals": "0x42bEba4e9e4c1C1aa43135577B93FF3fe9Fc2852"
       },
       "status": "pending"
+    },
+    {
+      "id": "calibration-beacon-v3-pool-session-b74dde",
+      "title": "Upgrade account beacon to LockedSignerAccountV3 with installPoolSession (pre-registered session keys)",
+      "description": "Point the Calibration UpgradeableBeacon at LockedSignerAccountV3 0xb74ddE8BE9ea18B1Bb3197920fe5D5f97126C4b6 (deploy tx 0x70697b40321f807cf556dbaf5c8fbe0f3f56eb74222269bfa05e8f43ffb6bac3, block 4299308; source verified on Sourcify, exact match: https://repo.sourcify.dev/314159/0xb74ddE8BE9ea18B1Bb3197920fe5D5f97126C4b6). It replaces the current V3 0x42bEba4e9e4c1C1aa43135577B93FF3fe9Fc2852 and adds ONE function: installPoolSession(address key, uint256 expiry), callable only by the factory admin and only on unassigned spares, expiry clamped to the account expiry, never through execute. The only other change: _installInitialSession returns instead of reverting when its slot is already used. FACTORY 0x228867301f1f0EaF75b5d7af62F3c44e1796A56D and TREASURY (sponsor) 0xEc476AB8366a22fCafa2B7559638FE10b44E0106 are the same as the current implementation; storage layout is unchanged; session keys still cannot withdraw, call the token, Pay or the registry. Effect: spares get their session key registered before purchase, so the first save after payment skips the ~60 s registration wait (about 127 s becomes about 60 s). The Ledger Ethereum app cannot decode upgradeTo here, so the device shows a blind-signing hash; verify it with `pnpm --filter provenstorage exec tsx sponsor/pool-session-upgrade-preview.ts`. See deployments/pool-session-skr-upgrade.md.",
+      "chainId": 314159,
+      "target": "0xbF8D1Ff1c632E953c52Cc4a7CdFD81E17374D9fA",
+      "value": "0",
+      "calldata": "0x3659cfe6000000000000000000000000b74dde8be9ea18b1bb3197920fe5d5f97126c4b6",
+      "abi": "upgradeTo(address newImplementation)",
+      "check": {
+        "signature": "implementation()(address)",
+        "equals": "0xb74ddE8BE9ea18B1Bb3197920fe5D5f97126C4b6"
+      },
+      "links": [
+        {
+          "label": "Verified source (Sourcify, exact match)",
+          "url": "https://repo.sourcify.dev/314159/0xb74ddE8BE9ea18B1Bb3197920fe5D5f97126C4b6"
+        },
+        {
+          "label": "New implementation on Filfox",
+          "url": "https://calibration.filfox.info/en/address/0xb74dde8be9ea18b1bb3197920fe5d5f97126c4b6"
+        },
+        {
+          "label": "Deploy tx on Filfox",
+          "url": "https://calibration.filfox.info/en/message/0x70697b40321f807cf556dbaf5c8fbe0f3f56eb74222269bfa05e8f43ffb6bac3"
+        }
+      ],
+      "status": "pending"
     }
   ]
 }

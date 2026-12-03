@@ -41,6 +41,8 @@ export interface ApprovalEntry {
   check: PostCheck;
   status?: ApprovalStatus;
   statusNote?: string;
+  /** Evidence links shown on the card (verified source, explorer pages). https only. */
+  links?: { label: string; url: string }[];
 }
 
 export interface ApprovalCatalog {

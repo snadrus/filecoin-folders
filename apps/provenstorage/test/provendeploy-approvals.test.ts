@@ -70,7 +70,7 @@ describe("provendeploy approvals", () => {
     const catalog = catalogForChain(314159);
     expect(validateCatalog(catalog)).toEqual([]);
     expect(expectedOwnerOf(catalog)).toBe(getAddress(OWNER));
-    expect(catalog.entries).toHaveLength(1);
+    expect(catalog.entries).toHaveLength(2);
     const entry = catalog.entries[0]!;
     expect(entry.target).toBe("0xbF8D1Ff1c632E953c52Cc4a7CdFD81E17374D9fA");
     expect(entry.status).toBe("pending");
@@ -79,6 +79,25 @@ describe("provendeploy approvals", () => {
     expect(decoded.name).toBe("upgradeTo");
     expect(decoded.args).toEqual([{ name: "newImplementation", type: "address", value: impl }]);
     expect(entry.check.equals).toBe(impl);
+  });
+
+  it("lists the pool-session upgradeTo(0xb74d…) as pending with decoded fields and a Sourcify link; the old 9AAa proposal is not re-added", () => {
+    const catalog = catalogForChain(314159);
+    const entry = catalog.entries.find((item) => item.id === "calibration-beacon-v3-pool-session-b74dde")!;
+    const impl = "0xb74ddE8BE9ea18B1Bb3197920fe5D5f97126C4b6";
+    expect(entry.status).toBe("pending");
+    expect(entry.target).toBe("0xbF8D1Ff1c632E953c52Cc4a7CdFD81E17374D9fA");
+    expect(entry.value).toBe("0");
+    const decoded = decodeApprovalCall(entry);
+    expect(decoded.signature).toBe("upgradeTo(address)");
+    expect(decoded.args).toEqual([{ name: "newImplementation", type: "address", value: impl }]);
+    expect(entry.check).toEqual({ signature: "implementation()(address)", equals: impl });
+    expect(entry.links?.some((link) => link.url === `https://repo.sourcify.dev/314159/${impl}` && /^https:\/\//.test(link.url))).toBe(true);
+    expect(entry.description).toContain("sourcify");
+    expect(catalog.entries.some((item) => item.calldata.toLowerCase().includes("9aaa8b22"))).toBe(false);
+    // The earlier (already applied) reclaim V3 entry stays; the new one is the current pending item.
+    expect(displayStatus(catalog.entries[0]!, true)).toBe("done");
+    expect(isSupersededApproval(entry, catalog.entries, false)).toBe(false);
   });
 
   it("decodes a reclaim call from the entry abi so later owner reclaim approvals need only a JSON edit", () => {
