@@ -27,7 +27,7 @@
 import { decodeFunctionData, encodeAbiParameters, encodeFunctionData, encodePacked, erc20Abi, formatUnits, getAddress, isAddress, isHex, parseAbi, parseUnits, recoverAddress, toFunctionSelector, type Address, type Hex, type PublicClient } from "viem";
 import { createDataSetApiRequest } from "@filoz/synapse-core/sp";
 import { getPDPProvider } from "@filoz/synapse-core/sp-registry";
-import { folderRegistryAbi, folderRegistryV2Abi } from "fil-folders";
+import { CALIBRATION_REGISTRY_V1, CALIBRATION_REGISTRY_V2, MAINNET_REGISTRY_V2, folderRegistryAbi, folderRegistryV2Abi } from "fil-folders";
 import { lockedAccountAbi, lockedFactoryAbi, type SponsorOwner } from "../src/sponsored-abi.js";
 import { generateWrappedPoolSession, unwrapPoolSessionKey, type WrappedPoolSession } from "./pool-session.js";
 import { AuthError, parseIdentityId, passkeyId, verifyAuth, type Identity } from "./auth.js";
@@ -39,7 +39,7 @@ import { sweepAccount, type SweepResult } from "./sweeplib.js";
 import { assertLivemode, assertStripeObjectMode, assertStripeSecrets, checkoutSessionIdForPaymentIntent, createCheckoutSession, estimateStripeFeeCents, fakeCheckoutSession, refundPayment, retrieveCheckoutSession, stripeFeeCents, verifyStripeSignature, type CheckoutSession, type Network } from "./stripe.js";
 import { DEMO_PRIMER_CENTS, DEMO_PRIMER_CHECKOUT_PATH, DEMO_PRIMER_LINE_NAME, DEMO_PRIMER_SLUG, isDemoPrimerMetadata, isDemoPrimerPath } from "./demo-primer.js";
 import { FINALITY_EPOCHS, receiptFate, waitForReceipt, waitForTxInHead, type RecordedInclusion } from "../src/receipt.js";
-import { assertRelayAllowed, blockAccount, emptyGasState, gasStatus, lifetimeCapWei, limitsFromEnv, recordRelayFailure, releaseGas, reserveGas, reservedCostWei, settleGas, GasBudgetError, type GasBudgetLimits, type GasBudgetState } from "./gas-budget.js";
+import { assertRelayAllowed, blockAccount, emptyGasState, gasStatus, lifetimeCapWei, limitsFromEnv, recordRelayFailure, releaseGas, reserveGas, reservedCostWei, resetLifetimeCounters, settleGas, GasBudgetError, type GasBudgetLimits, type GasBudgetState } from "./gas-budget.js";
 import { EXECUTE_TYPES, executeDomain } from "../src/sponsored-abi.js";
 import { privateKeyToAccount } from "viem/accounts";
 import {
@@ -448,6 +448,8 @@ export function createSponsorCore(config: SponsorConfig, deps: SponsorDeps = {})
     if (entry.status === "seeding") Object.assign(entry, { status: "failed", error: "interrupted while seeding" });
   }
   const save = () => deps.persist?.(state);
+  // Session allowlist switch: session-key calls no longer count toward the lifetime cap, so clear the old counters once.
+  if (state.gas && resetLifetimeCounters(state.gas.budget, now()) > 0) save();
   const seen = new Map<string, number>();
   const limits = {
     execute: new RateLimiter(config.limits?.executePerMinute ?? 30, 60_000, now),
@@ -1667,6 +1669,25 @@ export function createSponsorCore(config: SponsorConfig, deps: SponsorDeps = {})
       .filter((item) => item.type === "function" && (item.name === "commit" || item.name === "commitFor"))
       .map((item) => toFunctionSelector(item as never).toLowerCase()),
   );
+  /**
+   * The only targets a session key may call through /execute (everything else is owner-signed or refused):
+   *  - the folder registry (commit / commitFor): this network's configured registry plus its published deployments;
+   *  - FWSS terminateService(uint256), the drive's "delete dataset".
+   * addPieces / createDataSet / SchedulePieceRemovals are signed by the session key but submitted by the provider or the
+   * sponsor, never through /execute; collab-edit makes no on-chain calls. Static (no RPC) so it adds no latency.
+   */
+  const SESSION_REGISTRIES = new Set<string>(
+    [
+      config.registry,
+      ...(config.network === "mainnet" ? [MAINNET_REGISTRY_V2] : [CALIBRATION_REGISTRY_V1, CALIBRATION_REGISTRY_V2]),
+    ].filter((a): a is Address => !!a).map((a) => a.toLowerCase()),
+  );
+  const SESSION_TERMINATE_SELECTOR = toFunctionSelector("function terminateService(uint256)").toLowerCase();
+  function sessionCallAllowed(target: Address, selector: string): boolean {
+    const t = target.toLowerCase();
+    if (SESSION_REGISTRIES.has(t)) return REGISTRY_COMMIT_SELECTORS.has(selector);
+    return t === FWSS.toLowerCase() && selector === SESSION_TERMINATE_SELECTOR;
+  }
   function derivedExecuteGas(data: Hex): bigint | undefined {
     if (REGISTRY_COMMIT_SELECTORS.has(data.slice(0, 10).toLowerCase())) return REGISTRY_COMMIT_GAS;
     return undefined;
@@ -1804,6 +1825,10 @@ export function createSponsorCore(config: SponsorConfig, deps: SponsorDeps = {})
       if (tokenOrPay.includes(target.toLowerCase()) || FUND_SELECTORS.has(selector)) {
         throw new HttpError(403, `call not allowed: ${target} ${selector}`);
       }
+      // Session keys may only reach the allowlist (folder registry commit, FWSS terminateService).
+      if (!sessionCallAllowed(target, selector)) {
+        throw new HttpError(403, `session keys may only call the folder registry (commit) or FWSS terminateService; ${target} ${selector} is not allowed`, { code: "session_target_not_allowed" });
+      }
     }
     // A session key the sponsor accepted off-chain may still be landing: hold this call until it is on chain.
     if (!asOwner && signed.signer) {
@@ -1871,6 +1896,8 @@ export function createSponsorCore(config: SponsorConfig, deps: SponsorDeps = {})
       lifetimeCapWei: purchases > 0 || identityOfAccount(account) ? lifetimeCapWei(Math.max(1, purchases), gasLimits) : 0n,
       sponsorFilWei: funds.fil,
       sessionKey: asOwner ? null : signed.signer ?? null,
+      // Allowlisted session calls (the only session calls that get here) skip the lifetime cap; owner calls keep it.
+      allowlisted: !asOwner,
       ip: ip ?? null,
       now: now(),
       txMaxGas: terminate ? gasLimits.txMaxGasTerminate : gasLimits.txMaxGas,

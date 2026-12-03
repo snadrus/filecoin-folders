@@ -2,7 +2,7 @@
 import { webcrypto } from "node:crypto";
 import type { AddressInfo } from "node:net";
 import { afterEach, describe, expect, it } from "vitest";
-import { bytesToHex, decodeFunctionData, encodeFunctionData, getAddress, hashTypedData, keccak256, toHex, type Address, type Hex } from "viem";
+import { bytesToHex, decodeFunctionData, encodeFunctionData, getAddress, hashTypedData, keccak256, parseAbi, toHex, type Address, type Hex } from "viem";
 import { generatePrivateKey, privateKeyToAccount } from "viem/accounts";
 import { verifyAuth, requestDigest } from "../sponsor/auth.js";
 import { RateLimiter } from "../sponsor/ratelimit.js";
@@ -10,7 +10,7 @@ import { createSponsor, type SponsorConfig } from "../sponsor/server.js";
 import { type AlertThresholds } from "../sponsor/balance-alerts.js";
 import { DEFAULT_PRICING, creditFor, minChargeCents, poolTopUp, pricingFromEnv, stripeFeeModelCents, usdfcForCents } from "../sponsor/pricing.js";
 import { isPoolPlaceholderMetadata, parseDatasetRequestMetadata, poolPrivateMetadata } from "../sponsor/private-dataset.js";
-import { folderRegistryV2Abi } from "fil-folders";
+import { CALIBRATION_REGISTRY_V1, CALIBRATION_REGISTRY_V2, MAINNET_REGISTRY_V2, folderRegistryV2Abi } from "fil-folders";
 import { lockedAccountAbi, lockedFactoryAbi } from "../src/sponsored-abi.js";
 import { assertLivemode, assertStripeMode, assertStripeObjectMode, assertStripeSecrets, stripeSignatureHeader, verifyStripeSignature } from "../sponsor/stripe.js";
 import { assertBodyMatchesNetwork, validateConfig } from "../sponsor/core.js";
@@ -23,6 +23,8 @@ const CHAIN_ID = 314159;
 const WHSEC = "whsec_test_local";
 const FACTORY = getAddress("0x00000000000000000000000000000000000000fa");
 const now = () => Math.floor(Date.now() / 1000);
+const REGISTRY = getAddress("0x00000000000000000000000000000000000000e1");
+const COMMIT_DATA = encodeFunctionData({ abi: folderRegistryV2Abi, functionName: "commit", args: [`0x${"11".repeat(32)}`, `0x${"22".repeat(32)}`, `0x${"33".repeat(34)}`, 0n] as never });
 
 describe("stripe webhook signatures", () => {
   const payload = JSON.stringify({ id: "evt_1" });
@@ -289,6 +291,7 @@ describe("sponsor server (fake chain)", () => {
         chainId,
         factory: FACTORY,
         providerId: 2n,
+        registry: REGISTRY,
         contracts: { pay: getAddress("0x0000000000000000000000000000000000000001"), usdfc: getAddress("0x0000000000000000000000000000000000000002"), fwss: getAddress("0x0000000000000000000000000000000000000003"), pdp: getAddress("0x0000000000000000000000000000000000000004") },
         pool: { size: opts.pool ?? 0, seedUsdfc: "1" },
         poolCare: { minRunwayDays: 0, topUpMonths: 3, maxAgeDays: 0, ...opts.poolCare },
@@ -735,7 +738,7 @@ describe("sponsor server (fake chain)", () => {
     const { sponsor, post, as, pay } = await start({ pool: 2 });
     await sponsor.refillPool();
     const [spare] = Object.values(sponsor.state.pool).map((entry) => entry.account);
-    const exec = (to: Address, target: Address = to) => ({ account: to, target, value: "0", data: "0x12345678", nonce: "0", deadline: String(now() + 60), signature: `0x${"11".repeat(65)}` });
+    const exec = (to: Address, target: Address = to) => ({ account: to, target, value: "0", data: COMMIT_DATA, nonce: "0", deadline: String(now() + 60), signature: `0x${"11".repeat(65)}` });
     expect((await post("/execute", exec(getAddress("0x00000000000000000000000000000000000000cc")))).status).toBe(404);
     // C2: a factory account nobody paid for gets no sponsored gas.
     expect((await post("/execute", exec(spare!))).status).toBe(403);
@@ -744,19 +747,19 @@ describe("sponsor server (fake chain)", () => {
     await pay(String(checkout.json.id), user.id, 500);
     await sponsor.settled();
     const account = sponsor.state.credits[String(checkout.json.id)]!.account!;
-    expect((await post("/execute", exec(account))).status).toBe(200);
-    expect((await post("/execute", exec(account))).status).toBe(200);
-    expect((await post("/execute", exec(account))).status).toBe(429);
+    expect((await post("/execute", exec(account, REGISTRY))).status).toBe(200);
+    expect((await post("/execute", exec(account, REGISTRY))).status).toBe(200);
+    expect((await post("/execute", exec(account, REGISTRY))).status).toBe(429);
   });
 
 
   describe("GEL-11: session key grants (R-SESSION-01)", () => {
     const sessionExec = async (account: Address, signer: ReturnType<typeof privateKeyToAccount>, nonce = 1) => {
-      const target = getAddress("0x00000000000000000000000000000000000000ee");
-      const args = [target, 0n, "0x12345678", BigInt(nonce), BigInt(now() + 600)] as const;
+      const target = REGISTRY;
+      const args = [target, 0n, COMMIT_DATA, BigInt(nonce), BigInt(now() + 600)] as const;
       const digest = keccak256(toHex(JSON.stringify(args, (_, v) => (typeof v === "bigint" ? v.toString() : v))));
       const signature = await signer.sign({ hash: digest });
-      return { account, target, value: "0", data: "0x12345678", nonce: String(nonce), deadline: String(args[4]), signature };
+      return { account, target, value: "0", data: COMMIT_DATA, nonce: String(nonce), deadline: String(args[4]), signature };
     };
     const addKeyData = (key: Address, expiry: number) => encodeFunctionData({ abi: lockedAccountAbi, functionName: "addSessionKey", args: [key, BigInt(expiry)] });
     async function paidAccount(h: Awaited<ReturnType<typeof start>>) {
@@ -805,8 +808,8 @@ describe("sponsor server (fake chain)", () => {
       let estimates = 0;
       const estimate = h.pub.estimateGas.bind(h.pub);
       h.pub.estimateGas = async () => ((estimates += 1), estimate());
-      const commit = encodeFunctionData({ abi: folderRegistryV2Abi, functionName: "commit", args: [`0x${"11".repeat(32)}`, `0x${"22".repeat(32)}`, `0x${"33".repeat(34)}`, 0n] as never });
-      const target = getAddress("0x00000000000000000000000000000000000000ee");
+      const commit = COMMIT_DATA;
+      const target = REGISTRY;
       const args = [target, 0n, commit, 1n, BigInt(now() + 600)] as const;
       const digest = keccak256(toHex(JSON.stringify(args, (_, v) => (typeof v === "bigint" ? v.toString() : v))));
       const signature = await key.sign({ hash: digest });
@@ -816,6 +819,95 @@ describe("sponsor server (fake chain)", () => {
       expect(res.json).toMatchObject({ status: "sent", txHash: res.json.hash });
       expect(estimates).toBe(0);
       expect(h.sends.slice(before).some((send) => (send as { gas?: bigint }).gas === 78_000_000n)).toBe(true);
+    });
+
+    describe("session allowlist (no lifetime gas cap)", () => {
+      const FWSS_TEST = getAddress("0x0000000000000000000000000000000000000003");
+      const USDFC_TEST = getAddress("0x0000000000000000000000000000000000000002");
+      const RANDOM = getAddress("0x00000000000000000000000000000000000000ee");
+      const TERMINATE = encodeFunctionData({ abi: parseAbi(["function terminateService(uint256)"]), functionName: "terminateService", args: [7n] });
+      const COMMIT_FOR = encodeFunctionData({ abi: folderRegistryV2Abi, functionName: "commitFor", args: [`0x${"aa".repeat(20)}`, `0x${"11".repeat(32)}`, `0x${"22".repeat(32)}`, `0x${"33".repeat(34)}`, 0n] as never });
+      const TRANSFER = encodeFunctionData({ abi: parseAbi(["function transfer(address,uint256)"]), functionName: "transfer", args: [`0x${"bb".repeat(20)}`, 1n] });
+      const APPROVE = encodeFunctionData({ abi: parseAbi(["function approve(address,uint256)"]), functionName: "approve", args: [`0x${"bb".repeat(20)}`, 1n] });
+      const ADD_KEY = encodeFunctionData({ abi: lockedAccountAbi, functionName: "addSessionKey", args: [`0x${"cc".repeat(20)}`, BigInt(now() + 3600)] as never });
+      let nonceSeed = 100;
+      const call = async (h: Awaited<ReturnType<typeof start>>, account: Address, key: ReturnType<typeof privateKeyToAccount>, target: Address, data: Hex, value = 0n) => {
+        const nonce = (nonceSeed += 1);
+        const args = [target, value, data, BigInt(nonce), BigInt(now() + 600)] as const;
+        const digest = keccak256(toHex(JSON.stringify(args, (_, v) => (typeof v === "bigint" ? v.toString() : v))));
+        const signature = await key.sign({ hash: digest });
+        h.clock.value += 61_000; // past the per-minute limiter
+        return h.post("/execute", { account, target, value: value.toString(), data, nonce: String(nonce), deadline: String(args[4]), signature });
+      };
+      async function ready() {
+        const h = await start({ pool: 1 });
+        const { account } = await paidAccount(h);
+        const key = privateKeyToAccount(generatePrivateKey());
+        h.chainSessions.set(`${account.toLowerCase()}:${key.address.toLowerCase()}`, BigInt(now() + 3600));
+        return { h, account, key };
+      }
+
+      it("relays the allowlisted targets: registry commit/commitFor and FWSS terminateService", async () => {
+        const { h, account, key } = await ready();
+        expect((await call(h, account, key, REGISTRY, COMMIT_DATA)).status).toBe(200);
+        expect((await call(h, account, key, REGISTRY, COMMIT_FOR)).status).toBe(200);
+        expect((await call(h, account, key, FWSS_TEST, TERMINATE)).status).toBe(200);
+      });
+
+      it("the published registries are allowlisted per network without any config", async () => {
+        const cal = await start({ pool: 1 });
+        const { account } = await paidAccount(cal);
+        const key = privateKeyToAccount(generatePrivateKey());
+        cal.chainSessions.set(`${account.toLowerCase()}:${key.address.toLowerCase()}`, BigInt(now() + 3600));
+        for (const registry of [CALIBRATION_REGISTRY_V1, CALIBRATION_REGISTRY_V2]) expect((await call(cal, account, key, registry, COMMIT_DATA)).status).toBe(200);
+        expect((await call(cal, account, key, MAINNET_REGISTRY_V2, COMMIT_DATA)).status).toBe(403);
+      });
+
+      it("refuses a random contract, the account itself, and non-commit registry/FWSS selectors, without sending", async () => {
+        const { h, account, key } = await ready();
+        const before = h.sends.length;
+        for (const [target, data] of [[RANDOM, COMMIT_DATA], [RANDOM, "0x12345678"], [account, ADD_KEY], [REGISTRY, "0x12345678"], [FWSS_TEST, "0x12345678"], [FWSS_TEST, COMMIT_DATA]] as const) {
+          const res = await call(h, account, key, target, data as Hex);
+          expect(res.status).toBe(403);
+          expect(res.json).toMatchObject({ code: "session_target_not_allowed" });
+          expect(String(res.json.error)).toMatch(/session keys may only call/);
+        }
+        expect(h.sends.length).toBe(before);
+      });
+
+      it("keeps the fund protections: value, USDFC/Pay targets and FUND_SELECTORS stay refused", async () => {
+        const { h, account, key } = await ready();
+        const before = h.sends.length;
+        expect((await call(h, account, key, REGISTRY, COMMIT_DATA, 1n)).status).toBe(400);
+        for (const target of [USDFC_TEST, getAddress("0x0000000000000000000000000000000000000001")]) expect((await call(h, account, key, target, TRANSFER)).status).toBe(403);
+        // Fund selectors are refused even on an allowlisted target.
+        for (const data of [TRANSFER, APPROVE]) {
+          expect((await call(h, account, key, REGISTRY, data)).status).toBe(403);
+          expect((await call(h, account, key, FWSS_TEST, data)).status).toBe(403);
+        }
+        expect(h.sends.length).toBe(before);
+      });
+
+      it("allowlisted session calls ignore the lifetime cap; owner-signed calls keep it", async () => {
+        const { h, account, key } = await ready();
+        const row = () => h.sponsor.state.gas!.budget.accounts[account.toLowerCase()] as { life?: string };
+        await call(h, account, key, REGISTRY, COMMIT_DATA); // creates the account row
+        row().life = (10n ** 20n).toString(); // far past any lifetime cap
+        expect((await call(h, account, key, REGISTRY, COMMIT_DATA)).status).toBe(200);
+        expect((await call(h, account, key, FWSS_TEST, TERMINATE)).status).toBe(200);
+        const owner = await call(h, account, key, RANDOM, "0x12345678").then(() => h.post("/execute", { account, target: RANDOM, value: "0", data: "0x12345678", nonce: "1", deadline: String(now() + 600), signature: "0x1234" }));
+        expect(owner.status).toBe(429);
+        expect(String(owner.json.error)).toMatch(/lifetime gas cap/);
+      });
+
+      it("the per-day backstop for allowlisted calls still applies", async () => {
+        const { h, account, key } = await ready();
+        await call(h, account, key, REGISTRY, COMMIT_DATA);
+        (h.sponsor.state.gas!.budget.accounts[account.toLowerCase()] as { allowDayUsed?: string }).allowDayUsed = (2n * 10n ** 18n).toString();
+        const res = await call(h, account, key, REGISTRY, COMMIT_DATA);
+        expect(res.status).toBe(429);
+        expect(String(res.json.error)).toMatch(/gas budget exceeded: daily/);
+      });
     });
 
     it("the grant never lets a session key (or a stranger) add keys, and caps the horizon", async () => {
@@ -882,7 +974,7 @@ describe("sponsor server (fake chain)", () => {
     await sponsor.settled();
     const account = sponsor.state.credits[String(checkout.json.id)]!.account!;
     sponsor.config.contracts.skr = getAddress("0x00000000000000000000000000000000000000dd");
-    const body = (target: Address, n: number) => ({ account, target, value: "0", data: "0x12345678", nonce: String(n), deadline: String(now() + 60), signature: `0x${"11".repeat(65)}` });
+    const body = (target: Address, n: number, data: Hex = COMMIT_DATA) => ({ account, target, value: "0", data, nonce: String(n), deadline: String(now() + 60), signature: `0x${"11".repeat(65)}` });
     expect((await post("/execute", body(sponsor.config.contracts.skr, 0))).status).toBe(403);
     // Every relay now reverts on chain: charged, counted, then the account is refused.
     const send = relayer.send.bind(relayer);
@@ -891,7 +983,7 @@ describe("sponsor server (fake chain)", () => {
       revertedReceipts.add(hash.toLowerCase());
       return hash;
     };
-    const target = getAddress("0x00000000000000000000000000000000000000ee");
+    const target = REGISTRY;
     const statuses: number[] = [];
     for (let i = 0; i < 4; i += 1) {
       clock.value += 61_000; // past the per-minute limiter
@@ -903,8 +995,10 @@ describe("sponsor server (fake chain)", () => {
       await sponsor.settled();
     }
     expect(statuses).toEqual([200, 200, 200, 429]);
-    const row = sponsor.state.gas!.budget.accounts[account.toLowerCase()] as { life?: string };
-    expect(BigInt(row.life ?? "0")).toBeGreaterThan(0n);
+    // Allowlisted session calls are metered per day (allowLife), never against the lifetime cap.
+    const row = sponsor.state.gas!.budget.accounts[account.toLowerCase()] as { life?: string; allowLife?: string };
+    expect(BigInt(row.allowLife ?? "0")).toBeGreaterThan(0n);
+    expect(BigInt(row.life ?? "0")).toBe(0n);
   });
 
   it("M3/L6/L7: disputes stop gas, unpaid sessions never credit, redirects match by host", async () => {

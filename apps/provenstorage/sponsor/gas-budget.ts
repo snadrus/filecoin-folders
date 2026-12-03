@@ -26,6 +26,11 @@ export interface GasBudgetLimits {
   txMaxGasTerminate: bigint;
   txMaxFeeWei: bigint;
   sessionDailyWei: bigint;
+  /**
+   * Per-day backstop for calls to the session allowlist (folder registry commit, FWSS terminateService). Allowlisted
+   * session calls have no lifetime cap; this is the only cumulative cap they get (per account and per session key).
+   */
+  allowlistDailyWei: bigint;
   ipHourlyWei: bigint;
   filFloorWei: bigint;
 }
@@ -40,6 +45,11 @@ export interface GasAccount {
   dayUsed: string;
   dayStart: number;
   reserved: string;
+  /** Allowlisted session-key calls are accounted here, apart from the owner-signed dayUsed/life counters. */
+  allowDayUsed?: string;
+  allowReserved?: string;
+  /** Settled allowlisted spend, informational only (never capped over a lifetime). */
+  allowLife?: string;
   sessions: Record<string, { dayUsed: string; dayStart: number }>;
 }
 
@@ -53,7 +63,9 @@ export interface FailureRow {
 export interface GasBudgetState {
   accounts: Record<string, GasAccount>;
   ips: Record<string, GasBucket>;
-  reservations: Record<string, { account: string; amount: string; at: number }>;
+  reservations: Record<string, { account: string; amount: string; at: number; allow?: boolean }>;
+  /** Set once the one-time lifetime-counter reset (session allowlist switch) ran. */
+  lifetimeResetV1?: number;
   /** Relays that were mined but reverted (sponsor paid gas for nothing), per account and per target. */
   failures?: { accounts: Record<string, FailureRow>; targets: Record<string, FailureRow> };
 }
@@ -116,6 +128,7 @@ export const DEFAULT_GAS_LIMITS = {
   txMaxGasTerminate: "1000000000",
   txMaxFeeFil: "0.01",
   sessionDailyFil: "0.02",
+  allowlistDailyFil: "1",
   ipHourlyFil: "0.03",
   filFloorFil: "0.05",
 } as const;
@@ -132,6 +145,7 @@ export function limitsFromEnv(env: Record<string, string | undefined> = {}): Gas
     txMaxGasTerminate: BigInt(env.SPONSOR_GAS_TX_MAX_GAS_TERMINATE || DEFAULT_GAS_LIMITS.txMaxGasTerminate),
     txMaxFeeWei: fil("SPONSOR_GAS_TX_MAX_FEE_FIL", DEFAULT_GAS_LIMITS.txMaxFeeFil),
     sessionDailyWei: fil("SPONSOR_GAS_SESSION_DAILY_FIL", DEFAULT_GAS_LIMITS.sessionDailyFil),
+    allowlistDailyWei: fil("SPONSOR_GAS_ALLOWLIST_DAILY_FIL", DEFAULT_GAS_LIMITS.allowlistDailyFil),
     ipHourlyWei: fil("SPONSOR_GAS_IP_HOURLY_FIL", DEFAULT_GAS_LIMITS.ipHourlyFil),
     filFloorWei: fil("SPONSOR_GAS_FIL_FLOOR_FIL", DEFAULT_GAS_LIMITS.filFloorFil),
   };
@@ -145,6 +159,23 @@ export function lifetimeCapWei(purchases: number, limits: GasBudgetLimits): bigi
 /** Sponsor-pays cost of a relay: estimate × 1.3 × maxFee. */
 export function reservedCostWei(gas: bigint, maxFeePerGas: bigint): bigint {
   return (gas * 13n) / 10n * maxFeePerGas;
+}
+
+/**
+ * One-time reset of the stored per-account lifetime counters. Before the session allowlist, session-key calls counted
+ * toward the lifetime cap and locked paid accounts out ("lifetime gas cap reached"); the cap now only meters owner-signed
+ * calls. Idempotent: runs once per Durable Object state. Returns how many accounts were cleared.
+ */
+export function resetLifetimeCounters(state: GasBudgetState, now = Date.now()): number {
+  if (state.lifetimeResetV1) return 0;
+  let cleared = 0;
+  for (const row of Object.values(state.accounts)) {
+    const lifeRow = row as GasAccount & { life?: string };
+    if (lifeRow.life && lifeRow.life !== "0") cleared += 1;
+    lifeRow.life = "0";
+  }
+  state.lifetimeResetV1 = now;
+  return cleared;
 }
 
 export function emptyGasState(): GasBudgetState {
@@ -174,6 +205,7 @@ function accountOf(state: GasBudgetState, address: string, now: number, limits: 
   }
   if (row.dayStart !== utcDay(now)) {
     row.dayUsed = "0";
+    row.allowDayUsed = "0";
     row.dayStart = utcDay(now);
   }
   return row;
@@ -197,6 +229,11 @@ export function reserveGas(
     sessionKey?: string | null;
     ip?: string | null;
     now?: number;
+    /**
+     * The call targets the session allowlist and is signed by a session key: no lifetime cap, a much higher per-day
+     * backstop (limits.allowlistDailyWei). Hourly/burst, per-IP, per-tx and FIL-floor limits still apply.
+     */
+    allowlisted?: boolean;
     /** Override the per-tx gas unit cap (used for FWSS terminateService). Defaults to limits.txMaxGas. */
     txMaxGas?: bigint;
   },
@@ -210,28 +247,31 @@ export function reserveGas(
   if (input.gas > txMaxGas) throw new GasBudgetError("tx-gas", 0, `gas ${input.gas} exceeds per-transaction max ${txMaxGas}`);
   if (input.costWei > limits.txMaxFeeWei) throw new GasBudgetError("tx-fee", 0, `fee ${input.costWei} exceeds per-transaction max ${limits.txMaxFeeWei}`);
   const row = accountOf(state, input.account, now, limits);
-  const reserved = BigInt(row.reserved || "0");
+  const allow = input.allowlisted === true;
+  const reserved = BigInt(allow ? row.allowReserved || "0" : row.reserved || "0");
   const hourTokens = refill(row.hour, limits.burstWei, limits.hourlyWei, now);
   if (hourTokens < input.costWei) {
     const missing = input.costWei - hourTokens;
     const retry = limits.hourlyWei === 0n ? 3600 : Number((missing * 3_600_000n + limits.hourlyWei - 1n) / limits.hourlyWei);
     throw new GasBudgetError("hourly", Math.min(3600, Math.max(1, retry)));
   }
-  const dayUsed = BigInt(row.dayUsed || "0");
-  if (dayUsed + reserved + input.costWei > limits.dailyWei) {
+  const dayUsed = BigInt((allow ? row.allowDayUsed : row.dayUsed) || "0");
+  if (dayUsed + reserved + input.costWei > (allow ? limits.allowlistDailyWei : limits.dailyWei)) {
     const end = (row.dayStart + 1) * 86_400_000;
     throw new GasBudgetError("daily", Math.max(1, Math.ceil((end - now) / 1000)));
   }
-  // lifetime: settled usage + outstanding reservations + this cost
-  const settled = lifetimeUsed(row);
-  if (settled + reserved + input.costWei > input.lifetimeCapWei) {
-    throw new GasBudgetError("lifetime", 86_400, "lifetime gas cap reached; a purchase raises it");
+  if (!allow) {
+    // lifetime: settled usage + outstanding reservations + this cost
+    const settled = lifetimeUsed(row);
+    if (settled + reserved + input.costWei > input.lifetimeCapWei) {
+      throw new GasBudgetError("lifetime", 86_400, "lifetime gas cap reached; a purchase raises it");
+    }
   }
   if (input.sessionKey) {
     const sid = input.sessionKey.toLowerCase();
     let sess = row.sessions[sid];
     if (!sess || sess.dayStart !== utcDay(now)) sess = row.sessions[sid] = { dayUsed: "0", dayStart: utcDay(now) };
-    if (BigInt(sess.dayUsed) + input.costWei > limits.sessionDailyWei) {
+    if (BigInt(sess.dayUsed) + input.costWei > (allow ? limits.allowlistDailyWei : limits.sessionDailyWei)) {
       const end = (sess.dayStart + 1) * 86_400_000;
       throw new GasBudgetError("session", Math.max(1, Math.ceil((end - now) / 1000)));
     }
@@ -248,7 +288,8 @@ export function reserveGas(
     }
   }
   row.hour.tokens = (hourTokens - input.costWei).toString();
-  row.reserved = (reserved + input.costWei).toString();
+  if (allow) row.allowReserved = (reserved + input.costWei).toString();
+  else row.reserved = (reserved + input.costWei).toString();
   if (input.sessionKey) {
     const sess = row.sessions[input.sessionKey.toLowerCase()]!;
     sess.dayUsed = (BigInt(sess.dayUsed) + input.costWei).toString();
@@ -257,7 +298,7 @@ export function reserveGas(
     const bucket = state.ips[input.ip.trim()]!;
     bucket.tokens = (BigInt(bucket.tokens) - input.costWei).toString();
   }
-  state.reservations[input.reservationId] = { account: input.account.toLowerCase(), amount: input.costWei.toString(), at: now };
+  state.reservations[input.reservationId] = { account: input.account.toLowerCase(), amount: input.costWei.toString(), at: now, ...(allow ? { allow: true } : {}) };
   return { reserved: input.costWei };
 }
 
@@ -273,7 +314,14 @@ export function settleGas(state: GasBudgetState, reservationId: string, actualWe
   const reserved = BigInt(hold.amount);
   // Charge what the sponsor actually paid, even above the reservation (re-estimate drift, fee spikes).
   const actual = actualWei;
-  if (row) {
+  if (row && hold.allow) {
+    row.allowReserved = (BigInt(row.allowReserved || "0") - reserved).toString();
+    if (BigInt(row.allowReserved) < 0n) row.allowReserved = "0";
+    row.allowDayUsed = (BigInt(row.allowDayUsed || "0") + actual).toString();
+    row.allowLife = (BigInt(row.allowLife || "0") + actual).toString();
+    const refund = reserved - actual;
+    if (refund > 0n) row.hour.tokens = (BigInt(row.hour.tokens || "0") + refund).toString();
+  } else if (row) {
     row.reserved = (BigInt(row.reserved || "0") - reserved).toString();
     if (BigInt(row.reserved) < 0n) row.reserved = "0";
     row.dayUsed = (BigInt(row.dayUsed || "0") + actual).toString();
@@ -292,8 +340,13 @@ export function releaseGas(state: GasBudgetState, reservationId: string): void {
   const row = state.accounts[hold.account];
   const reserved = BigInt(hold.amount);
   if (row) {
-    row.reserved = (BigInt(row.reserved || "0") - reserved).toString();
-    if (BigInt(row.reserved) < 0n) row.reserved = "0";
+    if (hold.allow) {
+      row.allowReserved = (BigInt(row.allowReserved || "0") - reserved).toString();
+      if (BigInt(row.allowReserved) < 0n) row.allowReserved = "0";
+    } else {
+      row.reserved = (BigInt(row.reserved || "0") - reserved).toString();
+      if (BigInt(row.reserved) < 0n) row.reserved = "0";
+    }
     row.hour.tokens = (BigInt(row.hour.tokens || "0") + reserved).toString();
   }
   delete state.reservations[reservationId];
