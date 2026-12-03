@@ -33,17 +33,25 @@ const dialogs: string[] = [];
 page.on("dialog", async (d) => { dialogs.push(d.type()); act(`DIALOG ${d.type()}`); await d.accept().catch(() => undefined); });
 const result: Record<string, unknown> = { site: SITE, started: new Date().toISOString() };
 const reqStart = new Map<unknown, number>();
+const rpcMethods = new Map<unknown, string>();
 page.on("request", (r) => {
   const u = new URL(r.url());
-  if (/scionbase\.ai$/.test(u.hostname) && u.hostname !== new URL(SITE).hostname && !/\.(js|css|svg|png|woff2?)$/.test(u.pathname)) reqStart.set(r, Date.now());
-  else if (/stripe\.com$|stripe\.network$/.test(u.hostname) && /\.js$|\.html$/.test(u.pathname) && !reqStart.has(r)) reqStart.set(r, Date.now());
+  if (u.hostname === new URL(SITE).hostname) return; // the app's own static files
+  if (/stripe\.com$|stripe\.network$|stripecdn\.com$|hcaptcha\.com$|gstatic|googleapis/.test(u.hostname)) return;
+  reqStart.set(r, Date.now());
+  if (r.method() === "POST" && !/scionbase\.ai$/.test(u.hostname)) {
+    try {
+      const j = JSON.parse(r.postData() || "null") as { method?: string } | Array<{ method?: string }> | null;
+      rpcMethods.set(r, Array.isArray(j) ? `batch[${j.map((x) => x.method).join(",")}]` : String(j?.method ?? ""));
+    } catch { /* not JSON */ }
+  }
 });
 page.on("requestfinished", (r) => {
   const s = reqStart.get(r);
   if (!s) return;
   const u = new URL(r.url());
   if (u.pathname === "/credits") { credits += 1; return; }
-  log("NET", `${r.method()} ${u.hostname}${u.pathname.slice(0, 40)} ${((Date.now() - s) / 1000).toFixed(1)}s (started +${((s - t0) / 1000).toFixed(1)}s)`);
+  log("NET", `${r.method()} ${u.hostname}${u.pathname.slice(0, 30)} ${rpcMethods.get(r) ?? ""} ${((Date.now() - s) / 1000).toFixed(1)}s (started +${((s - t0) / 1000).toFixed(1)}s)`);
 });
 page.on("console", (m) => { const t = m.text(); if (/^(ProvenStorage|\[timing\]|\[ps-trace\])/.test(t)) log("LOG", t.slice(0, 160)); });
 let credits = 0;
@@ -117,14 +125,40 @@ try {
   await page.getByTestId("file-input").setInputFiles({ name, mimeType: "text/plain", buffer: Buffer.from(`first visit ${name}\n`.repeat(8)) });
   let listed = 0;
   let done = 0;
+  const within = <T,>(ms: number, p: Promise<T>) => Promise.race([p, new Promise<never>((_, rej) => setTimeout(() => rej(new Error("timeout")), ms))]);
+  let hung = 0;
   for (let i = 0; i < 900 && !done; i++) {
-    const there = (await page.getByTestId("entry").filter({ hasText: name }).count()) > 0;
-    if (there && !listed) { listed = Date.now(); mark(`file listed (+${((listed - pick) / 1000).toFixed(1)}s after pick)`); }
-    const busy = (await page.locator(".upload-row[data-status=uploading]").count()) > 0 || /uploading|waiting/i.test(await page.getByTestId("upload-title").innerText().catch(() => ""));
-    const err = await page.locator("[data-testid=activity-item][data-status=error]").count();
-    if (err) throw new Error("upload error row");
-    if (there && !busy) done = Date.now();
-    else await page.waitForTimeout(500);
+    try {
+      const state = await within(5_000, page.evaluate(() => ({
+        entries: [...document.querySelectorAll("[data-testid=entry]")].map((e) => e.textContent ?? ""),
+        busy: document.querySelectorAll(".upload-row[data-status=uploading]").length > 0 || /uploading|waiting/i.test(document.querySelector("[data-testid=upload-title]")?.textContent ?? ""),
+        err: document.querySelectorAll("[data-testid=activity-item][data-status=error]").length,
+        title: document.querySelector("[data-testid=upload-title]")?.textContent ?? "",
+      })));
+      hung = 0;
+      const there = state.entries.some((t) => t.includes(name));
+      if (there && !listed) { listed = Date.now(); mark(`file listed (+${((listed - pick) / 1000).toFixed(1)}s after pick)`); }
+      if (state.err) throw new Error("upload error row");
+      if (there && !state.busy) done = Date.now();
+      else if (i % 20 === 0) log("STAT", `upload state: "${state.title}" entries=${state.entries.length} busy=${state.busy}`);
+    } catch (e) {
+      if (!/timeout/.test(String(e))) throw e;
+      hung += 1;
+      log("HANG", `page main thread did not answer for ${hung * 5}s`);
+      if (hung === 2) {
+        // Where is the JS stuck? Pause the debugger and report the top frames (function names and lines only).
+        try {
+          await cdp.send("Debugger.enable");
+          const paused = new Promise<{ callFrames: Array<{ functionName: string; url: string; location: { lineNumber: number; columnNumber: number } }> }>((resolve) => cdp.once("Debugger.paused" as never, resolve as never));
+          await cdp.send("Debugger.pause");
+          const p = await within(10_000, paused);
+          for (const f of p.callFrames.slice(0, 12)) log("STACK", `${f.functionName || "(anon)"} ${f.url.split("/").pop()}:${f.location.lineNumber + 1}:${f.location.columnNumber + 1}`);
+          await cdp.send("Debugger.resume");
+        } catch (err) { log("STACK", `could not pause: ${String(err).slice(0, 80)}`); }
+      }
+      if (hung >= 6) throw new Error("page hung");
+    }
+    await new Promise((r) => setTimeout(r, 500));
   }
   mark(done ? `UPLOAD COMPLETE (+${((done - pick) / 1000).toFixed(1)}s after pick; +${((done - usable) / 1000).toFixed(1)}s after usable)` : "UPLOAD DID NOT COMPLETE");
   result.secUsableToUpload = done ? Math.round((done - usable) / 1000) : "timeout";
