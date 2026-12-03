@@ -138,7 +138,7 @@ export function attachSaveBehaviour(volume: Volume, opts: { pending?: PendingSav
           break;
         case "rolled-back":
           op(batch, "failed", `Rolled back: ${event.error}`);
-          if (typeof window !== "undefined") window.dispatchEvent(new CustomEvent(SAVE_ROLLED_BACK_EVENT, { detail: { error: event.error } }));
+          if (typeof window !== "undefined") window.dispatchEvent(new CustomEvent(SAVE_ROLLED_BACK_EVENT, { detail: { error: event.error, pieceCid: event.pieceCid } }));
           break;
         case "resumed":
           op(`save:resumed:${event.pieceCid}`, "confirmed", "Finished a save from your last visit");

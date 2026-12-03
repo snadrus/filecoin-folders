@@ -82,6 +82,15 @@ export interface OpenVolumeOptions {
   now?: () => number;
 }
 
+/** Options for {@link Volume.tx}. */
+export interface TxOptions {
+  /**
+   * Called once, when the transaction's root piece is parked at the provider (its add-pieces was accepted), before the
+   * registry commit waits for an earlier save to land. The commit and its confirmation keep going after this.
+   */
+  onParked?: (pieceCid: string) => void;
+}
+
 export type SaveEvent =
   | { type: "saving"; ops: number }
   | { type: "parked"; pieceCid: string }
@@ -185,6 +194,8 @@ export class Volume {
   #loaded = false;
   #pending: DirNode | null = null;
   #txDepth = 0;
+  /** The running `tx`'s hook for "the piece is parked at the provider" (addPieces accepted). */
+  #txParked: ((pieceCid: string) => void) | undefined;
   #txBasePiece = "";
   #txBaseTree: DirNode = emptyDir();
   #cache = new Map<string, DirNode>();
@@ -474,9 +485,10 @@ export class Volume {
   }
 
   /** Apply several edits, then compare-and-swap the root once. */
-  async tx<T>(fn: (volume: Volume) => Promise<T>): Promise<T> {
+  async tx<T>(fn: (volume: Volume) => Promise<T>, options: TxOptions = {}): Promise<T> {
     if (this.#txDepth > 0) return fn(this);
     await this.#reload();
+    this.#txParked = options.onParked;
     this.#txBasePiece = this.#basePiece;
     this.#txBaseTree = this.#baseTree;
     this.#pending = this.#baseTree;
@@ -613,6 +625,11 @@ export class Volume {
     }
   }
 
+  /** True while an optimistic save's registry commit is broadcast but has not landed. */
+  get commitLanding(): boolean {
+    return this.#commitLanding.size > 0;
+  }
+
   /** Background saves whose registry commit has not landed yet (a subset of `#background`). */
   #commitLanding = new Set<Promise<void>>();
 
@@ -733,9 +750,10 @@ export class Volume {
   }
 
   async #commitTree(basePiece: string, baseTree: DirNode, next: DirNode, background = false): Promise<void> {
-    // An earlier optimistic save's commit must have landed (or been rolled back) before building on it. The provider's
-    // pieces/added confirmation of that save keeps running in the background and does not hold this one up.
-    while (!background && this.#commitLanding.size) await Promise.all([...this.#commitLanding]);
+    // The registry's compare-and-swap needs an earlier optimistic save's commit landed (or rolled back) before this one is
+    // broadcast, but not before this save's bytes go to the provider: the upload and its add-pieces overlap that wait
+    // (see the wait below, after the piece is parked). The provider's pieces/added confirmation of the earlier save keeps
+    // running in the background and does not hold this one up.
     let prevPiece = basePiece;
     let base = baseTree;
     let ours = next;
@@ -746,6 +764,7 @@ export class Volume {
     };
     for (let attempt = 1; attempt <= this.maxRetries; attempt++) {
       const baseVersion = this.#baseVersion;
+      const seenBase = this.#basePiece;
       let staged: StagedRoot;
       try {
         staged = await this.#retrying("upload", () => this.#storeRoot(ours, prevPiece, stagedIds));
@@ -754,6 +773,23 @@ export class Volume {
       }
       const pieceCid = staged.pieceCid;
       this.#emit({ type: "parked", pieceCid });
+      if (!background && attempt === 1) {
+        try {
+          this.#txParked?.(pieceCid);
+        } catch {
+          // A UI hook must never break a save.
+        }
+      }
+      // Chain wait, after the bytes are with the provider: build the commit on a landed head. If an earlier save rolled back
+      // meanwhile, re-merge onto the head it left and store the root again.
+      while (!background && this.#commitLanding.size) await Promise.all([...this.#commitLanding]);
+      if (!background && this.#loaded && this.#basePiece !== seenBase) {
+        const theirs = this.#baseTree;
+        ours = mergeTrees(base, ours, theirs, { onConflict: this.onConflict });
+        base = theirs;
+        prevPiece = this.#basePiece;
+        continue;
+      }
       try {
         const committing = this.#startCommit(pieceCid, prevPiece);
         // Optimistic: the save is shown once the piece is parked and the commit is broadcast.

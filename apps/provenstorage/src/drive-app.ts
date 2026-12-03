@@ -355,8 +355,20 @@ export class DriveApp {
   }
 
   get settled(): Promise<void> {
-    return Promise.all([this.#tail, this.#reads]).then(() => undefined);
+    // Saves hand their landing off the queue once the queue task ends, so wait until neither has anything left.
+    const drain = async (): Promise<void> => {
+      for (;;) {
+        const tail = this.#tail;
+        await Promise.all([tail, this.#reads, ...this.#landings]);
+        if (tail === this.#tail && !this.#landings.size) return;
+      }
+    };
+    return drain();
   }
+  /** Saves whose registry commit is still landing. They no longer hold the write queue (t271u); `settled` waits for them. */
+  #landings = new Set<Promise<void>>();
+  /** Staged ops a save already sent to the provider; a second save skips them while the first confirms. */
+  #savingOps = new Set<StagedOp>();
   /** Reads that skip the write queue (Details, Download, Manage versions); `settled` waits for them too. */
   #reads: Promise<void> = Promise.resolve();
   private runRead(task: () => Promise<void>): void {
@@ -1283,10 +1295,11 @@ export class DriveApp {
     this.render();
     try {
       await this.stage(ops, { autosave: true });
-      const left = this.autoSaveUploads && ops.some((op) => op.op === "put" && this.staged.some((item) => item.op === "put" && item.path === op.path));
+      const left = this.autoSaveUploads && ops.some((op) => op.op === "put" && this.staged.some((item) => item.op === "put" && item.path === op.path && !this.#savingOps.has(item)));
       // Saved later: lazy session setup is running (or just finished and the save is queued next).
       const waiting = left && (this.readOnly || this.sessionPending || this.#saveWanted);
       for (const row of rows) {
+        if (row.status === "done") continue; // already complete at addPieces (see saveStaged)
         row.progress = waiting ? 60 : 100;
         row.status = waiting ? "waiting" : left ? "error" : "done";
       }
@@ -3494,66 +3507,134 @@ export class DriveApp {
       await this.refresh();
       return;
     }
-    const ops = this.staged.slice();
+    const ops = this.staged.filter((op) => !this.#savingOps.has(op));
+    if (!ops.length) {
+      await this.refresh();
+      return;
+    }
     const label = saveLabel(ops.length);
     const id = this.beginOp({ kind: "commit", label, stage: "saving", volume: this.volumeName });
+    for (const op of ops) this.#savingOps.add(op);
+    // Upload window: an item is complete once the provider accepted its addPieces (the root piece is parked). The commit
+    // landing and the provider's confirmation continue in the Transaction Log (t271u).
+    const putPaths = new Set(ops.filter((op) => op.op === "put").map((op) => op.path));
+    const completeRows = () => {
+      for (const row of this.uploads) {
+        if (putPaths.has(row.id) && (row.status === "uploading" || row.status === "waiting")) {
+          row.status = "done";
+          row.progress = 100;
+        }
+      }
+      this.render();
+    };
+    let parkedCid = "";
+    let rolled = "";
+    let landing: (() => Promise<void>) | null = null;
+    const onRoll = (event: Event) => {
+      const detail = (event as CustomEvent<{ error?: string; pieceCid?: string }>).detail ?? {};
+      // Only this save's piece: another save's rollback is its own.
+      if (parkedCid && detail.pieceCid && detail.pieceCid !== parkedCid) return;
+      rolled = String(detail.error ?? "Save was rolled back");
+    };
     const ok = await this.run(async () => {
       // Pieces the live tree used before a Delete forever: the ones it releases are removed now.
       const before = ops.some((op) => op.op === "rm") ? new Set(await this.volume!.referencedPieces().catch(() => [] as string[])) : null;
-      let rolled = "";
-      const onRoll = (event: Event) => {
-        rolled = String((event as CustomEvent<{ error?: string }>).detail?.error ?? "Save was rolled back");
-      };
       if (typeof window !== "undefined") window.addEventListener(SAVE_ROLLED_BACK_EVENT, onRoll);
       try {
         await withWalletIntent(INTENTS.save(ops.length), () =>
-          this.volume!.tx(async (draft) => {
-            await replayStaged(draft, ops);
-          }),
+          this.volume!.tx(
+            async (draft) => {
+              await replayStaged(draft, ops);
+            },
+            {
+              onParked: (pieceCid) => {
+                parkedCid = pieceCid;
+                completeRows();
+              },
+            },
+          ),
         );
-        // Uploads must not show completed until the registry commit is confirmed (t163u).
-        saveTrace("save.tx.done");
-        await awaitSaveLanding(this.volume!);
-        saveTrace("save.landed");
-        if (rolled) throw new Error(rolled);
-      } finally {
+      } catch (error) {
         if (typeof window !== "undefined") window.removeEventListener(SAVE_ROLLED_BACK_EVENT, onRoll);
+        throw error;
       }
-      for (const op of ops) {
-        if (op.op !== "put") continue;
+      saveTrace("save.tx.done");
+      // The registry commit is broadcast. Landing, cleanup and the Tx Log entry finish off the write queue, so the next
+      // upload can start its byte transfer while this commit confirms (its own commit still waits for this one to land).
+      landing = async () => {
         try {
-          const stat = await this.volume!.stat(op.path);
-          if (stat.pieceCid) {
-            rememberPiece({
-              pieceCid: stat.pieceCid,
-              name: baseName(op.path),
-              mime: op.mime,
-              size: stat.size,
-              uploaded: Date.now(),
-              path: op.path,
-            });
-          }
-        } catch (error) {
-          if (!(error instanceof NotFoundError)) throw error;
+          await awaitSaveLanding(this.volume!);
+          saveTrace("save.landed");
+          if (rolled) throw new Error(rolled);
+        } finally {
+          if (typeof window !== "undefined") window.removeEventListener(SAVE_ROLLED_BACK_EVENT, onRoll);
         }
-      }
-      this.staged = [];
-      this.#draft = null;
-      this.#baseline = null;
-      this.restoreNote = "";
-      this.persistStaged();
-      saveTrace("save.staged.cleared");
-      await this.rememberCopies();
-      saveTrace("save.copies.remembered");
-      if (before) await this.scheduleUnreferenced(before);
+        for (const op of ops) {
+          if (op.op !== "put") continue;
+          try {
+            const stat = await this.volume!.stat(op.path);
+            if (stat.pieceCid) {
+              rememberPiece({
+                pieceCid: stat.pieceCid,
+                name: baseName(op.path),
+                mime: op.mime,
+                size: stat.size,
+                uploaded: Date.now(),
+                path: op.path,
+              });
+            }
+          } catch (error) {
+            if (!(error instanceof NotFoundError)) throw error;
+          }
+        }
+        this.staged = this.staged.filter((op) => !ops.includes(op));
+        if (!this.staged.length) {
+          this.#draft = null;
+          this.#baseline = null;
+        }
+        this.restoreNote = "";
+        this.persistStaged();
+        saveTrace("save.staged.cleared");
+        await this.rememberCopies();
+        saveTrace("save.copies.remembered");
+        if (before) await this.scheduleUnreferenced(before);
+      };
     });
     saveTrace("save.end", `ok=${ok}`);
-    for (const row of this.uploads) if (row.status === "waiting") {
-      row.status = ok ? "done" : "error";
-      row.progress = 100;
+    const finishLanding = async (inline: boolean): Promise<void> => {
+      let landed = ok;
+      if (ok && landing) {
+        try {
+          await landing();
+        } catch (error) {
+          landed = false;
+          if (!rolled) this.toast(errorText(error));
+        }
+      }
+      for (const op of ops) this.#savingOps.delete(op);
+      for (const row of this.uploads) {
+        if (row.status === "waiting") {
+          row.status = landed ? "done" : "error";
+          row.progress = 100;
+        } else if (!landed && putPaths.has(row.id) && row.status === "done" && rolled) row.status = "error";
+      }
+      if (landed) this.finishOp(id);
+      else if (!this.deferRateLimited(id)) this.failOp(id, "Couldn't save");
+      if (landed) await (inline ? this.refresh() : this.queueRefresh());
+      else if (this.root) this.render();
+    };
+    if (!ok) {
+      await finishLanding(true);
+      return;
     }
-    if (ok) this.finishOp(id);
-    else if (!this.deferRateLimited(id)) this.failOp(id, "Couldn't save");
+    // Nothing left to wait for (a confirmed commit, or one that landed already): finish inline.
+    if (!this.volume?.commitLanding) {
+      await finishLanding(true);
+      return;
+    }
+    const tracked = finishLanding(false).catch(() => undefined);
+    this.#landings.add(tracked);
+    void tracked.finally(() => this.#landings.delete(tracked));
   }
 
   private scopeKey(): string {
