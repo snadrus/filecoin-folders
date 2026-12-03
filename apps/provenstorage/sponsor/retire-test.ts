@@ -1,3 +1,4 @@
+// WARNING: do NOT run --sweep with the live sponsor key while the Worker is up (nonce collisions). --terminate works with ANY funded key as SPONSOR_KEY (it is only the gas payer for passkey-signed owner calls); sweeps run in the Worker cron (SPONSOR_SWEEP_TEST_ACCOUNTS).
 // Calibration-only ops CLI: retire the throwaway TEST accounts we hold the (virtual) passkeys for, then admin-sweep what is free.
 //   SPONSOR_KEY=0x… tsx apps/provenstorage/sponsor/retire-test.ts --accounts accounts.json [--creds <dir>] [--terminate] [--sweep]
 // accounts.json is an explicit JSON array of 0x account addresses (we never discover accounts: a customer's account is never touched).

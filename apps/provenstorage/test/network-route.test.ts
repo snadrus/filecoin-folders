@@ -35,3 +35,11 @@ describe("networkEnv pool care", () => {
     expect(main.SPONSOR_POOL_MAX_AGE_DAYS).toBe("90");
   });
 });
+
+describe("test-account sweep list is Calibration-only", () => {
+  it("is not carried into the mainnet env view", () => {
+    const env = { SPONSOR_SWEEP_TEST_ACCOUNTS: "0x0000000000000000000000000000000000000001" } as Record<string, string>;
+    expect(networkEnv(env, "mainnet").SPONSOR_SWEEP_TEST_ACCOUNTS).toBeUndefined();
+    expect(networkEnv(env, "calibration").SPONSOR_SWEEP_TEST_ACCOUNTS).toBeDefined();
+  });
+});

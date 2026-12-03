@@ -143,6 +143,8 @@ export interface SponsorConfig {
   limits?: { executePerMinute?: number; executeIpPerMinute?: number; setupPerHour?: number; checkoutPerHour?: number; checkoutIpPerHour?: number; primerIpPerHour?: number };
   /** Accounts to retry `sweep` on (cron), until something is swept. */
   sweepAccounts?: Address[];
+  /** Calibration-only throwaway TEST accounts to admin-sweep (assigned or not) each cron tick; funds go to the fixed treasury. */
+  sweepTestAccounts?: Address[];
   gasLimits?: GasBudgetLimits;
 }
 
@@ -356,6 +358,7 @@ export function configFromEnv(env: Record<string, string | undefined>, opts: { s
       allowedOrigins: (env.SPONSOR_ALLOWED_ORIGINS ?? "").split(",").map((value) => value.trim()).filter(Boolean),
     },
     sweepAccounts: (env.SPONSOR_SWEEP_ACCOUNTS ?? "").split(",").map((value) => value.trim()).filter((value) => isAddress(value)).map((value) => getAddress(value)),
+    sweepTestAccounts: env.SPONSOR_NETWORK === "mainnet" ? [] : (env.SPONSOR_SWEEP_TEST_ACCOUNTS ?? "").split(",").map((value) => value.trim()).filter((value) => isAddress(value)).map((value) => getAddress(value)),
     gasLimits: limitsFromEnv(env),
   };
   config.alerts = alertThresholdsFromEnv(env, {
@@ -2023,6 +2026,20 @@ export function createSponsorCore(config: SponsorConfig, deps: SponsorDeps = {})
       const entry = state.pool[account];
       const result = state.sweeps[account]!;
       if (entry?.status === "failed" && (result.outcome === "swept" || result.funds === "0")) entry.status = "retired";
+      save();
+    }
+    // Calibration test accounts: re-check every 6h (their lockup frees 30 days after terminate), at most 5 attempts per tick.
+    let attempts = 0;
+    for (const account of config.network === "mainnet" ? [] : (config.sweepTestAccounts ?? [])) {
+      const prev = state.sweeps[account];
+      if (attempts >= 5 || (prev && Date.now() - Date.parse(prev.at) < 6 * 3_600_000)) continue;
+      attempts += 1;
+      try {
+        state.sweeps[account] = { ...(await sweepAccount(pub, relayer, account, config.network, { includeAssigned: true })), at: new Date().toISOString() };
+      } catch (error) {
+        state.sweeps[account] = { account, funds: "?", lockup: "?", outcome: `error: ${error instanceof Error ? error.message : String(error)}`, at: new Date().toISOString() };
+      }
+      results.push(state.sweeps[account]!);
       save();
     }
     return results;
