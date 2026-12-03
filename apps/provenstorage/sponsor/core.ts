@@ -844,9 +844,10 @@ export function createSponsorCore(config: SponsorConfig, deps: SponsorDeps = {})
       } catch (error) {
         // Embedded is an optimization: if Stripe refuses it, hand back the hosted page (no second owner signature).
         if (!("embedded" in input)) throw error;
-        console.warn("[sponsor] embedded checkout refused; hosted fallback:", error instanceof Error ? error.message : error);
+        const reason = (error instanceof Error ? error.message : String(error)).replace(/sk_(test|live)_\w+/g, "sk_…").slice(0, 200);
+        console.warn("[sponsor] embedded checkout refused; hosted fallback:", reason);
         const { embedded: _embedded, ...hosted } = input;
-        session = await createCheckoutSession(config.stripe.secretKey, hosted, deps.fetch);
+        session = { ...(await createCheckoutSession(config.stripe.secretKey, hosted, deps.fetch)), embeddedError: reason };
       }
     }
     else if (config.stripe.fake) session = fakeCheckoutSession(input);

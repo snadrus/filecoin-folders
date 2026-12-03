@@ -107,8 +107,10 @@ export interface CheckoutSession {
   /** Hosted page URL ("" for an embedded session). */
   url: string;
   livemode: boolean;
-  /** Embedded sessions only: handed to Stripe.js initEmbeddedCheckout in the buyer's page. */
+  /** Embedded sessions only: handed to Stripe.js createEmbeddedCheckoutPage in the buyer's page. */
   clientSecret?: string;
+  /** Why Stripe refused an embedded session (the hosted page was returned instead). Diagnostics only. */
+  embeddedError?: string;
 }
 
 function form(input: Record<string, string | number>): string {
@@ -119,12 +121,24 @@ function form(input: Record<string, string | number>): string {
 
 /** POST /v1/checkout/sessions (one-time payment for storage credits). */
 export async function createCheckoutSession(secretKey: string, input: CheckoutInput, fetchImpl: typeof fetch = fetch): Promise<CheckoutSession> {
+  if (!input.embedded) return createCheckoutSessionAs(secretKey, input, fetchImpl);
+  // API 2026-03-25.dahlia renamed ui_mode "embedded" to "embedded_page"; the account's default version decides
+  // which one Stripe accepts. Try the current name, then the legacy one.
+  try {
+    return await createCheckoutSessionAs(secretKey, input, fetchImpl, "embedded_page");
+  } catch (error) {
+    if (!/ui_mode/i.test(error instanceof Error ? error.message : String(error))) throw error;
+    return createCheckoutSessionAs(secretKey, input, fetchImpl, "embedded");
+  }
+}
+
+async function createCheckoutSessionAs(secretKey: string, input: CheckoutInput, fetchImpl: typeof fetch, uiMode?: "embedded_page" | "embedded"): Promise<CheckoutSession> {
   const body: Record<string, string | number> = {
     mode: "payment",
     // Embedded: card/Link finish in the page (onComplete); a payment method that must redirect returns to the
     // same success URL the hosted page uses, which the app already handles.
-    ...(input.embedded
-      ? { ui_mode: "embedded", redirect_on_completion: "if_required", return_url: input.successUrl }
+    ...(input.embedded && uiMode
+      ? { ui_mode: uiMode, redirect_on_completion: "if_required", return_url: input.successUrl }
       : { success_url: input.successUrl, cancel_url: input.cancelUrl }),
     client_reference_id: input.clientReferenceId,
     // Omit payment_method_types so Checkout uses the Dashboard payment method configuration

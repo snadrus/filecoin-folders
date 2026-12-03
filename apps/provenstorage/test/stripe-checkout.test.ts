@@ -44,11 +44,25 @@ describe("createCheckoutSession payment methods", () => {
       embedded: true,
     }, fetchImpl);
     expect(session).toEqual({ id: "cs_test_embed", url: "", livemode: false, clientSecret: "cs_test_embed_secret_x" });
-    expect(body).toContain("ui_mode=embedded");
+    expect(body).toContain("ui_mode=embedded_page");
     expect(body).toContain("redirect_on_completion=if_required");
     expect(body).toContain("return_url=");
     expect(body).not.toContain("success_url");
     expect(body).not.toContain("cancel_url");
     expect(body).toContain("phone_number_collection%5Benabled%5D=true");
+  });
+
+  it("embedded mode falls back to the pre-dahlia ui_mode name when the account's API version wants it", async () => {
+    const bodies: string[] = [];
+    const fetchImpl = (async (_url: string, init?: RequestInit) => {
+      const form = String(init?.body ?? "");
+      bodies.push(form);
+      if (form.includes("ui_mode=embedded_page")) return new Response(JSON.stringify({ error: { message: "Invalid ui_mode: must be one of hosted, embedded, or custom" } }), { status: 400 });
+      return new Response(JSON.stringify({ id: "cs_test_old", url: null, client_secret: "cs_test_old_secret", livemode: false }), { status: 200 });
+    }) as typeof fetch;
+    const session = await createCheckoutSession("sk_test_x", { lineItems: [{ name: "x", cents: 500 }], successUrl: "https://cal.scionbase.ai/?checkout=success", cancelUrl: "https://cal.scionbase.ai/?checkout=cancel", metadata: {}, clientReferenceId: "r", embedded: true }, fetchImpl);
+    expect(session.clientSecret).toBe("cs_test_old_secret");
+    expect(bodies).toHaveLength(2);
+    expect(bodies[1]).toContain("ui_mode=embedded&");
   });
 });

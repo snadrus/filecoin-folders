@@ -7,7 +7,9 @@
 import { stripePublishableKey, type ChainChoice } from "@provenstorage/sponsored-client";
 
 type EmbeddedCheckout = { mount(target: HTMLElement): void; destroy(): void };
-type StripeJs = { initEmbeddedCheckout(options: { fetchClientSecret: () => Promise<string>; onComplete?: () => void }): Promise<EmbeddedCheckout> };
+type EmbeddedOptions = { fetchClientSecret: () => Promise<string>; onComplete?: () => void };
+/** Stripe.js dahlia+ names it createEmbeddedCheckoutPage; v3 has both (initEmbeddedCheckout throws on dahlia+). */
+type StripeJs = { createEmbeddedCheckoutPage?(options: EmbeddedOptions): Promise<EmbeddedCheckout>; initEmbeddedCheckout?(options: EmbeddedOptions): Promise<EmbeddedCheckout> };
 type StripeFactory = (key: string) => StripeJs;
 
 const STRIPE_JS = "https://js.stripe.com/v3/";
@@ -90,8 +92,13 @@ export async function runEmbeddedCheckout(publishableKey: string, clientSecret: 
   try {
     return await new Promise<"complete" | "cancelled">((resolve, reject) => {
       close.addEventListener("click", () => resolve("cancelled"));
-      stripe
-        .initEmbeddedCheckout({ fetchClientSecret: async () => clientSecret, onComplete: () => resolve("complete") })
+      const options: EmbeddedOptions = { fetchClientSecret: async () => clientSecret, onComplete: () => resolve("complete") };
+      const create = stripe.createEmbeddedCheckoutPage?.bind(stripe) ?? stripe.initEmbeddedCheckout?.bind(stripe);
+      if (!create) {
+        reject(new Error("Stripe could not open the payment form. Try again."));
+        return;
+      }
+      create(options)
         .then((made) => {
           checkout = made;
           made.mount(mountPoint);
