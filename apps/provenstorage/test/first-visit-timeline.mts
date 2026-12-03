@@ -64,52 +64,66 @@ page.on("response", async (r) => {
 });
 
 try {
-  await page.goto(`${SITE}/?usd=5`, { waitUntil: "domcontentloaded" });
-  mark("landing DOMContentLoaded");
-  await page.getByTestId("passkey-new").first().waitFor({ timeout: 60_000 });
-  mark("landing interactive (Create button visible)");
-  if (await page.getByTestId("chain-calibration").count()) await page.getByTestId("chain-calibration").click();
-  const tCreate = Date.now();
-  act("click Create a new storage folder");
-  await page.getByTestId("passkey-new").first().click();
-  const embedded = await Promise.race([
-    page.waitForURL(/checkout\.stripe\.com/, { timeout: 120_000 }).then(() => false),
-    page.getByTestId("embedded-checkout").waitFor({ timeout: 120_000 }).then(() => true),
-  ]);
-  mark(`Stripe ${embedded ? "sheet mounted" : "hosted page"} (+${((Date.now() - tCreate) / 1000).toFixed(1)}s after Create click)`);
-  result.scansBeforeStripe = scans;
-  const inner = await (async () => {
-    for (let i = 0; i < 100; i++) {
-      const f = page.frames().find((x) => x.url().includes("embedded-checkout-inner"));
-      if (f && (await f.locator("#email").isVisible().catch(() => false))) return f;
-      await page.waitForTimeout(200);
-    }
-    throw new Error("embedded checkout form never became fillable");
-  })();
-  mark(`Stripe form fillable (+${((Date.now() - tCreate) / 1000).toFixed(1)}s after Create click)`);
-  const fill = async (label: string, sel: string, value: string) => {
-    const el = inner.locator(sel).first();
-    if (await el.isVisible().catch(() => false)) { act(`type ${label}`); await el.fill(value).catch(() => undefined); }
-  };
-  await fill("email", "#email", "provenstorage-first-visit@example.com");
-  await fill("phone", "#phoneNumber", "2015550123");
-  act("choose card payment method");
-  await inner.getByTestId("card-accordion-item-button").evaluate((e) => (e as HTMLElement).click());
-  await inner.locator("#cardNumber").waitFor({ timeout: 20_000 });
-  await fill("card number", "#cardNumber", "4242424242424242");
-  await fill("expiry", "#cardExpiry", "12 / 34");
-  await fill("cvc", "#cardCvc", "123");
-  await fill("name on card", "#billingName", "ProvenStorage E2E");
-  if (await inner.locator("#billingCountry").isVisible().catch(() => false)) { act("select country"); await inner.locator("#billingCountry").selectOption("US").catch(() => undefined); }
-  await fill("postal code", "#billingPostalCode", "60601");
-  const optIn = inner.locator("#enableStripePass");
-  if (await optIn.isChecked().catch(() => false)) { act("untick save-my-info"); await optIn.setChecked(false, { force: true }).catch(() => undefined); }
-  await page.waitForTimeout(1_000);
-  const submit = Date.now();
-  act("click Pay");
-  await inner.getByTestId("hosted-payment-submit-button").evaluate((e) => (e as HTMLElement).click());
-  await page.getByTestId("embedded-checkout").waitFor({ state: "detached", timeout: 150_000 });
-  mark(`Stripe sheet closed (+${((Date.now() - submit) / 1000).toFixed(1)}s after Pay)`);
+  const RESUME = process.env.VISIT_RESUME || "";
+  let submit = Date.now();
+  if (RESUME) {
+    // Reuse a paid Cal test account from an earlier run (no new checkout): load its passkey, sign in, open the drive.
+    const saved = JSON.parse((await import("node:fs")).readFileSync(RESUME, "utf8")) as { credentials: Array<Record<string, unknown>> };
+    for (const credential of saved.credentials) await cdp.send("WebAuthn.addCredential", { authenticatorId, credential } as never);
+    await page.goto(SITE, { waitUntil: "domcontentloaded" });
+    await page.getByTestId("passkey-existing").first().waitFor({ timeout: 60_000 });
+    mark("landing interactive (resume)");
+    act("click Sign in to an existing storage folder");
+    submit = Date.now();
+    await page.getByTestId("passkey-existing").first().click();
+  } else {
+    await page.goto(`${SITE}/?usd=5`, { waitUntil: "domcontentloaded" });
+    mark("landing DOMContentLoaded");
+    await page.getByTestId("passkey-new").first().waitFor({ timeout: 60_000 });
+    mark("landing interactive (Create button visible)");
+    if (await page.getByTestId("chain-calibration").count()) await page.getByTestId("chain-calibration").click();
+    const tCreate = Date.now();
+    act("click Create a new storage folder");
+    await page.getByTestId("passkey-new").first().click();
+    const embedded = await Promise.race([
+      page.waitForURL(/checkout\.stripe\.com/, { timeout: 120_000 }).then(() => false),
+      page.getByTestId("embedded-checkout").waitFor({ timeout: 120_000 }).then(() => true),
+    ]);
+    mark(`Stripe ${embedded ? "sheet mounted" : "hosted page"} (+${((Date.now() - tCreate) / 1000).toFixed(1)}s after Create click)`);
+    result.scansBeforeStripe = scans;
+    const inner = await (async () => {
+      for (let i = 0; i < 100; i++) {
+        const f = page.frames().find((x) => x.url().includes("embedded-checkout-inner"));
+        if (f && (await f.locator("#email").isVisible().catch(() => false))) return f;
+        await page.waitForTimeout(200);
+      }
+      throw new Error("embedded checkout form never became fillable");
+    })();
+    mark(`Stripe form fillable (+${((Date.now() - tCreate) / 1000).toFixed(1)}s after Create click)`);
+    const fill = async (label: string, sel: string, value: string) => {
+      const el = inner.locator(sel).first();
+      if (await el.isVisible().catch(() => false)) { act(`type ${label}`); await el.fill(value).catch(() => undefined); }
+    };
+    await fill("email", "#email", "provenstorage-first-visit@example.com");
+    await fill("phone", "#phoneNumber", "2015550123");
+    act("choose card payment method");
+    await inner.getByTestId("card-accordion-item-button").evaluate((e) => (e as HTMLElement).click());
+    await inner.locator("#cardNumber").waitFor({ timeout: 20_000 });
+    await fill("card number", "#cardNumber", "4242424242424242");
+    await fill("expiry", "#cardExpiry", "12 / 34");
+    await fill("cvc", "#cardCvc", "123");
+    await fill("name on card", "#billingName", "ProvenStorage E2E");
+    if (await inner.locator("#billingCountry").isVisible().catch(() => false)) { act("select country"); await inner.locator("#billingCountry").selectOption("US").catch(() => undefined); }
+    await fill("postal code", "#billingPostalCode", "60601");
+    const optIn = inner.locator("#enableStripePass");
+    if (await optIn.isChecked().catch(() => false)) { act("untick save-my-info"); await optIn.setChecked(false, { force: true }).catch(() => undefined); }
+    await page.waitForTimeout(1_000);
+    submit = Date.now();
+    act("click Pay");
+    await inner.getByTestId("hosted-payment-submit-button").evaluate((e) => (e as HTMLElement).click());
+    await page.getByTestId("embedded-checkout").waitFor({ state: "detached", timeout: 150_000 });
+    mark(`Stripe sheet closed (+${((Date.now() - submit) / 1000).toFixed(1)}s after Pay)`);
+  }
   const sel = "[data-testid=new-button]:visible, [data-testid=new-fab]:visible, [data-testid=breadcrumbs]:visible";
   await page.locator(sel).first().waitFor({ timeout: 300_000 });
   const usable = Date.now();

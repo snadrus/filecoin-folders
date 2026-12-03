@@ -21,18 +21,21 @@ describe("networkEnv pool care", () => {
     CAL_SPONSOR_POOL_MIN_RUNWAY_DAYS: "20",
     CAL_SPONSOR_POOL_TOPUP_MONTHS: "1",
     CAL_SPONSOR_POOL_MAX_AGE_DAYS: "14",
+    CAL_SPONSOR_ALERT_MIN_RUNWAY_DAYS: "10",
   };
   it("applies the CAL_ overrides on Calibration only", () => {
     const cal = networkEnv(env, "calibration");
     expect(cal.SPONSOR_POOL_TOPUP_MONTHS).toBe("1");
     expect(cal.SPONSOR_POOL_MIN_RUNWAY_DAYS).toBe("20");
     expect(cal.SPONSOR_POOL_MAX_AGE_DAYS).toBe("14");
+    expect(cal.SPONSOR_ALERT_MIN_RUNWAY_DAYS).toBe("10");
   });
   it("leaves mainnet on the base pool-care values", () => {
     const main = networkEnv(env, "mainnet");
     expect(main.SPONSOR_POOL_TOPUP_MONTHS).toBe("3");
     expect(main.SPONSOR_POOL_MIN_RUNWAY_DAYS).toBe("45");
     expect(main.SPONSOR_POOL_MAX_AGE_DAYS).toBe("90");
+    expect(main.SPONSOR_ALERT_MIN_RUNWAY_DAYS).toBeUndefined();
   });
 });
 

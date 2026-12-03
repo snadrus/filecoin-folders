@@ -38,7 +38,7 @@ export function networkEnv(env: Record<string, string | undefined>, network: Spo
     // and retire sooner. Mainnet never reads these (its branch below ignores the CAL_ prefix).
     const calOverrides = Object.fromEntries(
       Object.entries(env)
-        .filter(([key, value]) => /^CAL_SPONSOR_POOL_(MIN_RUNWAY_DAYS|TOPUP_MONTHS|MAX_AGE_DAYS)$/.test(key) && value !== undefined && value !== "")
+        .filter(([key, value]) => /^CAL_SPONSOR_(POOL_(MIN_RUNWAY_DAYS|TOPUP_MONTHS|MAX_AGE_DAYS)|ALERT_MIN_RUNWAY_DAYS)$/.test(key) && value !== undefined && value !== "")
         .map(([key, value]) => [key.slice("CAL_".length), value]),
     );
     return { ...rest, ...calOverrides, SPONSOR_NETWORK: "calibration" };
