@@ -330,23 +330,25 @@ function sponsoredSignIn(model: ViewModel): string {
   const button = (rdns: string, label: string, primary: boolean, testid: string) =>
     passkeys.some((wallet) => wallet.rdns === rdns) ? `<button class="${primary ? "primary" : ""}" type="submit" name="wallet" value="${rdns}" data-testid="${testid}">${label}</button>` : "";
   const walletOptions = wallets.map((wallet) => `<option value="${escapeHtml(wallet.rdns)}" ${wallet.rdns === model.walletRdns ? "selected" : ""}>${escapeHtml(wallet.name)}</option>`).join("");
+  const canCreate = passkeys.some((wallet) => wallet.rdns === "passkey:new");
   const signIn = saved
     ? `${button("passkey", SIGN_IN_LABEL, true, "passkey-continue")}${button("passkey:existing", "Use a passkey from another device", false, "passkey-existing")}`
     : button("passkey:existing", SIGN_IN_LABEL, true, "passkey-existing");
   const price = sponsoredPurchaseUsd(DEFAULT_SPONSOR_LIMITS, true);
-  return `<div class="connect-option passkey-signin" data-testid="passkey-signin">
+  const signInBox = `<div class="connect-option passkey-signin" data-testid="passkey-signin">
       ${signIn}
       ${passkeys.length ? `<p class="note">Use the passkey (Face ID, Touch ID, Windows Hello or a security key) that already owns your storage account.</p>` : `<p class="note" data-testid="passkey-unavailable">This browser has no passkey support. Connect a full wallet below.</p>`}
-    </div>
-    ${passkeys.some((wallet) => wallet.rdns === "passkey:new")
-      ? `<div class="connect-option create-box" data-testid="create-volume">
+    </div>`;
+  const createBox = canCreate
+    ? `<div class="connect-option create-box" data-testid="create-volume">
       <h2 class="connect-option-title" data-testid="create-title">Create a new storage folder, just $${price}</h2>
       <p class="note create-pitch" data-testid="create-pitch">No need for a crypto wallet.</p>
       <p class="note create-setup-fee" data-testid="create-setup-fee">${escapeHtml(SPONSORED_FIRST_PURCHASE_NOTE)}</p>
       <p class="note processing-fees" data-testid="create-processing-fees">Processing fees apply</p>
       ${button("passkey:new", "Create a new storage folder", true, "passkey-new")}
     </div>`
-      : ""}
+    : "";
+  return `${signInBox}${createBox}
     <details class="advanced" data-testid="advanced" ${passkeys.length && !model.preferFullWallet ? "" : "open"}>
       <summary>Connect full wallet</summary>
       ${wallets.length ? `<label class="field">Wallet <select name="wallet-pick" data-testid="wallet-pick">${walletOptions}</select></label>` : `<p class="note">No browser wallet found.</p>`}
@@ -870,9 +872,11 @@ function renderEmpty(model: ViewModel): string {
     starred: ["star", "Star files to find them here quickly."],
     recent: ["schedule", "Files you open or change show up here."],
   };
+  // The first thing a new visitor does is upload: one click here instead of New, then Upload files.
+  const firstUpload = model.nav === "drive" && !model.query.trim() && !model.mainnetBlocked;
   const [icon, line] = model.query.trim() ? ["search", "Try a different name."] : (hint[model.nav] ?? ["folder_open", "Drop files here or use New to add files and folders."]);
   return `<div class="empty-state"><span class="material-symbols-outlined empty-icon" aria-hidden="true">${icon}</span>
-    <p class="empty" data-testid="empty">${model.nav === "loose" && !model.query.trim() ? `No loose pieces${model.looseSummary ? `<small class="empty-stats">${escapeHtml(model.looseSummary)}</small>` : ""}` : escapeHtml(emptyCopy(model))}</p><p class="empty-hint">${escapeHtml(line)}</p></div>`;
+    <p class="empty" data-testid="empty">${model.nav === "loose" && !model.query.trim() ? `No loose pieces${model.looseSummary ? `<small class="empty-stats">${escapeHtml(model.looseSummary)}</small>` : ""}` : escapeHtml(emptyCopy(model))}</p><p class="empty-hint">${escapeHtml(line)}</p>${firstUpload ? `<button type="button" class="primary empty-upload" data-action="upload-file" data-testid="empty-upload"><span class="material-symbols-outlined" aria-hidden="true">upload_file</span> Upload files</button>` : ""}</div>`;
 }
 
 function emptyCopy(model: ViewModel): string {
@@ -1152,7 +1156,7 @@ function renderUploads(uploads: UploadRow[], open: boolean | null): string {
     ${!expanded ? "" : uploads
       .map(
         (item) => `<div class="upload-row" data-status="${item.status}">
-          <span>${escapeHtml(item.name)}</span>${item.status === "waiting" ? `<span class="note" data-testid="upload-waiting">Waiting for wallet setup</span>` : ""}
+          <span>${escapeHtml(item.name)}</span>${item.status === "waiting" ? `<span class="note" data-testid="upload-waiting">Waiting for wallet setup</span>` : item.status === "uploading" ? `<span class="note" data-testid="upload-note">Saving to Filecoin, about a minute. Keep this page open.</span>` : ""}
           <progress value="${item.progress}" max="100"></progress>
         </div>`,
       )

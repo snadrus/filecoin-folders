@@ -51,7 +51,6 @@ import {
   isSponsored,
   sessionSponsorSigner,
   DEFAULT_SPONSOR_LIMITS,
-  sponsorPricing,
   sponsoredPurchaseUsd,
   stripeModeNote,
   walletSponsorSigner,
@@ -75,6 +74,7 @@ import { datasetIdFromCredit } from "./private/pool-placeholder.js";
 import { privateCreateMetadata, type WalletSigner } from "./private/private-volume.js";
 import { PASSKEY_UNLOCK_INTENT, lockPasskeyOwners, passkeyPrivateSigner, prfForPasskey } from "./private/key-source.js";
 import { leaveTo } from "./intentional-nav.js";
+import { warmPricing } from "./first-visit-warm.js";
 import { embeddedCheckoutKey, preloadEmbeddedCheckout, runEmbeddedCheckout } from "./embedded-checkout.js";
 import { knownVisibility } from "./private/visibility.js";
 import { FILECOIN_DRIVE_SOURCE, isDriveSource, loadPieceDetails, setPieceDetailSource, type PieceDetail } from "./drive-pieces.js";
@@ -179,6 +179,11 @@ function loadPasskey(): PasskeyPublicKey | null {
   } catch {
     return null;
   }
+}
+
+/** A passkey already saved in this browser (a returning visitor); a first-time visitor has none. */
+export function hasSavedPasskey(): boolean {
+  return loadPasskey() !== null;
 }
 
 function passkeyAvailable(): boolean {
@@ -1042,7 +1047,7 @@ export function createLiveOnboarding(options: LiveOnboardingOptions = {}): Onboa
         }
         stripeModeNote(choice);
         // Minimums (charge − Stripe fee ≥ $2.00, + $1.50 creation fee on the first purchase) are enforced by the sponsor too.
-        const limits = await sponsorPricing().catch(() => DEFAULT_SPONSOR_LIMITS);
+        const limits = await warmPricing(choice).catch(() => DEFAULT_SPONSOR_LIMITS);
         const requestedUsd = Number(typeof window !== "undefined" ? new URLSearchParams(window.location.search).get("usd") ?? "" : "");
         const usd = Number.isFinite(requestedUsd) && requestedUsd > 0
           ? sponsoredPurchaseUsd(limits, !account, requestedUsd)

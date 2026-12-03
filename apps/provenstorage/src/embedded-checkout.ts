@@ -85,7 +85,16 @@ export async function runEmbeddedCheckout(publishableKey: string, clientSecret: 
   close.textContent = "Cancel";
   close.style.cssText = "position:absolute;top:8px;right:12px;border:0;background:transparent;font:inherit;font-size:15px;color:#334155;cursor:pointer;padding:6px 10px";
   const mountPoint = document.createElement("div");
-  sheet.append(close, mountPoint);
+  // Stripe's form takes a second or two to appear: say so instead of showing a blank white sheet.
+  const loadingNote = document.createElement("p");
+  loadingNote.dataset.testid = "embedded-checkout-loading";
+  loadingNote.setAttribute("role", "status");
+  loadingNote.textContent = "Opening secure payment…";
+  loadingNote.style.cssText = "position:absolute;top:84px;left:0;right:0;margin:0;text-align:center;color:#475569;font-size:15px;z-index:0;pointer-events:none";
+  mountPoint.style.cssText = "position:relative;z-index:1;min-height:120px";
+  sheet.append(loadingNote, close, mountPoint);
+  // The form's iframe covers the note once it has loaded (the note stays behind it; removed here to keep the DOM clean).
+  mountPoint.addEventListener("load", () => setTimeout(() => loadingNote.remove(), 600), true);
   scrim.append(sheet);
   document.body.append(scrim);
   let checkout: EmbeddedCheckout | null = null;

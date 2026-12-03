@@ -7,6 +7,7 @@ import { readNetworkPreference } from "./network.js";
 import { prepareOnboarding, resumeOnboarding } from "./onboarding-controller.js";
 import { felBases, openMockSession, storedVolumeName, type Session } from "./session.js";
 import { installSaveTrace } from "./save-trace.js";
+import { isSponsored } from "./sponsored.js";
 import { applyTheme } from "./theme.js";
 import "./styles.css";
 import "./preview/preview.css";
@@ -88,6 +89,11 @@ async function boot(): Promise<void> {
   const io = onboard
     ? (await import("./mock-onboarding.js")).createMockOnboarding(new URLSearchParams(location.search))
     : (await import("./live-onboarding.js")).createLiveOnboarding();
+  if (!onboard) {
+    // First-time visitor (no saved passkey): warm Stripe.js and the sponsor connection while they read the landing card.
+    const { hasSavedPasskey } = await import("./live-onboarding.js");
+    if (isSponsored() && !hasSavedPasskey()) void import("./first-visit-warm.js").then((m) => m.warmFirstVisit(readNetworkPreference()));
+  }
   await prepareOnboarding(app, io);
   io.onWalletChange?.((change) => app.walletSwitched(change, () => resumeOnboarding(app, io)));
   try {

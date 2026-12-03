@@ -134,6 +134,24 @@ describe("gasless UI (sponsor configured)", () => {
     expect(root.querySelector("[data-testid=create-volume]")!.contains(make)).toBe(true);
   });
 
+  it("an empty folder offers one Upload files button (one click for a first upload); other views do not", () => {
+    const root = mount(renderApp(model({ connected: true, owner: "0x00000000000000000000000000000000000000aa" })));
+    const upload = root.querySelector<HTMLButtonElement>("[data-testid=empty-upload]");
+    expect(upload?.dataset.action).toBe("upload-file");
+    expect(upload?.textContent).toContain("Upload files");
+    for (const nav of ["trash", "starred", "recent", "loose"]) {
+      const other = mount(renderApp(model({ connected: true, owner: "0x00000000000000000000000000000000000000aa", nav } as Partial<ViewModel>)));
+      expect(other.querySelector("[data-testid=empty-upload]")).toBeNull();
+    }
+    const searching = mount(renderApp(model({ connected: true, owner: "0x00000000000000000000000000000000000000aa", query: "zzz" })));
+    expect(searching.querySelector("[data-testid=empty-upload]")).toBeNull();
+  });
+
+  it("an uploading row explains the wait instead of sitting on a bare bar", () => {
+    const root = mount(renderApp(model({ connected: true, owner: "0x00000000000000000000000000000000000000aa", uploads: [{ id: "/a.txt", name: "a.txt", progress: 40, status: "uploading" }] })));
+    expect(root.querySelector("[data-testid=upload-note]")?.textContent).toContain("about a minute");
+  });
+
   it("no credits yet: 'Buy storage credits' opens checkout, note states the minimums", () => {
     const root = mount(renderApp(model({ panel: panel(false) as never })));
     const buy = root.querySelector<HTMLButtonElement>("[data-testid=fix-payments]")!;

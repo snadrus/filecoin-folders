@@ -213,6 +213,8 @@ button:disabled { cursor: default; opacity: 0.45; }
 .empty-state .empty-hint { color: var(--muted); max-width: 420px; margin: 0; line-height: 1.5; }
 .empty-state .empty-stats { display: block; font-size: 12px; color: var(--muted); margin-top: 2px; }
 .empty-state .empty-icon { font-size: 64px; width: auto; color: #c4c7c5; }
+.empty-state .empty-upload { margin-top: 20px; display: inline-flex; align-items: center; gap: 8px; }
+.empty-state .empty-upload .material-symbols-outlined { font-size: 20px; }
 .banner { background: var(--banner); border-radius: 8px; padding: 10px 12px; }
 .session-banner { display: flex; align-items: center; justify-content: space-between; gap: 12px; margin: 8px 16px 0; }
 .session-banner.expired { background: #fde8e6; }
@@ -312,6 +314,7 @@ button:disabled { cursor: default; opacity: 0.45; }
 .uploads .upload-actions { display: flex; align-items: center; gap: 4px; }
 .uploads[data-collapsed="true"] header { border-bottom: 0; }
 .upload-row { display: grid; grid-template-columns: 1fr; gap: 4px; padding: 10px 14px; }
+.upload-row .note { font-size: 12px; color: var(--muted); }
 .upload-row progress { width: 100%; accent-color: var(--accent); }
 .upload-row[data-status="error"] progress { accent-color: var(--danger); }
 
