@@ -1,3 +1,4 @@
+import { saveTrace } from "./save-trace.js";
 import { SAVE_ROLLED_BACK_EVENT } from "./save-ui.js";
 import { withTransientRetry } from "fil-folders";
 import { friendlyError } from "./friendly-error.js";
@@ -2006,6 +2007,7 @@ export class DriveApp {
       return;
     }
     if (action === "save-changes") {
+      saveTrace("save.click");
       void this.enqueue(() => this.saveStaged());
       return;
     }
@@ -3359,6 +3361,7 @@ export class DriveApp {
   }
 
   private async saveStaged(): Promise<void> {
+    saveTrace("save.start", `staged=${this.staged.length} volume=${Boolean(this.volume)} readOnly=${this.readOnly}`);
     if (!this.volume || !this.staged.length) return;
     if (this.readOnly) {
       this.#saveWanted = true;
@@ -3387,7 +3390,9 @@ export class DriveApp {
           }),
         );
         // Uploads must not show completed until the registry commit is confirmed (t163u).
+        saveTrace("save.tx.done");
         await this.volume!.settled({ pieces: false });
+        saveTrace("save.landed");
         if (rolled) throw new Error(rolled);
       } finally {
         if (typeof window !== "undefined") window.removeEventListener(SAVE_ROLLED_BACK_EVENT, onRoll);
@@ -3415,9 +3420,12 @@ export class DriveApp {
       this.#baseline = null;
       this.restoreNote = "";
       this.persistStaged();
+      saveTrace("save.staged.cleared");
       await this.rememberCopies();
+      saveTrace("save.copies.remembered");
       if (before) await this.scheduleUnreferenced(before);
     });
+    saveTrace("save.end", `ok=${ok}`);
     for (const row of this.uploads) if (row.status === "waiting") {
       row.status = ok ? "done" : "error";
       row.progress = 100;
