@@ -3,6 +3,7 @@ import { MemoryRegistry, MemoryStorage, openVolume, type Registry } from "fil-fo
 import { AUTOSAVE_UPLOADS_KEY } from "../src/staged.js";
 import { afterEach, describe, expect, it } from "vitest";
 import { DriveApp } from "../src/drive-app.js";
+import { newOp, loadOps, upsertOp } from "../src/ops.js";
 import { observeRegistry, openMockSession } from "../src/session.js";
 
 const owner = "0xf39Fd6e51aad88F6F4ce6aB8827279cffFb92266";
@@ -389,5 +390,51 @@ describe("header person", () => {
     root.querySelector<HTMLButtonElement>("[data-testid=account]")!.click();
     expect(root.querySelector("[data-testid=account-label]")!.textContent).toBe("Andy J");
     expect(root.querySelector("[data-testid=account] [data-kind=emoji]")!.textContent).toBe("🦊");
+  });
+});
+
+describe("Allow storage payments activity row", () => {
+  const panel = (paymentsReady: boolean) => ({
+    address: owner,
+    fil: "0",
+    usdfc: "5",
+    deposit: "5",
+    availableFunds: "1",
+    lockupRate: "0",
+    paymentsReady,
+    sessionReady: true,
+    sessionExpiry: "",
+    datasets: [{ id: "7" }],
+    selectedDatasetId: "7",
+    createPrimary: false,
+    legacyRegistry: false,
+    signatures: 0,
+    connectPrompts: 0,
+  }) as never;
+
+  it("clears a hashless Sent payment row once payments are ready", async () => {
+    const { app, root } = await mountMock();
+    upsertOp(newOp({ id: "chain:payment", kind: "deposit", label: "Allow storage payments", status: "sent", stage: "signing" }));
+    expect(loadOps().some((op) => op.id === "chain:payment" && op.status === "sent")).toBe(true);
+    app.showPanel(panel(true));
+    expect(loadOps().some((op) => op.id === "chain:payment" && op.status !== "done")).toBe(false);
+    expect(root.textContent).not.toMatch(/Allow storage payments[\s\S]*elapsed/);
+  });
+
+  it("leaves a payment row with a tx hash until the receipt watch resolves it", async () => {
+    const { app } = await mountMock();
+    const txHash = "0x" + "ab".repeat(32);
+    upsertOp(newOp({ id: "chain:payment", kind: "deposit", label: "Allow storage payments", status: "sent", stage: "confirming", txHash }));
+    app.showPanel(panel(true));
+    const op = loadOps().find((item) => item.id === "chain:payment");
+    expect(op?.status).toBe("sent");
+    expect(op?.txHash).toBe(txHash);
+  });
+
+  it("keeps a hashless payment row while payments are not ready", async () => {
+    const { app } = await mountMock();
+    upsertOp(newOp({ id: "chain:payment", kind: "deposit", label: "Allow storage payments", status: "sent", stage: "signing" }));
+    app.showPanel(panel(false));
+    expect(loadOps().some((op) => op.id === "chain:payment" && op.status === "sent")).toBe(true);
   });
 });

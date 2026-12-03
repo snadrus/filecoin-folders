@@ -451,6 +451,7 @@ export class DriveApp {
     if (options.onConnect) this.onConnect = options.onConnect;
     this.settling = false;
     clearCheckoutPending(this.chain);
+    this.adoptConfirmedOps();
     this.refreshIdentity();
     if (options.onSetupAction) this.onSetupAction = options.onSetupAction;
     if (options.onDisconnect) this.onDisconnect = options.onDisconnect;
@@ -559,6 +560,7 @@ export class DriveApp {
     }
     this.setupError = error;
     this.connectError = "";
+    this.adoptConfirmedOps();
     this.render();
     void this.readSessionPrompt().then(() => {
       if (this.root) this.render();
@@ -2648,6 +2650,13 @@ export class DriveApp {
     if (this.panel?.sessionReady) {
       for (const op of loadOps()) {
         if (op.id === "chain:session" && op.status !== "error") this.finishOp(op.id);
+      }
+    }
+    // Stripe checkout reports payment/signing, then navigates away with no "done" and no tx hash.
+    // After the sponsor has applied the credit, flip "Allow storage payments" instead of spinning to the 10-minute timeout.
+    if (this.panel?.paymentsReady) {
+      for (const op of loadOps()) {
+        if (op.id === "chain:payment" && op.status !== "error" && !op.txHash) this.finishOp(op.id);
       }
     }
   }

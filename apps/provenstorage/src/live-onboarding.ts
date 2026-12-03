@@ -352,6 +352,8 @@ export function createLiveOnboarding(options: LiveOnboardingOptions = {}): Onboa
       onProgress: (current, elapsedSec) => reportLoadStep(handoverProgress(current, elapsedSec)),
     }).catch(() => undefined);
     if (status && creditLooksReady(status) && status.account) {
+      // The pre-Stripe "Allow storage payments" row has no tx hash and never gets a "done" report.
+      trackSponsoredOp({ id: "chain:payment", kind: "deposit", label: "Allow storage payments", state: "confirmed" });
       removeNamespacedStorage(UNPAID_PASSKEY_KEY);
       // Capture the account: a Sign in click during the awaits below runs connect()/silent(), which reset `payer`.
       const account = getAddress(status.account);
