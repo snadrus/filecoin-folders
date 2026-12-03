@@ -652,6 +652,14 @@ export class DriveApp {
         });
         return;
       }
+      // Close New folder immediately on Create: a busy write queue or a slow refresh used
+      // to leave the dialog up, and a later click no-op'd because this.dialog was already null.
+      if (form && this.dialog?.mode === "new-folder") {
+        const name = form.querySelector<HTMLInputElement>("[data-testid=dialog-input]")?.value ?? this.dialog.value;
+        const path = this.revealNewFolder(name);
+        if (path) void this.enqueue(() => this.createFolder(name));
+        return;
+      }
       void this.enqueue(() => this.onSubmit(event));
     });
     this.listenForOps();
@@ -1219,6 +1227,28 @@ export class DriveApp {
     });
     this.entries = this.mergePending(this.entries);
     this.render();
+  }
+
+  /** Closes the New folder dialog and paints the folder in the current listing before the mkdir is staged. */
+  private revealNewFolder(name: string): string | null {
+    const trimmed = name.trim();
+    this.dialog = null;
+    if (!trimmed) {
+      this.render();
+      return null;
+    }
+    const path = joinPath(this.destDir(), trimmed);
+    const cwd = this.destDir();
+    if (this.nav === "drive" && (this.cwd || "/") === cwd && !this.entries.some((entry) => entry.path === path)) {
+      this.entries = sortStats(
+        [...this.entries, { name: trimmed, path, type: "dir", size: 0, mtime: Date.now() }],
+        this.sortKey,
+        this.sortDir,
+        true,
+      );
+    }
+    this.render();
+    return path;
   }
 
   private async createFolder(name: string): Promise<void> {
@@ -2310,8 +2340,8 @@ export class DriveApp {
     if (!this.dialog) return;
     if (this.dialog.mode === "new-folder") {
       const name = form.querySelector<HTMLInputElement>("[data-testid=dialog-input]")?.value ?? this.dialog.value;
-      this.dialog = null;
-      await this.createFolder(name);
+      const path = this.revealNewFolder(name);
+      if (path) await this.createFolder(name);
       return;
     }
     if (this.dialog.mode === "new-felarumi" || this.dialog.mode === "new-felanumio") {

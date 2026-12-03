@@ -97,6 +97,29 @@ describe("DriveApp", () => {
     expect(entry(root, "renamed.txt")).toBeTruthy();
   });
 
+  it("closes New folder and shows the folder even when the write queue is already busy", async () => {
+    const { app, root } = await mountMock();
+    let release!: () => void;
+    const held = new Promise<void>((resolve) => {
+      release = resolve;
+    });
+    const enqueue = (app as unknown as { enqueue: (task: () => Promise<void>) => Promise<void> }).enqueue.bind(app);
+    void enqueue(async () => held);
+    root.querySelector<HTMLButtonElement>("[data-testid=new-button]")!.click();
+    root.querySelector<HTMLButtonElement>("[data-action=new-folder]")!.click();
+    const input = root.querySelector<HTMLInputElement>("[data-testid=dialog-input]")!;
+    input.value = "PromptFolder";
+    input.form?.requestSubmit();
+    expect(root.querySelector("[data-testid=dialog]")).toBeNull();
+    expect(entry(root, "PromptFolder")).toBeTruthy();
+    // A second Create would have no-op'd while the old dialog stayed up (this.dialog already null).
+    expect(root.querySelector("[data-testid=dialog-submit]")).toBeNull();
+    release();
+    await app.settled;
+    expect(entry(root, "PromptFolder")).toBeTruthy();
+    expect(root.querySelector("[data-testid=save-changes]")?.textContent).toBe("Save 1 change");
+  });
+
   it("toggles grid and list, previews text, and marks fel files", async () => {
     const { app, root } = await mountMock();
     root.querySelector<HTMLButtonElement>("[data-testid=view-grid]")!.click();
