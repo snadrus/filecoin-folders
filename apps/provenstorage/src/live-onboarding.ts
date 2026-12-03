@@ -1057,14 +1057,22 @@ export function createLiveOnboarding(options: LiveOnboardingOptions = {}): Onboa
         // Embedded Checkout (in-page) when this build has the network's publishable key; else the hosted page.
         const embedKey = options.openCheckout ? null : embeddedCheckoutKey(choice);
         if (embedKey) preloadEmbeddedCheckout(choice);
-        const checkout = await buySponsoredCredits(await sponsorSigner(choice), chain.id, {
+        const checkoutInput = {
           usd,
           successUrl: `${here}?checkout=success&session_id={CHECKOUT_SESSION_ID}`,
           cancelUrl: `${here}?checkout=cancel`,
           sessionKey: sessionAddress,
           sessionExpiry: expiresAt.toString(),
-          ...(embedKey ? { embedded: true } : {}),
-        });
+        };
+        let checkout: Awaited<ReturnType<typeof buySponsoredCredits>>;
+        try {
+          checkout = await buySponsoredCredits(await sponsorSigner(choice), chain.id, { ...checkoutInput, ...(embedKey ? { embedded: true } : {}) });
+        } catch (error) {
+          // A sponsor that cannot make an embedded session must never block Create: retry once as the hosted page.
+          if (!embedKey || !/internal error|50\d|Stripe/i.test(error instanceof Error ? error.message : String(error))) throw error;
+          console.warn("ProvenStorage embedded checkout unavailable; using the hosted page", error);
+          checkout = await buySponsoredCredits(await sponsorSigner(choice), chain.id, checkoutInput);
+        }
         if (embedKey && checkout.clientSecret) {
           // latency-ack: onComplete starts the same /credits wait the hosted return did, minus the page reload.
           rememberCheckoutSession(checkout.id);
