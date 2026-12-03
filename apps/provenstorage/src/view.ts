@@ -711,7 +711,6 @@ function renderBrowser(model: ViewModel): string {
         <label class="sort-label">Sort
           <select data-testid="sort-select" data-action="sort-select">
             ${sortOption("name", "Name", model.sortKey)}
-            ${sortOption("owner", "Owner", model.sortKey)}
             ${sortOption("mtime", "Last modified", model.sortKey)}
             ${sortOption("size", "File size", model.sortKey)}
           </select>
@@ -725,9 +724,9 @@ function renderBrowser(model: ViewModel): string {
     ${
       model.view === "list"
         ? `<div class="list" role="table">
-            <div class="row head" role="row">
+            <div class="row head ${model.nav === "loose" ? "loose-head" : "files-head"}" role="row">
               ${sortHead("name", "Name", model)}
-              ${sortHead("owner", "Owner", model)}
+              ${model.nav === "loose" ? `<span class="cell head-cell">Type</span>` : ""}
               ${sortHead("mtime", "Last modified", model)}
               ${sortHead("size", "File size", model)}
             </div>
@@ -769,7 +768,7 @@ function renderEntry(entry: Stat, model: ViewModel, index = 0): string {
   const body =
     model.view === "grid"
       ? name
-      : `<span class="cell name-cell">${name}</span><span class="cell meta-line">${escapeHtml(formatWhen(entry.mtime))}${entry.type === "dir" ? "" : ` · ${escapeHtml(formatBytes(entry.size))}`}</span><span class="cell owner" title="${escapeHtml(model.owner)}">${/^0x[0-9a-fA-F]{40}$/.test(model.owner) ? `${avatarHtml(personOf(model.owner), 20)} ${escapeHtml(personOf(model.owner).displayName)}` : escapeHtml(shortAddress(model.owner))}</span><span class="cell mtime">${escapeHtml(formatWhen(entry.mtime))}</span><span class="cell size">${entry.type === "dir" ? "—" : escapeHtml(formatBytes(entry.size))}</span>`;
+      : `<span class="cell name-cell">${name}</span><span class="cell meta-line">${escapeHtml(formatWhen(entry.mtime))}${entry.type === "dir" ? "" : ` · ${escapeHtml(formatBytes(entry.size))}`}</span><span class="cell mtime">${escapeHtml(formatWhen(entry.mtime))}</span><span class="cell size">${entry.type === "dir" ? "—" : escapeHtml(formatBytes(entry.size))}</span>`;
   return `<div class="entry ${model.view}" role="row" data-testid="entry" tabindex="${focusTarget ? 0 : -1}" aria-selected="${selected ? "true" : "false"}" aria-label="${escapeHtml(entry.name)}" data-path="${encodeURIComponent(entry.path)}" data-type="${entry.type}" data-kind="${kind}" data-selected="${selected ? "true" : "false"}" data-drop="${drop}" data-saving="${badge ? "true" : "false"}" draggable="true">${body}<button type="button" class="row-more" data-action="row-more" data-testid="row-more" aria-label="More actions for ${escapeHtml(entry.name)}"><span class="material-symbols-outlined" aria-hidden="true">more_vert</span></button></div>`;
 }
 
@@ -1010,7 +1009,7 @@ function renderPreview(preview: PreviewState): string {
   return `<div class="backdrop" data-testid="preview">
     <div class="preview" role="dialog" aria-label="${escapeHtml(preview.name)}">
       <header><h2>${escapeHtml(preview.name)}</h2><span class="preview-actions">${previewActionsHtml(preview)}<button type="button" data-action="close-preview" aria-label="Close preview"><span class="material-symbols-outlined" aria-hidden="true">close</span></button></span></header>
-      <div class="preview-body">${body}</div>
+      <div class="preview-body${preview.kind === "image" && !preview.loading && !preview.unavailable ? " preview-body-image" : ""}">${body}</div>
     </div>
   </div>`;
 }

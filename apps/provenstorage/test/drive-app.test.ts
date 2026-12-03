@@ -97,8 +97,16 @@ describe("DriveApp", () => {
     expect(entry(root, "renamed.txt")).toBeTruthy();
   });
 
+  it("does not show an Owner column on the drive file list", async () => {
+    const { root } = await mountMock();
+    expect(root.querySelector("[data-testid=sort-owner]")).toBeNull();
+    expect(root.querySelector(".files-head")?.textContent ?? "").not.toMatch(/Owner/);
+    expect([...root.querySelectorAll(".entry.list .cell.owner")]).toHaveLength(0);
+  });
+
   it("closes New folder and shows the folder even when the write queue is already busy", async () => {
-    const { app, root } = await mountMock();
+    const { app, root, session } = await mountMock();
+    const commits = session.registry.commits;
     let release!: () => void;
     const held = new Promise<void>((resolve) => {
       release = resolve;
@@ -112,12 +120,15 @@ describe("DriveApp", () => {
     input.form?.requestSubmit();
     expect(root.querySelector("[data-testid=dialog]")).toBeNull();
     expect(entry(root, "PromptFolder")).toBeTruthy();
+    expect(root.querySelector("[data-testid=save-changes]")?.textContent).toBe("Save 1 change");
     // A second Create would have no-op'd while the old dialog stayed up (this.dialog already null).
     expect(root.querySelector("[data-testid=dialog-submit]")).toBeNull();
+    expect(session.registry.commits).toBe(commits);
     release();
     await app.settled;
     expect(entry(root, "PromptFolder")).toBeTruthy();
     expect(root.querySelector("[data-testid=save-changes]")?.textContent).toBe("Save 1 change");
+    expect(session.registry.commits).toBe(commits);
   });
 
   it("toggles grid and list, previews text, and marks fel files", async () => {

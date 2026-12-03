@@ -173,6 +173,10 @@ button:disabled { cursor: default; opacity: 0.45; }
   padding: 0 8px;
   border-radius: 8px;
 }
+/* Drive file list has no Owner column (every row was the same passkey wallet). */
+.files-head, .entry.list:not(.loose-drive):not(.unixfs-entry):not([data-testid=loose-row]) {
+  grid-template-columns: minmax(120px, 1.4fr) minmax(100px, 0.8fr) minmax(64px, 0.5fr);
+}
 .head-cell { text-align: left; color: var(--muted); font-weight: 500; }
 .name-cell { display: flex; align-items: center; min-width: 0; color: var(--ink); gap: 4px; }
 /* No ellipsis anywhere: long names wrap (the screen has room). */
@@ -241,9 +245,19 @@ button:disabled { cursor: default; opacity: 0.45; }
 
 .backdrop { position: fixed; inset: 0; background: rgba(32, 33, 36, 0.45); display: flex; align-items: center; justify-content: center; z-index: 58; padding: 24px; }
 .dialog, .preview { background: #fff; border-radius: 16px; padding: 20px; width: min(440px, 100%); box-shadow: var(--shadow); }
-.preview { width: min(960px, 100%); max-height: calc(100% - 48px); display: flex; flex-direction: column; }
-.preview-body { min-height: 200px; overflow: auto; }
-.preview img, .preview video, .preview iframe { width: 100%; max-height: 70vh; border: 0; background: #111; }
+.preview { width: 100%; height: calc(100dvh - 48px); max-height: 100%; display: flex; flex-direction: column; }
+.preview-body { overflow: auto; flex: 1; min-height: 200px; }
+.preview video, .preview iframe { width: 100%; max-height: 70vh; border: 0; background: #111; }
+.preview-body-image { display: flex; align-items: center; justify-content: center; overflow: hidden; background: #111; min-height: 0; }
+.preview-body-image img, .preview img[data-testid="preview-image"] {
+  object-fit: contain;
+  height: 100%;
+  width: auto;
+  max-width: 100%;
+  max-height: 100%;
+  border: 0;
+  background: #111;
+}
 .preview-actions { display: flex; align-items: center; gap: 4px; }
 .preview-actions .icon-link { display: inline-flex; padding: 6px; border-radius: 50%; color: inherit; }
 .preview-actions .icon-link:hover { background: rgba(0,0,0,.06); }
@@ -395,7 +409,7 @@ button:disabled { cursor: default; opacity: 0.45; }
   .backdrop { align-items: flex-start; padding: max(12px, 8vh) 12px 12px; z-index: 63; } /* top half: the keyboard never covers the field or buttons */
   .dialog .field input, .dialog .field select { font-size: 16px; min-height: 44px; }
   .dialog-actions button { min-height: 44px; padding: 0 18px; }
-  .preview { max-height: calc(100% - 16px); padding: 12px; }
+  .preview { height: calc(100dvh - 24px); max-height: 100%; padding: 12px; }
   .account-menu {
     position: fixed; top: auto; bottom: 0; left: 0; right: 0; width: auto; max-height: 85vh;
     border-radius: 16px 16px 0 0; padding: 12px 16px calc(16px + env(safe-area-inset-bottom, 0px)); animation: sheet-up 0.16s ease-out;

@@ -2,7 +2,16 @@
 .preview-body .preview-note, .preview-embed .preview-note { margin: 8px 0 0; font-size: 13px; color: #5f6368; }
 .preview-body iframe[data-testid=preview-pdf] { height: 70vh; }
 .preview-body iframe[data-testid=preview-html-frame] { height: 60vh; background: #fff; width: 100%; border: 1px solid #dadce0; }
-.preview-body video, .preview-embed video, .preview-embed img, .preview-embed iframe { width: 100%; max-height: 70vh; border: 0; background: #111; }
+.preview-body video, .preview-embed video, .preview-embed iframe { width: 100%; max-height: 70vh; border: 0; background: #111; }
+.preview-embed img, .preview-body-image img {
+  object-fit: contain;
+  height: 100%;
+  width: auto;
+  max-width: 100%;
+  max-height: 100%;
+  border: 0;
+  background: #111;
+}
 .preview-embed { margin-top: 16px; }
 .preview-embed pre, .preview-body pre { white-space: pre-wrap; word-break: break-word; font-family: ui-monospace, monospace; font-size: 13px; }
 .viewer-slot, .viewer-wrap { width: 100%; }

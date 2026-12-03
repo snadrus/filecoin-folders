@@ -656,8 +656,7 @@ export class DriveApp {
       // to leave the dialog up, and a later click no-op'd because this.dialog was already null.
       if (form && this.dialog?.mode === "new-folder") {
         const name = form.querySelector<HTMLInputElement>("[data-testid=dialog-input]")?.value ?? this.dialog.value;
-        const path = this.revealNewFolder(name);
-        if (path) void this.enqueue(() => this.createFolder(name));
+        this.revealNewFolder(name);
         return;
       }
       void this.enqueue(() => this.onSubmit(event));
@@ -1229,7 +1228,10 @@ export class DriveApp {
     this.render();
   }
 
-  /** Closes the New folder dialog and paints the folder in the current listing before the mkdir is staged. */
+  /**
+   * Local pending change only: close the dialog, show the folder, and bump Save N immediately.
+   * Nothing goes to the chain until the user clicks Save.
+   */
   private revealNewFolder(name: string): string | null {
     const trimmed = name.trim();
     this.dialog = null;
@@ -1238,6 +1240,11 @@ export class DriveApp {
       return null;
     }
     const path = joinPath(this.destDir(), trimmed);
+    if (!this.staged.some((op) => op.op === "mkdir" && op.path === path)) {
+      if (!this.#baseline) this.#baseline = { origins: { ...this.origins }, stars: [...this.stars] };
+      this.staged = [...this.staged, { op: "mkdir", path }];
+      this.persistStaged();
+    }
     const cwd = this.destDir();
     if (this.nav === "drive" && (this.cwd || "/") === cwd && !this.entries.some((entry) => entry.path === path)) {
       this.entries = sortStats(
@@ -1254,7 +1261,9 @@ export class DriveApp {
   private async createFolder(name: string): Promise<void> {
     const trimmed = name.trim();
     if (!trimmed) return;
-    await this.stage([{ op: "mkdir", path: joinPath(this.destDir(), trimmed) }]);
+    const path = joinPath(this.destDir(), trimmed);
+    if (this.staged.some((op) => op.op === "mkdir" && op.path === path)) return;
+    await this.stage([{ op: "mkdir", path }]);
   }
 
   private async rename(path: string, name: string): Promise<void> {
@@ -2725,6 +2734,11 @@ export class DriveApp {
           byPath.set(path, { name, path, type: "dir", size: 0, mtime: Date.now() });
         }
       }
+    }
+    for (const op of this.staged) {
+      if (op.op !== "mkdir") continue;
+      if (parentPath(op.path) !== cwd || byPath.has(op.path)) continue;
+      byPath.set(op.path, { name: baseName(op.path), path: op.path, type: "dir", size: 0, mtime: Date.now() });
     }
     for (const op of ops) {
       const parent = parentPath(op.path ?? "/");
