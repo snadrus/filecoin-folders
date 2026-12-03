@@ -26,6 +26,7 @@ import {
   paymentsReady,
   saveSession,
   sessionGateFromExpiries,
+  sessionKeyNeedsRefresh,
   sessionUsable,
   waitForSessionLogin,
 } from "../src/onboarding-logic.js";
@@ -85,6 +86,12 @@ describe("onboarding choices", () => {
     expect(sessionGateFromExpiries([ok, ok, ok, margin, ok], now)).toBe("expired");
     expect(sessionGateFromExpiries([ok, 0n, ok, ok, ok], now)).toBe("expired");
     expect(sessionGateFromExpiries([], now)).toBe("expired");
+    // Refresh only a key that is registered but about to expire; a key not registered yet is waited for, not refreshed.
+    expect(sessionKeyNeedsRefresh([margin, margin, margin, margin, margin], now)).toBe(true);
+    expect(sessionKeyNeedsRefresh([ok, ok, ok, ok, ok], now)).toBe(false);
+    expect(sessionKeyNeedsRefresh([0n, 0n, 0n, 0n, 0n], now)).toBe(false);
+    expect(sessionKeyNeedsRefresh([ok, 0n, ok, ok, ok], now)).toBe(false);
+    expect(sessionKeyNeedsRefresh([], now)).toBe(false);
     expect(isSessionPermissionError(new Error(SESSION_PERMISSION_ERROR))).toBe(true);
     expect(isSessionPermissionError(`wrapped: ${SESSION_PERMISSION_ERROR}`)).toBe(true);
     expect(isSessionPermissionError(new Error("dataset was not created"))).toBe(false);

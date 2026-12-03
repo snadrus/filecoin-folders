@@ -84,6 +84,9 @@ interface UploadReturn {
   failedAttempts?: { providerId?: bigint | number | string; error?: string }[];
 }
 
+/** Re-check funds before the add only when the key gate waited at least this long. */
+const RECHECK_AFTER_GATE_MS = 3_000;
+
 export function createSynapseStorage(synapse: SynapseLike, options: SynapseStorageOptions = {}): Storage {
   assertSupportedRuntime();
   const legacyOptions =
@@ -167,7 +170,13 @@ export function createSynapseStorage(synapse: SynapseLike, options: SynapseStora
           ? { ...(legacyOptions ?? {}), ...(pieceMetadata ? { pieceMetadata } : {}) }
           : undefined;
       // Gate only the add-pieces step: the bytes go to the provider while `beforeAdd` waits. Falls back to waiting up front.
-      const gate = patchCommit(contexts, putOptions?.beforeAdd);
+      const recheck = async () => {
+        if (typeof extended.prepare !== "function") return;
+        const size = BigInt(bytes.byteLength);
+        const again = await extended.prepare({ context: contexts, dataSize: size, pieceSizes: [size] } as Parameters<NonNullable<typeof extended.prepare>>[0]);
+        if (again?.costs && again.costs.ready === false) throw new Error(fundingShortfall(again.costs, contexts.length));
+      };
+      const gate = patchCommit(contexts, putOptions?.beforeAdd, contexts.length ? recheck : undefined);
       try {
         if (gate.upfront) await gate.upfront();
         const uploading = synapse.storage.upload(contexts.length ? bytes : data, uploadOptions) as Promise<UploadReturn>;
@@ -301,17 +310,34 @@ function distinct(contexts: ContextLike[]): ContextLike[] {
 }
 
 /** Hold each context's `commit` (the add-pieces request) until `beforeAdd` resolves; the byte upload is not delayed. */
-function patchCommit(contexts: ContextLike[], beforeAdd?: () => Promise<void>): { unpatch: () => void; upfront?: () => Promise<void> } {
+function patchCommit(
+  contexts: ContextLike[],
+  beforeAdd?: () => Promise<void>,
+  /** Runs right before the add-pieces request once the gate has waited a while; throws to stop the add. */
+  recheck?: () => Promise<void>,
+): { unpatch: () => void; upfront?: () => Promise<void> } {
   if (!beforeAdd) return { unpatch: () => undefined };
   const targets = contexts as unknown as { commit?: (...args: unknown[]) => Promise<unknown> }[];
   if (!targets.length || targets.some((ctx) => typeof ctx.commit !== "function")) return { unpatch: () => undefined, upfront: beforeAdd };
   trace("add.gate.wait");
+  const gateStarted = Date.now();
   const gate = beforeAdd();
   gate.then(() => trace("add.gate.released"), (error: unknown) => trace("add.gate.failed", errorText(error)));
   const originals = targets.map((ctx) => ctx.commit!);
   targets.forEach((ctx, i) => {
     ctx.commit = async function (this: unknown, ...args: unknown[]) {
       await gate;
+      // The funds were checked when the upload began. If the gate then waited (a key still registering), they can
+      // have moved: re-check so a shortfall is a clear error here, not a revert after the provider's 201.
+      if (recheck && Date.now() - gateStarted > RECHECK_AFTER_GATE_MS) {
+        try {
+          await recheck();
+        } catch (error) {
+          trace("add.recheck.failed", errorText(error));
+          throw error;
+        }
+        trace("add.recheck.ok");
+      }
       trace("add.commit.start", providerLabel(ctx));
       try {
         const out = await originals[i]!.apply(ctx, args);

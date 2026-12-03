@@ -117,6 +117,7 @@ import {
   sessionUsable,
   SESSION_PERMISSION_ERROR,
   waitForSessionLogin,
+  sessionKeyNeedsRefresh,
   isLegacyRegistry,
   walletStorageKey,
   type DatasetRecord,
@@ -1606,10 +1607,18 @@ export function createLiveOnboarding(options: LiveOnboardingOptions = {}): Onboa
     // The activity row still watches the receipt in the background. Drive open after Stripe is unchanged.
     if (payer && stored) {
       saveTrace("gate.start");
+      let refreshed = false;
       await waitForSessionLogin({
         expiries: async () => {
           const expiries = await onchainExpiries(choice, stored.sessionAddress);
           saveTrace("gate.poll", `registered=${expiries.every((value) => value > 0n)}`);
+          // Registered but about to expire: renew now (one more passkey prompt) instead of waiting for a registration
+          // that is already there and then failing the add with an expired key.
+          if (!refreshed && sessionKeyNeedsRefresh(expiries, BigInt(Math.floor(Date.now() / 1000)))) {
+            refreshed = true;
+            saveTrace("gate.refresh");
+            await authorizeNow(choice, true);
+          }
           return expiries;
         },
         onWait: (elapsedSec) => reportLoadStep(`Registering this browser on Filecoin… ${elapsedSec}s elapsed (about 30s per block).`),

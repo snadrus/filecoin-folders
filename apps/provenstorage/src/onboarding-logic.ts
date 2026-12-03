@@ -55,6 +55,15 @@ export function sessionGateFromExpiries(expiries: readonly bigint[], nowSec: big
   return "ok";
 }
 
+/**
+ * A key that is registered but has less than {@link SESSION_RENEW_MARGIN_SEC} left (well over two epochs) cannot sign an
+ * add-pieces that the provider will still find valid when it lands: refresh it (a new addSessionKey) instead of waiting
+ * for a registration that is already there.
+ */
+export function sessionKeyNeedsRefresh(expiries: readonly bigint[], nowSec: bigint): boolean {
+  return expiries.length > 0 && expiries.every((expiry) => expiry > 0n) && sessionGateFromExpiries(expiries, nowSec) === "expired";
+}
+
 /** Thrown by `Synapse.create` when the session key's FWSS permissions are missing or expired. */
 export const SESSION_PERMISSION_ERROR =
   "Session key does not have the required permissions. Please login and sync expirations with the session key first.";
