@@ -8,7 +8,7 @@ on:
       collab_ref:
         description: collab-edit ref to build (branch, tag, or commit)
         required: false
-        default: 683c1ccc63bc218f728441282f60feac88af8a17
+        default: 74d5bdc809269a6243fdcd4b89e776db4b35333a
         type: string
   repository_dispatch:
     types: [collab-edit]
@@ -24,7 +24,7 @@ concurrency:
 
 env:
   COLLAB_REPO: snadrus/collab-edit
-  COLLAB_REF: 683c1ccc63bc218f728441282f60feac88af8a17
+  COLLAB_REF: 74d5bdc809269a6243fdcd4b89e776db4b35333a
 
 jobs:
   build:

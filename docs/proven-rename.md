@@ -21,7 +21,7 @@ deploy pages were removed.
 
 ## Editors
 
-collab-edit `683c1cc` (PR #54 on `p2p`, the Pages pin; name-room for generated guest names, includes #52 /provenpen paths and #51 phone More tools) accepts
+collab-edit `74d5bdc` (PR #52 on `p2p`, the Pages pin; includes PR #51 phone More tools sheet) accepts
 `/provenpen` and `/provengrid` and still accepts `/trepen` and `/tregrid`. It no longer handles `/proofpen` or
 `/proofgrid`. Imports use `provenperson` and `@provenstorage/sponsored-client`.
 
