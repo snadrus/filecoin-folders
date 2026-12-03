@@ -169,6 +169,18 @@ export function reservedCostWei(gas: bigint, maxFeePerGas: bigint): bigint {
 export function resetLifetimeCounters(state: GasBudgetState, now = Date.now()): number {
   if (state.lifetimeResetV1) return 0;
   let cleared = 0;
+  pruneStaleReservations(state, now);
+  // Recompute outstanding reservations from the live holds: a leaked hold counts toward the lifetime check too.
+  for (const row of Object.values(state.accounts)) {
+    row.reserved = "0";
+    row.allowReserved = "0";
+  }
+  for (const hold of Object.values(state.reservations)) {
+    const row = state.accounts[hold.account];
+    if (!row) continue;
+    if (hold.allow) row.allowReserved = (BigInt(row.allowReserved || "0") + BigInt(hold.amount)).toString();
+    else row.reserved = (BigInt(row.reserved || "0") + BigInt(hold.amount)).toString();
+  }
   for (const row of Object.values(state.accounts)) {
     const lifeRow = row as GasAccount & { life?: string };
     if (lifeRow.life && lifeRow.life !== "0") cleared += 1;
@@ -176,6 +188,25 @@ export function resetLifetimeCounters(state: GasBudgetState, now = Date.now()): 
   }
   state.lifetimeResetV1 = now;
   return cleared;
+}
+
+/** Reservations are settled or released after the receipt; one older than this was leaked (restart, crash): drop it. */
+export const STALE_RESERVATION_MS = 3_600_000;
+
+export function pruneStaleReservations(state: GasBudgetState, now = Date.now()): number {
+  let dropped = 0;
+  for (const [id, hold] of Object.entries(state.reservations)) {
+    if (now - hold.at < STALE_RESERVATION_MS) continue;
+    const row = state.accounts[hold.account];
+    if (row) {
+      const key = hold.allow ? "allowReserved" : "reserved";
+      const next = BigInt(row[key] || "0") - BigInt(hold.amount);
+      row[key] = (next < 0n ? 0n : next).toString();
+    }
+    delete state.reservations[id];
+    dropped += 1;
+  }
+  return dropped;
 }
 
 export function emptyGasState(): GasBudgetState {
@@ -239,6 +270,7 @@ export function reserveGas(
   },
 ): { reserved: bigint } {
   const now = input.now ?? Date.now();
+  pruneStaleReservations(state, now);
   const available = input.sponsorFilWei;
   const txMaxGas = input.txMaxGas ?? limits.txMaxGas;
   if (available < limits.filFloorWei || available - input.costWei < limits.filFloorWei) {

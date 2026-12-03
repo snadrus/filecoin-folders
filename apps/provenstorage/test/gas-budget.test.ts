@@ -5,6 +5,7 @@ import {
   limitsFromEnv,
   releaseGas,
   resetLifetimeCounters,
+  pruneStaleReservations,
   reserveGas,
   reservedCostWei,
   settleGas,
@@ -296,5 +297,16 @@ describe("session allowlist gas accounting", () => {
     settleGas(state, "o2", 10n ** 14n);
     expect(resetLifetimeCounters(state, now0)).toBe(0); // second run is a no-op
     expect((state.accounts["0xabc"] as { life?: string }).life).toBe((10n ** 14n).toString());
+  });
+
+  it("a leaked reservation no longer locks an account: pruned when stale and recomputed on the one-time reset", () => {
+    const state = emptyGasState();
+    reserveGas(state, roomy, { ...base, costWei: 2n * 10n ** 15n, reservationId: "leak" }); // never settled
+    expect(limit(() => reserveGas(state, roomy, { ...base, costWei: 2n * 10n ** 15n, reservationId: "n1", now: now0 + 60_000 }))).toBe("lifetime");
+    expect(resetLifetimeCounters(state, now0 + 60_000)).toBe(0); // no settled life, but the hold is recomputed (still live)
+    expect(state.accounts["0xabc"]!.reserved).toBe((2n * 10n ** 15n).toString());
+    expect(pruneStaleReservations(state, now0 + 2 * 3_600_000)).toBe(1);
+    expect(state.accounts["0xabc"]!.reserved).toBe("0");
+    reserveGas(state, roomy, { ...base, costWei: 10n ** 15n, reservationId: "n2", now: now0 + 2 * 3_600_000 });
   });
 });
