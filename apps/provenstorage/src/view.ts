@@ -157,6 +157,8 @@ export interface ViewModel {
   newMenu: boolean;
   accountMenu: boolean;
   toolsMenu?: boolean;
+  /** User's choice for the Transaction log's "On-chain details"; undefined = use the default. Survives re-renders. */
+  chainDetailsOpen?: boolean;
   context: ContextState | null;
   dialog: DialogState | null;
   details: {
@@ -271,6 +273,7 @@ function renderScreen(model: ViewModel): string {
     ${model.newMenu || model.context || model.accountMenu ? `<div class="sheet-scrim" data-testid="sheet-scrim" aria-hidden="true"></div>` : ""}
     ${model.newMenu ? renderNewMenu() : ""}
     ${model.costsOpen ? renderCosts() : ""}
+    ${renderToolsModal(model)}
     ${model.txlogOpen ? renderTxlog(model) : ""}
     ${model.accountMenu ? renderAccount(model) : ""}
     ${model.context ? renderContext(model.context) : ""}
@@ -416,6 +419,7 @@ function renderSetupShell(model: ViewModel): string {
     </main>
     ${needsUser ? `<div class="costs-backdrop setup-backdrop">${renderSetup(model)}</div>` : ""}
     ${model.costsOpen ? renderCosts() : ""}
+    ${renderToolsModal(model)}
     ${model.txlogOpen ? renderTxlog(model) : ""}
     ${model.accountMenu ? renderAccount(model) : ""}
     ${renderToasts(model.toasts)}
@@ -1038,24 +1042,36 @@ function renderPreview(preview: PreviewState): string {
  *  "Disconnect session key" forgets this browser's session key (and refunds leftover tFIL on a full wallet).
  *  "Disconnect account" signs out of the drive. They are different actions. */
 function renderTools(model: ViewModel): string {
+  return `<div class="tools-slot">
+    <button type="button" data-action="open-tools" data-testid="tools-toggle" aria-haspopup="dialog" aria-expanded="${model.toolsMenu ? "true" : "false"}">Tools</button>
+  </div>`;
+}
+
+/** Tools opens as a modal pop-up (same backdrop/modal styling as "What it costs"), outside the account menu. */
+function renderToolsModal(model: ViewModel): string {
+  if (!model.toolsMenu) return "";
   const panel = model.panel;
   const sessionReady = Boolean(panel?.sessionReady);
   const sessionBtn = sessionReady
     ? `<button type="button" data-action="refresh-session" data-testid="session-refresh">Refresh session key</button>
        <button type="button" data-action="refund-session" data-testid="refund-session" title="Forget this browser's session key${isSponsored() ? "" : " and send leftover tFIL/FIL back to your wallet"}">${isSponsored() ? "Disconnect session key" : "Disconnect session key and refund"}</button>`
     : "";
-  const popup = model.toolsMenu
-    ? `<div class="menu tools-menu" data-menu="tools" data-testid="tools-menu">
-        ${datasetVisibilityPicker()}
-        <button type="button" data-action="create-dataset" data-testid="create-dataset">Create dataset</button>
-        <p class="note">${escapeHtml(model.costs.datasetNote)}</p>
-        ${sessionBtn}
-        <button type="button" data-action="disconnect" data-testid="disconnect">Disconnect account</button>
-      </div>`
+  // Destructive and rarely wanted: lives only in this pop-up (not the main menu), still behind its own confirmation.
+  const picked = panel?.datasets.find((x) => x.id === panel.selectedDatasetId);
+  const terminate = picked && /^\d+$/.test(picked.id) && panel?.sessionReady
+    ? `<hr class="tools-sep" /><button type="button" class="danger slim" data-action="terminate-dataset" data-testid="terminate-dataset" title="Ends storage for this dataset. Its files can no longer be read.">Delete dataset #${escapeHtml(picked.id)}</button>`
     : "";
-  return `<div class="tools-slot">
-    <button type="button" data-action="open-tools" data-testid="tools-toggle" aria-expanded="${model.toolsMenu ? "true" : "false"}">Tools</button>
-    ${popup}
+  return `<div class="costs-backdrop tools-backdrop" data-action="tools-close" data-testid="tools-backdrop">
+    <div class="costs-modal tools-modal tools-menu" role="dialog" aria-modal="true" aria-labelledby="tools-title" data-menu="tools" data-testid="tools-menu">
+      <button type="button" class="close" data-action="tools-close" data-testid="tools-close" aria-label="Close">×</button>
+      <h2 id="tools-title">Tools</h2>
+      ${datasetVisibilityPicker()}
+      <button type="button" data-action="create-dataset" data-testid="create-dataset">Create dataset</button>
+      <p class="note">${escapeHtml(model.costs.datasetNote)}</p>
+      ${sessionBtn}
+      <button type="button" data-action="disconnect" data-testid="disconnect">Disconnect account</button>
+      ${terminate}
+    </div>
   </div>`;
 }
 
@@ -1082,13 +1098,6 @@ function renderAccount(model: ViewModel): string {
       ${step && step.action !== "fix-payments" && step.action !== "authorize" ? `<button type="button" class="primary slim" data-action="${step.action}" data-testid="setup-step">${escapeHtml(step.label)}</button>` : ""}
       ${privateFallbackBanner(model)}
       <p class="account-line">Folder ${escapeHtml(volumeLabel(model.volumeName))} · encryption ${model.encrypted ? "on" : "off"}</p>
-      ${(() => {
-        const d = panel.datasets.find((x) => x.id === panel.selectedDatasetId);
-        const terminate = d && /^\d+$/.test(d.id) && panel.sessionReady
-          ? `<button type="button" class="danger slim" data-action="terminate-dataset" data-testid="terminate-dataset" title="Ends storage for this dataset. Its files can no longer be read.">Delete dataset #${escapeHtml(d.id)}</button>`
-          : "";
-        return terminate;
-      })()}
     </section>`
     : "";
   return `<div class="menu account-menu" data-menu="account" data-testid="account-menu">
@@ -1118,7 +1127,7 @@ function renderTxlog(model: ViewModel): string {
   return `<section class="txlog" data-testid="txlog" aria-label="Transaction log">
     <header>Transaction log<button type="button" class="close" data-action="toggle-txlog" aria-label="Close">×</button></header>
     <div class="activity" data-testid="activity">${renderSessionEntry(model)}${model.activity.map(renderActivityItem).join("")}</div>
-    ${model.chainSteps.length ? `<details class="txlog-details"${model.activity.length || model.sessionPrompt ? "" : " open"}><summary>On-chain details</summary>${renderChainSteps(model.chainSteps)}</details>` : ""}
+    ${model.chainSteps.length ? `<details class="txlog-details" data-testid="txlog-details"${(model.chainDetailsOpen ?? !(model.activity.length || model.sessionPrompt)) ? " open" : ""}><summary>On-chain details</summary>${renderChainSteps(model.chainSteps)}</details>` : ""}
     ${!model.activity.length && !model.sessionPrompt && !model.chainSteps.length ? `<p class="note">Nothing yet. Saves and wallet requests show up here.</p>` : ""}
   </section>`;
 }

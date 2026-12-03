@@ -234,6 +234,8 @@ export class DriveApp {
   newMenu = false;
   accountMenu = false;
   toolsMenu = false;
+  /** Remembered open/closed choice for Transaction log > On-chain details (re-renders rebuild the DOM). */
+  chainDetailsOpen: boolean | undefined = undefined;
   drawerOpen = false;
   context: ContextModel | null = null;
   dialog: DialogModel | null = null;
@@ -619,6 +621,12 @@ export class DriveApp {
     root.addEventListener("dblclick", (event) => this.onDblClick(event));
     root.addEventListener("contextmenu", (event) => this.onContextMenu(event));
     root.addEventListener("change", (event) => this.onChange(event));
+    // Remember the user's On-chain details open/closed choice: periodic re-renders rebuild the DOM.
+    // (Summary clicks, not the "toggle" event, so a render's own default state is never recorded as a choice.)
+    root.addEventListener("click", (event) => {
+      const details = (event.target as HTMLElement | null)?.closest?.("summary")?.closest("details.txlog-details");
+      if (details instanceof HTMLDetailsElement) this.chainDetailsOpen = !details.open;
+    });
     root.addEventListener("input", (event) => this.onInput(event));
     // Document-level: after a click on a row focus sits on <body>, outside the root.
     root.ownerDocument.addEventListener("keydown", (event) => { if (this.root === root) this.onKey(event); });
@@ -1145,6 +1153,57 @@ export class DriveApp {
     const until = Date.now() + ms;
     while (!this.volume && Date.now() < until) await new Promise((resolve) => setTimeout(resolve, 50));
     return Boolean(this.volume);
+  }
+
+  #panelRefresh: Promise<void> | null = null;
+
+  /**
+   * Opening the wallet menu re-reads the panel (pieces per dataset, credits available) so it never shows
+   * stale numbers. Not queued behind uploads and saves; one read in flight at a time; a failed read keeps what is shown.
+   */
+  private refreshPanelOnOpen(): void {
+    if (!this.panel || !this.onSetupAction || this.#panelRefresh) return;
+    const run = (async () => {
+      try {
+        await this.onSetupAction?.("refresh-panel");
+      } catch (error) {
+        console.warn("ProvenStorage menu refresh", error);
+      }
+    })();
+    this.#panelRefresh = run;
+    void run.finally(() => {
+      if (this.#panelRefresh === run) this.#panelRefresh = null;
+    });
+  }
+
+  /**
+   * Open the native file/folder picker on a throwaway <input> that lives outside the re-rendered tree.
+   * The in-view inputs are rebuilt by every render() (innerHTML), and a folder picker stays open for a
+   * while (Chrome adds an "Upload N files?" confirmation), so a render during it detached the input and
+   * its change event never reached us: the selection was silently forgotten.
+   */
+  private pickFiles(directory: boolean): void {
+    const doc = this.root?.ownerDocument;
+    if (!doc) return;
+    const input = doc.createElement("input");
+    input.type = "file";
+    input.multiple = true;
+    if (directory) input.setAttribute("webkitdirectory", "");
+    input.setAttribute("aria-hidden", "true");
+    input.tabIndex = -1;
+    input.dataset.testid = directory ? "folder-picker" : "file-picker";
+    input.style.cssText = "position:fixed;left:-9999px;top:0;width:1px;height:1px;opacity:0;";
+    const cleanup = () => input.remove();
+    input.addEventListener("change", () => {
+      const files = [...(input.files ?? [])];
+      cleanup();
+      if (!files.length) return;
+      const dest = this.destDir();
+      void this.enqueue(() => this.uploadList(files, dest));
+    });
+    input.addEventListener("cancel", cleanup);
+    doc.body.append(input);
+    input.click();
   }
 
   private async uploadList(files: File[], dest: string): Promise<void> {
@@ -1715,10 +1774,15 @@ export class DriveApp {
       action === "refund-session" ||
       action === "open-drive"
     ) {
+      if (action === "terminate-dataset" && this.toolsMenu) {
+        // Close the Tools pop-up so the confirmation is the only thing on screen.
+        this.toolsMenu = false;
+        this.render();
+      }
       void this.enqueue(async () => {
         try {
           const visibility = action === "create-dataset"
-            ? (actionEl?.closest(".setup-card, [data-testid=account-menu], [data-testid=setup]") ?? this.root)?.querySelector<HTMLInputElement>("input[name=dataset-visibility]:checked")?.value
+            ? (actionEl?.closest(".setup-card, .tools-modal, [data-testid=account-menu], [data-testid=setup]") ?? this.root)?.querySelector<HTMLInputElement>("input[name=dataset-visibility]:checked")?.value
             : undefined;
           if (action === "create-dataset") setDatasetVisibilityChoice("private");
           await this.onSetupAction?.(action, action === "create-dataset" ? (visibility === "public" ? "public" : "private") : undefined);
@@ -1795,6 +1859,7 @@ export class DriveApp {
       return;
     }
     if (action === "open-datasets") {
+      if (!this.accountMenu) this.refreshPanelOnOpen();
       this.accountMenu = true;
       this.newMenu = false;
       this.toasts = this.toasts.filter((toast) => toast.action !== "open-datasets");
@@ -1808,6 +1873,7 @@ export class DriveApp {
     }
     if (action === "account") {
       this.accountMenu = !this.accountMenu;
+      if (this.accountMenu) this.refreshPanelOnOpen();
       this.toolsMenu = false;
       this.newMenu = false;
       this.render();
@@ -1818,7 +1884,12 @@ export class DriveApp {
       this.accountMenu = true;
       this.newMenu = false;
       this.render();
-      if (this.toolsMenu) this.root?.querySelector("[data-testid=tools-menu]")?.scrollIntoView({ block: "nearest" });
+      return;
+    }
+    if (action === "tools-close") {
+      if (actionEl !== target && actionEl?.classList.contains("tools-backdrop")) return;
+      this.toolsMenu = false;
+      this.render();
       return;
     }
     if (action === "costs-close") {
@@ -1936,8 +2007,7 @@ export class DriveApp {
     if (action === "upload-file" || action === "upload-folder") {
       this.newMenu = false;
       this.render();
-      const testid = action === "upload-file" ? "file-input" : "folder-input";
-      this.root?.querySelector<HTMLInputElement>(`[data-testid="${testid}"]`)?.click();
+      this.pickFiles(action === "upload-folder");
       return;
     }
     if (action === "new-folder") {
@@ -2570,7 +2640,12 @@ export class DriveApp {
       this.#renderFailed = false;
       return;
     }
+    const txlogScroll = this.root.querySelector<HTMLElement>("[data-testid=txlog]")?.scrollTop ?? 0;
     this.root.innerHTML = html;
+    if (txlogScroll) {
+      const txlog = this.root.querySelector<HTMLElement>("[data-testid=txlog]");
+      if (txlog) txlog.scrollTop = txlogScroll;
+    }
     this.#enhancer.attach(this.root, this.preview);
     restoreFocus(this.root, focus);
     const menu = this.root.querySelector<HTMLElement>("[data-testid=context-menu]");
@@ -2938,13 +3013,16 @@ export class DriveApp {
           continue;
         }
       } catch (error) {
-        if (!(error instanceof NotFoundError)) throw error;
+        // Not there yet (NotFound), or its bytes are not readable right now (the provider has not confirmed the
+        // previous save's piece yet): no dedupe, just save. A read error must not abort the save or the rename.
+        if (!(error instanceof NotFoundError)) console.warn("ProvenStorage editor save: could not compare with the saved copy", error);
       }
       // Parent folder and file entry commit with the document bytes, one piece.
       let renameFrom = "";
       if (target.from !== path) {
         try {
-          await volume.get(target.from);
+          // Manifest lookup only: the old file's bytes may still be on their way to the provider, and a rename moves the entry.
+          await volume.stat(target.from);
           renameFrom = target.from;
         } catch (error) {
           if (!(error instanceof NotFoundError)) throw error;
@@ -3286,6 +3364,7 @@ export class DriveApp {
       newMenu: this.newMenu,
       accountMenu: this.accountMenu,
       toolsMenu: this.toolsMenu,
+      ...(this.chainDetailsOpen === undefined ? {} : { chainDetailsOpen: this.chainDetailsOpen }),
       drawerOpen: this.drawerOpen,
       context: this.context
         ? {

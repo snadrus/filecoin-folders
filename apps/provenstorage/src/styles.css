@@ -582,20 +582,15 @@ a.place { text-decoration: none; font-size: 14px; }
 }
 .tools-slot { position: relative; margin-top: 8px; }
 .tools-slot > button { width: 100%; }
-.tools-menu {
-  position: relative;
-  width: auto;
-  max-width: 100%;
-  margin-top: 8px;
-  padding: 10px;
-  box-sizing: border-box;
-}
+.tools-backdrop { z-index: 70; } /* above the account menu and mobile sheet it opened from */
+.tools-modal { max-height: calc(100vh - 32px); overflow: auto; display: flex; flex-direction: column; gap: 8px; }
+.tools-modal h2 { margin: 0 0 4px; }
 .tools-menu .note, .tools-menu button, .tools-menu label {
   white-space: normal;
   overflow: visible;
   text-overflow: unset;
 }
-.tools-menu button { width: 100%; }
+.tools-menu button:not(.close) { width: 100%; }
 
 .connect-option { border-top: 0; }
 .passkey-signin + .create-box { border-top: 1px solid var(--line); }
@@ -608,3 +603,4 @@ button.text { color: var(--accent-dark); text-decoration: underline; padding: 0 
 .have-drive > summary::-webkit-details-marker { display: none; }
 .have-drive[open] > summary { margin-bottom: 10px; }
 .have-drive .connect-option { text-align: left; }
+.tools-sep { width: 100%; border: 0; border-top: 1px solid var(--line); margin: 8px 0 0; }

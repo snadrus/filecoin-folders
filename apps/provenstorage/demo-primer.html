@@ -51,6 +51,12 @@
       .ok { color: #0b7a3b; font-weight: 600; }
       .err, .cancel { color: #b3261e; }
       .status { min-height: 1.4em; margin: 16px 0 0; }
+      hr { border: 0; border-top: 1px solid #e0e3e7; margin: 24px 0; }
+      h2 { margin: 0 0 8px; font-size: 18px; font-weight: 600; }
+      .picker-row { display: flex; gap: 8px; }
+      .picker-row button { flex: 1; background: #fff; color: #0074d4; border: 1px solid #0090ff; }
+      .picker-row button:hover { background: #eef6ff; }
+      input[type="file"] { position: fixed; left: -9999px; width: 1px; height: 1px; opacity: 0; }
     </style>
   </head>
   <body>
@@ -59,6 +65,16 @@
       <p>This page never creates a passkey or a storage folder. It only opens a test-mode Stripe Checkout so Link can remember this browser before a demo.</p>
       <button type="button" id="prime">Open Stripe Checkout</button>
       <p class="status" id="status" hidden></p>
+      <hr />
+      <h2>File picker primer</h2>
+      <p>Pick a folder (or a file) once so this browser's file picker remembers that location for the demo. Nothing is read or uploaded.</p>
+      <div class="picker-row">
+        <button type="button" id="pick-folder">Choose a folder</button>
+        <button type="button" id="pick-file">Choose a file</button>
+      </div>
+      <input type="file" id="folder-input" webkitdirectory multiple aria-label="Choose a folder" tabindex="-1" />
+      <input type="file" id="file-input" multiple aria-label="Choose files" tabindex="-1" />
+      <p class="status" id="picked" hidden></p>
     </main>
     <script>
       const SLUG = "%%DEMO_PRIMER_SLUG%%";
@@ -77,6 +93,22 @@
         show("Primed, Link should remember this browser", "ok");
       } else if (params.has("canceled")) {
         show("Checkout canceled. You can try again.", "cancel");
+      }
+
+      const picked = document.getElementById("picked");
+      function pickedNote(input) {
+        const files = input.files ? Array.from(input.files) : [];
+        if (!files.length) return;
+        const root = files[0].webkitRelativePath ? files[0].webkitRelativePath.split("/")[0] : "";
+        picked.hidden = false;
+        picked.className = "status ok";
+        picked.textContent = (root ? "Remembered folder “" + root + "” (" : "Remembered (") + files.length + (files.length === 1 ? " file" : " files") + "). Nothing was uploaded.";
+        input.value = "";
+      }
+      for (const [btn, inp] of [["pick-folder", "folder-input"], ["pick-file", "file-input"]]) {
+        const input = document.getElementById(inp);
+        document.getElementById(btn).addEventListener("click", () => input.click());
+        input.addEventListener("change", () => pickedNote(input));
       }
 
       button.addEventListener("click", async () => {

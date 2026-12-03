@@ -91,6 +91,11 @@ export async function prepareOnboarding(app: DriveApp, io: OnboardingIO): Promis
     const encrypt = app.encryptPref;
     const report = (step: ChainReport) => app.noteChain(step);
     if (action === "authorize" || action === "refresh-session") await io.authorize(chain, action === "refresh-session", report);
+    else if (action === "refresh-panel") {
+      // The wallet menu just opened: re-read balances and dataset piece counts instead of showing cached values.
+      app.showPanel(await io.snapshot({ chain, volumeName }));
+      return;
+    }
     else if (action === "refund-session") {
       await refundSession(app, io);
       return;
