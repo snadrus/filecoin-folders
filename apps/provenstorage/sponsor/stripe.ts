@@ -95,12 +95,20 @@ export interface CheckoutInput {
   cancelUrl: string;
   metadata: Record<string, string>;
   clientReferenceId: string;
+  /**
+   * Embedded Checkout (ui_mode=embedded, redirect_on_completion=never): the payment form mounts inside the app page,
+   * so the page never unloads and in-memory keys survive. The app's onComplete takes the place of success_url.
+   */
+  embedded?: boolean;
 }
 
 export interface CheckoutSession {
   id: string;
+  /** Hosted page URL ("" for an embedded session). */
   url: string;
   livemode: boolean;
+  /** Embedded sessions only: handed to Stripe.js initEmbeddedCheckout in the buyer's page. */
+  clientSecret?: string;
 }
 
 function form(input: Record<string, string | number>): string {
@@ -113,8 +121,9 @@ function form(input: Record<string, string | number>): string {
 export async function createCheckoutSession(secretKey: string, input: CheckoutInput, fetchImpl: typeof fetch = fetch): Promise<CheckoutSession> {
   const body: Record<string, string | number> = {
     mode: "payment",
-    success_url: input.successUrl,
-    cancel_url: input.cancelUrl,
+    ...(input.embedded
+      ? { ui_mode: "embedded", redirect_on_completion: "never" }
+      : { success_url: input.successUrl, cancel_url: input.cancelUrl }),
     client_reference_id: input.clientReferenceId,
     // Omit payment_method_types so Checkout uses the Dashboard payment method configuration
     // (card, Link, Apple Pay, Google Pay). Instant methods still settle at checkout.session.completed.
@@ -136,9 +145,9 @@ export async function createCheckoutSession(secretKey: string, input: CheckoutIn
     headers: { authorization: `Bearer ${secretKey}`, "content-type": "application/x-www-form-urlencoded" },
     body: form(body),
   });
-  const json = (await response.json()) as { id?: string; url?: string; livemode?: boolean; error?: { message?: string } };
-  if (!response.ok || !json.id || !json.url) throw new Error(`Stripe: ${json.error?.message ?? response.status}`);
-  const session: CheckoutSession = { id: json.id, url: json.url, livemode: Boolean(json.livemode) };
+  const json = (await response.json()) as { id?: string; url?: string | null; client_secret?: string | null; livemode?: boolean; error?: { message?: string } };
+  if (!response.ok || !json.id || (input.embedded ? !json.client_secret : !json.url)) throw new Error(`Stripe: ${json.error?.message ?? response.status}`);
+  const session: CheckoutSession = { id: json.id, url: json.url ?? "", livemode: Boolean(json.livemode), ...(input.embedded && json.client_secret ? { clientSecret: json.client_secret } : {}) };
   // Infer test vs live from the id when Stripe omits livemode (tests / older mocks).
   if (typeof json.livemode !== "boolean") {
     if (json.id.startsWith("cs_live_")) session.livemode = true;

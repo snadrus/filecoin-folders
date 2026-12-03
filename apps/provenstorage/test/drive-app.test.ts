@@ -1,7 +1,8 @@
 import { buildIdentity, guestName, writeIdentityCache } from "provenperson/edit";
 import { MemoryRegistry, MemoryStorage, openVolume, type Registry } from "fil-folders";
 import { AUTOSAVE_UPLOADS_KEY } from "../src/staged.js";
-import { afterEach, describe, expect, it } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
+import { leaveTo } from "../src/intentional-nav.js";
 import { DriveApp } from "../src/drive-app.js";
 import { newOp, loadOps, upsertOp } from "../src/ops.js";
 import { observeRegistry, openMockSession } from "../src/session.js";
@@ -322,6 +323,18 @@ describe("DriveApp", () => {
     const leaving = new Event("beforeunload", { cancelable: true });
     window.dispatchEvent(leaving);
     expect(leaving.defaultPrevented).toBe(true);
+    // The intentional Stripe Checkout redirect never asks "Leave page?"; a back/forward return re-arms the guard.
+    const assign = vi.spyOn(window.location, "assign").mockImplementation(() => undefined);
+    leaveTo("https://checkout.stripe.com/c/pay/cs_test_x");
+    expect(assign).toHaveBeenCalledWith("https://checkout.stripe.com/c/pay/cs_test_x");
+    const toStripe = new Event("beforeunload", { cancelable: true });
+    window.dispatchEvent(toStripe);
+    expect(toStripe.defaultPrevented).toBe(false);
+    window.dispatchEvent(new Event("pageshow"));
+    const again = new Event("beforeunload", { cancelable: true });
+    window.dispatchEvent(again);
+    expect(again.defaultPrevented).toBe(true);
+    assign.mockRestore();
 
     const root2 = document.createElement("div");
     document.body.appendChild(root2);

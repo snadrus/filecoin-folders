@@ -33,6 +33,7 @@ import { CALIBRATION_TRECLUB_VAULT, findMyGroups } from "provenperson/groups";
 import { deriveMemberKey } from "fil-folders/private";
 import { CLUB_INTENTS } from "./club-intents.js";
 import { PASSKEY_UNLOCK_INTENT, passkeyPrivateSigner } from "../private/key-source.js";
+import { leaveTo } from "../intentional-nav.js";
 import type { WalletSigner } from "../private/private-volume.js";
 
 type Provider = { request(args: { method: string; params?: unknown }): Promise<unknown> };
@@ -86,7 +87,7 @@ export function createLiveIdentityIO(choice: ChainChoice = readNetworkPreference
     await settleReturnedCheckout({ chain: choice });
     const result = await signIn({ chain: choice, identity });
     if ("checkoutUrl" in result) {
-      window.location.assign(result.checkoutUrl);
+      leaveTo(result.checkoutUrl);
       throw new IdentityBlocked("Finish payment to set up your storage account, then return here to save.", result.checkoutUrl);
     }
     return result.payer;
@@ -241,7 +242,7 @@ export function createLiveIdentityIO(choice: ChainChoice = readNetworkPreference
             : walletIdentity(owner, p!);
           const result = await signIn({ chain: choice, identity: ident });
           if ("checkoutUrl" in result) {
-            window.location.assign(result.checkoutUrl);
+            leaveTo(result.checkoutUrl);
             throw new IdentityBlocked("Finish payment to set up your storage account, then save again.", result.checkoutUrl);
           }
           session = result;

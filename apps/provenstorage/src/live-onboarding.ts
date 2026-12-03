@@ -73,7 +73,9 @@ import { activeProviderUrls } from "./filecoin-api.js";
 import { createDatasetMetadata, noteVisibility, privateEnter, savePendingPrivate } from "./private/enter.js";
 import { datasetIdFromCredit } from "./private/pool-placeholder.js";
 import { privateCreateMetadata, type WalletSigner } from "./private/private-volume.js";
-import { PASSKEY_UNLOCK_INTENT, lockPasskeyOwners, passkeyPrivateSigner } from "./private/key-source.js";
+import { PASSKEY_UNLOCK_INTENT, lockPasskeyOwners, passkeyPrivateSigner, prfForPasskey } from "./private/key-source.js";
+import { leaveTo } from "./intentional-nav.js";
+import { embeddedCheckoutKey, preloadEmbeddedCheckout, runEmbeddedCheckout } from "./embedded-checkout.js";
 import { knownVisibility } from "./private/visibility.js";
 import { FILECOIN_DRIVE_SOURCE, isDriveSource, loadPieceDetails, setPieceDetailSource, type PieceDetail } from "./drive-pieces.js";
 import { REGISTRY_NOT_DEPLOYED, registryReady, readNetworkPreference } from "./network.js";
@@ -345,6 +347,32 @@ export function createLiveOnboarding(options: LiveOnboardingOptions = {}): Onboa
     const params = new URLSearchParams(window.location.search);
     const sessionId = params.get("session_id");
     if (params.get("checkout") !== "success" || !sessionId) return;
+    await settleCheckout(sessionId);
+    params.delete("checkout");
+    params.delete("session_id");
+    const query = params.toString();
+    window.history?.replaceState?.(null, "", `${window.location.pathname ?? "/"}${query ? `?${query}` : ""}${window.location.hash ?? ""}`);
+  }
+
+  /**
+   * Claim the pool session key for a paid checkout. The browser key named in the passkey-signed /checkout signs the
+   * claim (no passkey prompt); an older sponsor that does not accept it falls back to the owner's signature.
+   */
+  async function claimPoolKey(choice: ChainChoice, account: Address, sessionId: string) {
+    const chain = chainOf(choice);
+    const pending = loadPendingSession(chain.id);
+    if (pending?.privateKey) {
+      try {
+        return await claimSponsoredSessionKey(sessionSponsorSigner(account, pending.privateKey as Hex), chain.id, sessionId, choice);
+      } catch (error) {
+        if (!/401|session key not authorized|not found|404/i.test(error instanceof Error ? error.message : String(error))) throw error;
+      }
+    }
+    return claimSponsoredSessionKey(await sponsorSigner(choice, false), chain.id, sessionId, choice);
+  }
+
+  /** A paid checkout (hosted-page return or embedded onComplete): wait for the sponsor to apply it, then bind the session. */
+  async function settleCheckout(sessionId: string): Promise<void> {
     checkoutSessionId = sessionId;
     rememberCheckoutSession(sessionId);
     reportLoadStep("Applying your payment…");
@@ -364,7 +392,7 @@ export function createLiveOnboarding(options: LiveOnboardingOptions = {}): Onboa
       const chain = chainOf(choice);
       let claimed = false;
       try {
-        const poolKey = await claimSponsoredSessionKey(await sponsorSigner(choice, false), chain.id, sessionId, choice);
+        const poolKey = await claimPoolKey(choice, account, sessionId);
         if (poolKey?.privateKey) {
           saveSession({ v: 1, chainId: chain.id, root: account, privateKey: poolKey.privateKey as Hex, sessionAddress: poolKey.address, expiry: poolKey.expiry || String(Math.floor(Date.now() / 1000) + SESSION_TTL_SEC) });
           rememberLogin({ chainId: chain.id, root: account, sessionAddress: poolKey.address });
@@ -388,10 +416,6 @@ export function createLiveOnboarding(options: LiveOnboardingOptions = {}): Onboa
       sponsoredCreditReady = false;
       followHandover(sessionId, null, status.finality);
     }
-    params.delete("checkout");
-    params.delete("session_id");
-    const query = params.toString();
-    window.history?.replaceState?.(null, "", `${window.location.pathname ?? "/"}${query ? `?${query}` : ""}${window.location.hash ?? ""}`);
   }
 
   async function resolvePayer(): Promise<Address | null> {
@@ -403,7 +427,8 @@ export function createLiveOnboarding(options: LiveOnboardingOptions = {}): Onboa
   }
 
   function passkeySigner(key: PasskeyPublicKey) {
-    return passkeySponsorSigner(key, (challenge) => withWalletIntent(INTENTS.sponsoredRequest, () => passkeyAssert(key.credentialId, challenge)));
+    // The same prompt also evaluates PRF, so the private-folder key needs no prompt of its own later in this page.
+    return passkeySponsorSigner(key, (challenge) => withWalletIntent(INTENTS.sponsoredRequest, () => passkeyAssert(key.credentialId, challenge, prfForPasskey())));
   }
 
   /** Sponsor request signer: the account's live session key (no prompt) if there is one, else the owner wallet. */
@@ -823,7 +848,7 @@ export function createLiveOnboarding(options: LiveOnboardingOptions = {}): Onboa
           input.rdns === PASSKEY_NEW
             ? unpaid && saved
               ? saved
-              : await createPasskey(`ProvenStorage ${new Date().toISOString().slice(0, 10)}`)
+              : await createPasskey(`ProvenStorage ${new Date().toISOString().slice(0, 10)}`, prfForPasskey())
             : input.rdns === PASSKEY_EXISTING
               ? await existing()
               : (loadPasskey() ?? (await existing()));
@@ -1023,14 +1048,27 @@ export function createLiveOnboarding(options: LiveOnboardingOptions = {}): Onboa
         const privateKey = (pending && sessionUsable(pending, nowSec) ? pending.privateKey : generatePrivateKey()) as Hex;
         const sessionAddress = privateKeyToAccount(privateKey).address;
         savePendingSession({ v: 1, chainId: chain.id, root: "0x0000000000000000000000000000000000000000", privateKey, sessionAddress, expiry: expiresAt.toString() });
+        // Embedded Checkout (in-page) when this build has the network's publishable key; else the hosted page.
+        const embedKey = options.openCheckout ? null : embeddedCheckoutKey(choice);
+        if (embedKey) preloadEmbeddedCheckout(choice);
         const checkout = await buySponsoredCredits(await sponsorSigner(choice), chain.id, {
           usd,
           successUrl: `${here}?checkout=success&session_id={CHECKOUT_SESSION_ID}`,
           cancelUrl: `${here}?checkout=cancel`,
           sessionKey: sessionAddress,
           sessionExpiry: expiresAt.toString(),
+          ...(embedKey ? { embedded: true } : {}),
         });
-        await (options.openCheckout ?? ((url: string) => window.location.assign(url)))(checkout.url);
+        if (embedKey && checkout.clientSecret) {
+          // latency-ack: onComplete starts the same /credits wait the hosted return did, minus the page reload.
+          rememberCheckoutSession(checkout.id);
+          const outcome = await runEmbeddedCheckout(embedKey, checkout.clientSecret);
+          if (outcome !== "complete") throw new Error("Payment was cancelled.");
+          await settleCheckout(checkout.id);
+          return;
+        }
+        if (!checkout.url) throw new Error("Stripe did not return a checkout page. Try again.");
+        await (options.openCheckout ?? leaveTo)(checkout.url);
         return;
       }
       const address = requireRoot();
@@ -1484,7 +1522,7 @@ export function createLiveOnboarding(options: LiveOnboardingOptions = {}): Onboa
     const client = owner ? null : await walletClient(choice);
     report?.({ flow: "session", phase: "signing", label: intentText(INTENTS.sponsoredSession) });
     const signExecute = async (typed: Parameters<Parameters<typeof relayExecute>[0]["sign"]>[0]) =>
-      owner ? encodeContractAssertion(await passkeyAssert(owner.credentialId, hashTypedData(typed))) : client!.signTypedData({ account: requireRoot(), ...typed });
+      owner ? encodeContractAssertion(await passkeyAssert(owner.credentialId, hashTypedData(typed), prfForPasskey())) : client!.signTypedData({ account: requireRoot(), ...typed });
     let hash: Hex | undefined;
     try {
       hash = await withWalletIntent(INTENTS.sponsoredSession, () =>

@@ -87,6 +87,21 @@ function returnFromStripe() {
   window.history.replaceState(null, "", "/?checkout=success&session_id=cs_test_t204u");
 }
 
+describe("Stripe return: no passkey prompt to claim the pool key", () => {
+  it("signs /claim-session-key with the browser key named in the checkout, not the passkey", async () => {
+    returnFromStripe();
+    const pendingKey = generatePrivateKey();
+    savePendingSession({ v: 1, chainId: CAL, root: ACCOUNT, privateKey: pendingKey, sessionAddress: privateKeyToAccount(pendingKey).address, expiry: "9999999999" });
+    const io = createLiveOnboarding();
+    await io.connect({ rdns: PASSKEY_RDNS, chain: "calibration" });
+    await io.enter(INPUT).catch(() => undefined);
+    expect(mocks.claimSponsoredSessionKey).toHaveBeenCalledTimes(1);
+    const signer = mocks.claimSponsoredSessionKey.mock.calls[0]![0] as { auth(chainId: number, action: string, body: Record<string, unknown>): Promise<Record<string, unknown>> };
+    const auth = await signer.auth(CAL, "claim-session-key", { session: "cs_test_t204u" });
+    expect(auth).toMatchObject({ kind: "session", account: ACCOUNT, key: privateKeyToAccount(pendingKey).address });
+  });
+});
+
 describe("Fix 1: Sign in clicked while the Stripe return is still settling", () => {
   it("keeps the claimed session key on the paid account when connect() clears payer mid-claim", async () => {
     returnFromStripe();

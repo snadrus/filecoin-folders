@@ -229,6 +229,11 @@ export interface CreditRecord {
   error?: string;
   sessionKey?: Address;
   sessionExpiry?: string;
+  /**
+   * The browser session key the owner named in its signed POST /checkout. A pool bind replaces `sessionKey` with the
+   * spare's key; this one may still sign the one-time /claim-session-key for this credit (no second passkey prompt).
+   */
+  checkoutKey?: Address;
   /** Wrapped pool session key moved off the spare at bind; deleted after one claim. */
   poolSessionEnc?: Hex;
   poolSessionClaimed?: boolean;
@@ -497,6 +502,34 @@ export function createSponsorCore(config: SponsorConfig, deps: SponsorDeps = {})
     return identity;
   }
 
+  /**
+   * /claim-session-key: the owner (passkey/EOA), or the browser key the owner named in its signed /checkout for this
+   * very credit. That key never leaves the buyer's browser; it can only claim this credit's pool key, once.
+   */
+  async function authenticateClaim(body: Record<string, unknown>): Promise<Identity> {
+    const auth = body.auth as { kind?: string } | undefined;
+    if (auth?.kind !== "session") return authenticate("claim-session-key", body, limits.setup);
+    const credit = typeof body.session === "string" ? state.credits[body.session] : undefined;
+    let identity: Identity;
+    try {
+      identity = await verifyAuth({
+        chainId: config.chainId,
+        action: "claim-session-key",
+        body,
+        seen,
+        sessionExpiry: async (account, key) => {
+          if (!credit?.checkoutKey || !credit.account || getAddress(credit.account) !== account || getAddress(credit.checkoutKey) !== key) return 0n;
+          return BigInt(Math.floor(now() / 1000) + 60);
+        },
+      });
+    } catch (error) {
+      if (error instanceof AuthError) throw new HttpError(401, error.message);
+      throw error;
+    }
+    if (!limits.setup.take(`claim-session-key:${identity.id}`)) throw new HttpError(429, "rate limited");
+    return identity;
+  }
+
   // ---------------------------------------------------------------- chain helpers (all sends go through `relayer`)
 
   async function ensureAllowance(spender: Address, amount: bigint): Promise<void> {
@@ -678,7 +711,8 @@ export function createSponsorCore(config: SponsorConfig, deps: SponsorDeps = {})
     const sessionId = typeof body.session === "string" ? body.session : "";
     if (!sessionId) throw new HttpError(400, "session required");
     const credit = state.credits[sessionId];
-    if (!credit || credit.identity !== identity.id) throw new HttpError(404, "not found");
+    const byCheckoutKey = identity.kind === "session" && Boolean(credit?.checkoutKey && credit.account) && getAddress(credit!.checkoutKey!) === identity.key && getAddress(credit!.account!) === identity.account;
+    if (!credit || (credit.identity !== identity.id && !byCheckoutKey)) throw new HttpError(404, "not found");
     if (credit.status !== "done" || !credit.account) throw new HttpError(404, "not found");
     if (credit.poolSessionClaimed || !credit.poolSessionEnc) throw new HttpError(410, "already claimed or no pre-built key");
     if (!deps.sponsorKey) throw new HttpError(503, "no pre-built key");
@@ -788,6 +822,8 @@ export function createSponsorCore(config: SponsorConfig, deps: SponsorDeps = {})
       successUrl: checkRedirect(body.successUrl, "successUrl"),
       cancelUrl: checkRedirect(body.cancelUrl, "cancelUrl"),
       clientReferenceId: record?.account ?? id.slice(0, 200),
+      // Embedded Checkout keeps the buyer on the app page (no unload, no re-prompt after payment). Opt-in per request.
+      ...(body.embedded === true ? { embedded: true } : {}),
       metadata: {
         identity: id,
         first: first ? "1" : "0",
@@ -1457,7 +1493,7 @@ export function createSponsorCore(config: SponsorConfig, deps: SponsorDeps = {})
       : storedCheckout?.sessionKey
         ? { sessionKey: storedCheckout.sessionKey, ...(storedCheckout.sessionExpiry ? { sessionExpiry: storedCheckout.sessionExpiry } : {}) }
         : {};
-    state.credits[id] = { identity: identityId, network: config.network, ...quote, usdfc: creditUsdfc.toString(), depositUsdfc: "0", status: "pending", hashes: [], paidAt: new Date(now()).toISOString(), ...(paymentIntent ? { paymentIntent } : {}), ...(metadata.credential ? { credential: metadata.credential } : {}), ...granted, timing: { ...(meta.webhookAt ? { webhookAt: meta.webhookAt } : {}), ...(meta.eventType ? { eventType: meta.eventType } : {}), feeMs, feeSource } };
+    state.credits[id] = { identity: identityId, network: config.network, ...quote, usdfc: creditUsdfc.toString(), depositUsdfc: "0", status: "pending", hashes: [], paidAt: new Date(now()).toISOString(), ...(paymentIntent ? { paymentIntent } : {}), ...(metadata.credential ? { credential: metadata.credential } : {}), ...granted, ...(granted.sessionKey ? { checkoutKey: granted.sessionKey } : {}), timing: { ...(meta.webhookAt ? { webhookAt: meta.webhookAt } : {}), ...(meta.eventType ? { eventType: meta.eventType } : {}), feeMs, feeSource } };
     markTiming(state.credits[id]!, "queued", { session: id, feeMs, feeSource, eventType: meta.eventType, webhookAt: meta.webhookAt });
     save();
     // Instantly bind a ready private spare and grant the session so /credits is done before any chain send.
@@ -2872,7 +2908,7 @@ export function createSponsorCore(config: SponsorConfig, deps: SponsorDeps = {})
       if (req.method === "POST" && url.pathname === "/claim-session-key") {
         const body = parseJson(req.body);
         assertBodyMatchesNetwork(body, config.network, config.chainId);
-        return ok(await claimPoolSession(await authenticate("claim-session-key", body, limits.setup), body));
+        return ok(await claimPoolSession(await authenticateClaim(body), body));
       }
       return { status: 404, body: { error: "not found" } };
     } catch (error) {

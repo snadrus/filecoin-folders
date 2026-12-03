@@ -19,9 +19,9 @@ export async function sponsorPricing(chain?: ChainChoice): Promise<SponsorPricin
 export async function buySponsoredCredits(
   signer: SponsorSigner,
   chainId: number,
-  input: { usd: number; successUrl: string; cancelUrl: string; sessionKey?: Address; sessionExpiry?: string },
+  input: { usd: number; successUrl: string; cancelUrl: string; sessionKey?: Address; sessionExpiry?: string; embedded?: boolean },
   chain?: ChainChoice,
-): Promise<{ id: string; url: string; first: boolean }> {
+): Promise<{ id: string; url: string; first: boolean; clientSecret?: string }> {
   const resolved = chain ?? readNetworkPreference();
   assertActiveNetwork(resolved, "checkout");
   if (chainId !== chainIdOf(resolved)) throw new Error(`checkout chainId ${chainId} does not match ${resolved} (${chainIdOf(resolved)})`);

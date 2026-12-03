@@ -67,14 +67,37 @@ export async function unlockPasskeyOwner(input: { credentialId: string; rpId?: s
   const first = results?.prf?.results?.first;
   if (!first) throw new Error(NO_PRF_MESSAGE);
   const bytes = first instanceof ArrayBuffer ? new Uint8Array(first) : new Uint8Array((first as ArrayBufferView).buffer, (first as ArrayBufferView).byteOffset, (first as ArrayBufferView).byteLength);
-  const account = privateKeyToAccount(ownerKeyFromPrf(bytes));
-  const known = knownPasskeyOwner(input.credentialId);
+  return adoptPrf(input.credentialId, bytes);
+}
+
+function adoptPrf(credentialId: string, prf: Uint8Array): ReturnType<typeof privateKeyToAccount> {
+  const account = privateKeyToAccount(ownerKeyFromPrf(prf));
+  const known = knownPasskeyOwner(credentialId);
   if (known && known.toLowerCase() !== account.address.toLowerCase()) {
     throw new Error("This passkey gave a different private-folder key than before. Use the same passkey you created your private folders with.");
   }
-  localStorage.setItem(ownerKey(input.credentialId), account.address);
-  unlocked.set(input.credentialId, account);
+  localStorage.setItem(ownerKey(credentialId), account.address);
+  unlocked.set(credentialId, account);
   return account;
+}
+
+/**
+ * PRF request to piggyback on another ceremony of the same passkey (create, or a sponsor-request signature): the
+ * owner key is derived from that prompt and kept in memory only, so the private-folder unlock needs no prompt of its
+ * own. Same salt and derivation as {@link unlockPasskeyOwner}.
+ */
+export function prfForPasskey(): { salt: Uint8Array<ArrayBuffer>; onResult(output: Uint8Array, credentialId: string): void } {
+  return {
+    salt: new Uint8Array(PRF_SALT),
+    onResult(output, credentialId) {
+      if (credentialId && output.length >= 32 && !unlocked.has(credentialId)) adoptPrf(credentialId, output);
+    },
+  };
+}
+
+/** True when this page already holds the passkey's private-folder key (no prompt needed). */
+export function passkeyOwnerUnlocked(credentialId: string): boolean {
+  return unlocked.has(credentialId);
 }
 
 /**

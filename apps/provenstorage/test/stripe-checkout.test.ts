@@ -28,4 +28,26 @@ describe("createCheckoutSession payment methods", () => {
     expect(body).not.toContain("payment_method_types");
     expect(body).not.toContain("allowed_payment_method_types");
   });
+
+  it("embedded mode: ui_mode=embedded, never redirects, returns the client secret, no success/cancel URL", async () => {
+    let body = "";
+    const fetchImpl = (async (_url: string, init?: RequestInit) => {
+      body = String(init?.body ?? "");
+      return new Response(JSON.stringify({ id: "cs_test_embed", url: null, client_secret: "cs_test_embed_secret_x", livemode: false }), { status: 200 });
+    }) as typeof fetch;
+    const session = await createCheckoutSession("sk_test_x", {
+      lineItems: [{ name: "Storage credits", cents: 500 }],
+      successUrl: "https://cal.scionbase.ai/?checkout=success",
+      cancelUrl: "https://cal.scionbase.ai/?checkout=cancel",
+      metadata: { network: "calibration" },
+      clientReferenceId: "ref-2",
+      embedded: true,
+    }, fetchImpl);
+    expect(session).toEqual({ id: "cs_test_embed", url: "", livemode: false, clientSecret: "cs_test_embed_secret_x" });
+    expect(body).toContain("ui_mode=embedded");
+    expect(body).toContain("redirect_on_completion=never");
+    expect(body).not.toContain("success_url");
+    expect(body).not.toContain("cancel_url");
+    expect(body).toContain("phone_number_collection%5Benabled%5D=true");
+  });
 });

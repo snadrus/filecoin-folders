@@ -3,6 +3,7 @@ import { withTransientRetry } from "fil-folders";
 import { friendlyError } from "./friendly-error.js";
 import { onLoadStep } from "./load-steps.js";
 import { checkoutPending, clearCheckoutPending } from "./checkout-pending.js";
+import { intentionallyLeaving } from "./intentional-nav.js";
 import { DEFAULT_VOLUME_LABEL } from "./volume-names.js";
 import { PieceUnavailableError } from "./piece-fallback.js";
 import { askUploadConflict } from "./upload-conflict.js";
@@ -2708,6 +2709,8 @@ export class DriveApp {
     if (this.#opsListening || typeof window === "undefined") return;
     this.#opsListening = true;
     window.addEventListener("beforeunload", (event) => {
+      // The Stripe Checkout redirect is on purpose; the checkout return picks the pending rows back up.
+      if (intentionallyLeaving()) return;
       const pending = loadOps().some((op) => op.status === "pending" || op.status === "sent" || op.status === "retrying") || this.busy || this.staged.length > 0;
       if (!pending) return;
       event.preventDefault();

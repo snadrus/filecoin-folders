@@ -15,8 +15,9 @@ export async function payTestCheckout(url: string, opts: { email?: string; scree
 }
 
 /** Pay the test-mode Checkout already open in `page` and wait for Stripe's redirect to the success URL. */
-export async function payOnPage(page: import("@playwright/test").Page, opts: { email?: string; screenshot?: string; onSubmit?: () => void } = {}): Promise<void> {
-  if (!/^https:\/\/checkout\.stripe\.com\/.*cs_test_/.test(page.url())) throw new Error(`not a test-mode Stripe Checkout page: ${page.url()}`);
+export async function payOnPage(page: import("@playwright/test").Page, opts: { email?: string; screenshot?: string; onSubmit?: () => void; embedded?: boolean } = {}): Promise<void> {
+  // Embedded Checkout mounts in the app page: only the Calibration site (pk_test_ publishable key) is allowed.
+  if (opts.embedded ? new URL(page.url()).hostname !== "cal.scionbase.ai" : !/^https:\/\/checkout\.stripe\.com\/.*cs_test_/.test(page.url())) throw new Error(`not a test-mode Stripe Checkout page: ${page.url()}`);
   try {
     // Checkout renders its form inside the Payment Element iframe.
     // 429 / "Something went wrong" on first load is common; reload a few times.
@@ -94,14 +95,18 @@ export async function payOnPage(page: import("@playwright/test").Page, opts: { e
     };
     await uncheckLinkOptIn();
     // Paid once Stripe navigates to the success URL; the target need not be reachable (e.g. localhost).
-    const left = () => !page.url().startsWith("https://checkout.stripe.com/");
+    const sheetGone = async () => (await page.locator("[data-testid=embedded-checkout]").count().catch(() => 1)) === 0;
+    let embeddedDone = false;
+    const left = () => (opts.embedded ? embeddedDone : !page.url().startsWith("https://checkout.stripe.com/"));
     const phoneError = async () => {
       const t = (await frame.locator("body").innerText().catch(() => "")) + (await page.locator("body").innerText().catch(() => ""));
       return /phone number is incomplete/i.test(t);
     };
-    const redirected = page
-      .waitForURL((next) => !next.href.startsWith("https://checkout.stripe.com/"), { timeout: 150_000, waitUntil: "commit" })
-      .then(() => true, () => left());
+    const redirected = opts.embedded
+      ? page.locator("[data-testid=embedded-checkout]").waitFor({ state: "detached", timeout: 150_000 }).then(async () => (embeddedDone = await sheetGone()), () => false)
+      : page
+          .waitForURL((next) => !next.href.startsWith("https://checkout.stripe.com/"), { timeout: 150_000, waitUntil: "commit" })
+          .then(() => true, () => left());
     await page.waitForTimeout(1_500); // let Elements finish validating the filled fields
     await uncheckLinkOptIn();
     if (await phoneError()) {

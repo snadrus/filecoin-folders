@@ -381,6 +381,36 @@ describe("sponsor server (fake chain)", () => {
     expect((await as(user.signed)("checkout", checkoutBody(5.01))).status).toBe(200); // a fresh request (no replay)
   });
 
+  it("pool claim: the browser key named in the owner-signed /checkout may claim (no second passkey prompt); others may not", async () => {
+    const { sponsor, post, as, pay } = await start({ pool: 1 });
+    await sponsor.refillPool();
+    const user = newUser();
+    const browserKey = generatePrivateKey();
+    const browser = privateKeyToAccount(browserKey).address;
+    const checkout = await as(user.signed)("checkout", { ...checkoutBody(5), sessionKey: browser, sessionExpiry: "9999999999" });
+    const sessionId = String(checkout.json.id);
+    await pay(sessionId, user.id, 500);
+    await sponsor.settled();
+    const credit = sponsor.state.credits[sessionId]!;
+    expect(credit.checkoutKey).toBe(browser);
+    const claim = async (key: Hex, account: Address = credit.account!) => {
+      const body = { session: sessionId };
+      return post("/claim-session-key", { ...body, auth: await sessionSponsorSigner(account, key).auth(CHAIN_ID, "claim-session-key", body) });
+    };
+    expect((await claim(generatePrivateKey())).status).toBe(401); // any other key
+    expect((await claim(browserKey, getAddress("0x00000000000000000000000000000000000000ab"))).status).toBe(401); // wrong account
+    // Past auth: this harness has no sponsor wrap key, so the claim itself answers 410/503 (never 401/404).
+    expect([410, 503]).toContain((await claim(browserKey)).status);
+  });
+
+  it("hosted checkout stays the default when the request does not ask for embedded", async () => {
+    const { as } = await start({ pool: 0 });
+    const user = newUser();
+    const hosted = await as(user.signed)("checkout", checkoutBody(5));
+    expect(hosted.status).toBe(200);
+    expect(String(hosted.json.url)).toContain("checkout=success");
+  });
+
   it("warm pool: first purchase hands over a ready account in one assign tx; top-up above the 1 USDFC seed", async () => {
     const { sponsor, sends, post, get, as, pay, opened } = await start({ pool: 1 });
     await sponsor.refillPool();

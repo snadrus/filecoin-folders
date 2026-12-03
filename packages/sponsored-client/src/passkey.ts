@@ -73,6 +73,28 @@ export interface DiscoverableAssertion {
   s: bigint;
 }
 
+/**
+ * Ask a ceremony to evaluate the WebAuthn PRF extension too. The output is handed to `onResult` only (never returned
+ * with the assertion, so it cannot end up in a sponsor request body). Unsupported authenticators just skip it.
+ */
+export interface PrfRequest {
+  salt: Uint8Array<ArrayBuffer>;
+  /** `credentialId` is the base64url id of the passkey that produced it. */
+  onResult(output: Uint8Array, credentialId: string): void;
+}
+
+function deliverPrf(credential: PublicKeyCredential, prf: PrfRequest): void {
+  const results = credential.getClientExtensionResults?.() as { prf?: { results?: { first?: BufferSource } } } | undefined;
+  const first = results?.prf?.results?.first;
+  if (!first) return;
+  const bytes = first instanceof ArrayBuffer ? new Uint8Array(first) : new Uint8Array((first as ArrayBufferView).buffer, (first as ArrayBufferView).byteOffset, (first as ArrayBufferView).byteLength);
+  try {
+    prf.onResult(new Uint8Array(bytes), b64url(new Uint8Array(credential.rawId)));
+  } catch {
+    /* a bad PRF output only costs the later prompt it would have saved */
+  }
+}
+
 const b64url = (bytes: Uint8Array) => btoa(String.fromCharCode(...bytes)).replace(/\+/g, "-").replace(/\//g, "_").replace(/=+$/, "");
 const fromB64url = (text: string) => Uint8Array.from(atob(text.replace(/-/g, "+").replace(/_/g, "/")), (c) => c.charCodeAt(0));
 
@@ -115,7 +137,7 @@ export function encodeContractAssertion(assertion: PasskeyAssertion): Hex {
 }
 
 /** Register a passkey for ProvenStorage (discoverable, so another device can pick it later). Bound to {@link PASSKEY_RP_ID} on scionbase.ai hosts. */
-export async function createPasskey(name: string): Promise<PasskeyPublicKey> {
+export async function createPasskey(name: string, prf?: PrfRequest): Promise<PasskeyPublicKey> {
   const credential = (await navigator.credentials.create({
     publicKey: {
       rp: rpEntity(),
@@ -124,10 +146,12 @@ export async function createPasskey(name: string): Promise<PasskeyPublicKey> {
       pubKeyCredParams: [{ type: "public-key", alg: -7 }],
       authenticatorSelection: { residentKey: "required", userVerification: "required" },
       // Ask for PRF so private folders can derive an encryption key from this passkey later (ignored if unsupported).
-      extensions: { prf: {} } as AuthenticationExtensionsClientInputs,
+      // With `prf.salt`, authenticators that can evaluate PRF at creation return it now (saves a later prompt).
+      extensions: { prf: prf ? { eval: { first: prf.salt } } : {} } as AuthenticationExtensionsClientInputs,
     },
   })) as PublicKeyCredential | null;
   if (!credential) throw new Error("Passkey creation was cancelled.");
+  if (prf) deliverPrf(credential, prf);
   const response = credential.response as AuthenticatorAttestationResponse;
   const spki = response.getPublicKey?.();
   if (!spki) throw new Error("This browser cannot export the passkey public key.");
@@ -135,11 +159,19 @@ export async function createPasskey(name: string): Promise<PasskeyPublicKey> {
 }
 
 /** Sign a 32-byte challenge (an EIP-712 digest) with the passkey. */
-export async function passkeyAssert(credentialId: string, challenge: Hex): Promise<PasskeyAssertion> {
+export async function passkeyAssert(credentialId: string, challenge: Hex, prf?: PrfRequest): Promise<PasskeyAssertion> {
   const credential = (await navigator.credentials.get({
-    publicKey: { ...rpIdField(), challenge: new Uint8Array(hexToBytes(challenge)), allowCredentials: [{ type: "public-key", id: fromB64url(credentialId) }], userVerification: "required" },
+    publicKey: {
+      ...rpIdField(),
+      challenge: new Uint8Array(hexToBytes(challenge)),
+      allowCredentials: [{ type: "public-key", id: fromB64url(credentialId) }],
+      userVerification: "required",
+      // Same ceremony, same prompt: also evaluate PRF so the caller need not ask for the passkey again.
+      ...(prf ? { extensions: { prf: { eval: { first: prf.salt } } } as AuthenticationExtensionsClientInputs } : {}),
+    },
   })) as PublicKeyCredential | null;
   if (!credential) throw new Error("Passkey signature was cancelled.");
+  if (prf) deliverPrf(credential, prf);
   const response = credential.response as AuthenticatorAssertionResponse;
   const { r, s } = derToRS(new Uint8Array(response.signature));
   return {

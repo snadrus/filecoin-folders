@@ -2,7 +2,7 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 import { Keysmith, defaultGroupKeyId } from "fil-folders/private";
 import { parseDatasetRequestMetadata } from "../sponsor/private-dataset.js";
 import { privateCreateMetadata } from "../src/private/private-volume.js";
-import { NO_PRF_MESSAGE, PRF_SALT, knownPasskeyOwner, lockPasskeyOwners, ownerKeyFromPrf, passkeyPrivateSigner, unlockPasskeyOwner, isNoPrfError, PRIVATE_FALLBACK_NOTICE } from "../src/private/key-source.js";
+import { prfForPasskey, passkeyOwnerUnlocked, NO_PRF_MESSAGE, PRF_SALT, knownPasskeyOwner, lockPasskeyOwners, ownerKeyFromPrf, passkeyPrivateSigner, unlockPasskeyOwner, isNoPrfError, PRIVATE_FALLBACK_NOTICE } from "../src/private/key-source.js";
 
 const credentialId = "AQIDBA";
 const prf = (seed: number) => new Uint8Array(32).fill(seed);
@@ -81,3 +81,30 @@ describe("private-folder key from a passkey (PRF)", () => {
     expect(isNoPrfError("nope")).toBe(false);
     expect(PRIVATE_FALLBACK_NOTICE).toMatch(/public/);
   });
+
+describe("PRF piggybacked on another ceremony of the same passkey", () => {
+  beforeEach(() => {
+    localStorage.clear();
+    lockPasskeyOwners();
+  });
+
+  it("primes the private-folder key so the unlock needs no prompt of its own", async () => {
+    const request = prfForPasskey();
+    expect(request.salt).toEqual(PRF_SALT);
+    request.onResult(prf(7), credentialId);
+    expect(passkeyOwnerUnlocked(credentialId)).toBe(true);
+    const get = vi.fn(async () => {
+      throw new Error("must not prompt");
+    });
+    const account = await unlockPasskeyOwner({ credentialId, get });
+    expect(get).not.toHaveBeenCalled();
+    expect(account.address).toBe(knownPasskeyOwner(credentialId));
+    lockPasskeyOwners();
+    expect((await unlockPasskeyOwner({ credentialId, get: fakeGet(prf(7)) })).address).toBe(account.address);
+  });
+
+  it("ignores a short PRF output (the later unlock still prompts)", () => {
+    prfForPasskey().onResult(new Uint8Array(8), credentialId);
+    expect(passkeyOwnerUnlocked(credentialId)).toBe(false);
+  });
+});
