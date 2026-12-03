@@ -1,7 +1,7 @@
 // Demo-video dry run on LIVE ProvenStorage (Calibration + Stripe TEST only): account, pay, private dataset, upload, ProvenPen,
 // rename, move, share, public dataset. Each step is verified on chain / after reload. Spends test funds only.
 // DEMO_MODE=mock runs the post-onboarding steps against the local mock build (no spend, no chain checks).
-import { chmodSync, writeFileSync } from "node:fs";
+import { chmodSync, copyFileSync, existsSync, writeFileSync } from "node:fs";
 import { chromium, type BrowserContext, type Page } from "@playwright/test";
 import { payOnPage } from "./support/stripe-pay.js";
 
@@ -82,7 +82,10 @@ let sessionId = "";
 const status0 = MOCK ? null : await (await fetch(`${WORKER}/status`, { headers: { "user-agent": "Mozilla/5.0" } })).json();
 if (status0) say(`sponsor funds ${status0.funds?.level} usdfc=${status0.funds?.usdfc} pool.ready=${status0.pool?.ready}`);
 
-const RESUME = process.env.DEMO_RESUME || ""; // path of a saved demo-check credential: reuse that account (skips 1-3)
+// One shared test account is reused by default (a fresh run is a fresh first purchase, ~4.55 USDFC stranded in a passkey-owned
+// account). DEMO_RESUME=<path> picks another saved credential; DEMO_FRESH=1 buys a new account, which becomes the shared one.
+const SHARED_CRED = "/home/box/.secrets/bots/fil-gasless/webauthn/demo-check-shared.credential.json";
+const RESUME = process.env.DEMO_RESUME || (process.env.DEMO_FRESH !== "1" && existsSync(SHARED_CRED) ? SHARED_CRED : ""); // saved credential: reuse that account (skips 1-3)
 const payerFromStorage = (p: Page) =>
   p.evaluate(() => {
     for (const key of Object.keys(localStorage)) {
@@ -189,6 +192,8 @@ try {
       const creds = await cdp.send("WebAuthn.getCredentials", { authenticatorId });
       writeFileSync(CRED, JSON.stringify({ authenticatorId, rpId: "provenstorage.scionbase.ai", credentials: creds.credentials }));
       chmodSync(CRED, 0o600);
+      copyFileSync(CRED, SHARED_CRED);
+      chmodSync(SHARED_CRED, 0o600);
       return `button "${label}"; pay button: ${(await page.getByTestId("fix-payments").first().innerText()).trim()}`;
     }, (v) => String(v));
     // 2. Stripe.

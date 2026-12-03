@@ -23,6 +23,11 @@ SPONSOR_POOL_SEED_USDFC = "1"
 SPONSOR_POOL_MIN_RUNWAY_DAYS = "45"
 SPONSOR_POOL_TOPUP_MONTHS = "3"
 SPONSOR_POOL_MAX_AGE_DAYS = "90"
+# Calibration only (network-route.ts): throwaway test accounts need less pre-paid runway and retire sooner. Mainnet keeps the values above.
+# One month of runway per spare instead of three saves ~2 USDFC per spare/first purchase; this is background pool care, never on the payment-to-usable path.
+CAL_SPONSOR_POOL_MIN_RUNWAY_DAYS = "20"
+CAL_SPONSOR_POOL_TOPUP_MONTHS = "1"
+CAL_SPONSOR_POOL_MAX_AGE_DAYS = "14"
 # Low-balance emails (cron, both networks). Destination must be verified on Email Routing (see docs/sponsor-alerts.md).
 SPONSOR_ALERT_TO = "snadrus@gmail.com"
 SPONSOR_ALERT_FROM = "sponsor@scionbase.ai"
@@ -32,7 +37,7 @@ SPONSOR_ALERT_FIL_CRITICAL_FIL = "0.06"
 SPONSOR_ALERT_MIN_RUNWAY_DAYS = "45"
 SPONSOR_ALERT_CRITICAL_RUNWAY_DAYS = "7"
 SPONSOR_ALERT_REMINDER_HOURS = "24"
-SPONSOR_SWEEP_ACCOUNTS = "0x2CcbFfB44b410BDa7Fcb7708d1649bA2887370d2"
+SPONSOR_SWEEP_ACCOUNTS = "0x2CcbFfB44b410BDa7Fcb7708d1649bA2887370d2,0x006cF65C5E8e270F6f9FFD519796399a6d64c861,0x46AEfe68d84eDB09Db9a856fBe5A3c98fE56E3e4,0xbF7B321912185630b14fd50005EA25923132A529"
 SPONSOR_ALLOWED_ORIGINS = "https://cal.scionbase.ai/,http://localhost"
 # v2 beacon factory (Calibration, 2026-11-26). Beacon owner is Andy's Ledger 0xD62bD538bcEaB1284950E513f6Da796dD790642a after recover.ts --hand-beacon (never the f1 masked-ID). Upgrades: docs/beacon-upgrade.md.
 SPONSOR_FACTORY_LEGACY = "0xCBb99E41C173B06D15212A135ba9F46AAB19DEE5"

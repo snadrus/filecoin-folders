@@ -9,8 +9,12 @@ const OUT = process.env.LIVE_E2E_OUT || "/workspace/fil-gasless/live";
 const SITE = "https://cal.scionbase.ai";
 const PURCHASE_USD = 5;
 // Virtual passkey credentials are keys: they live under the bot secrets dir, never in /workspace.
-const CRED_FILE = process.env.LIVE_E2E_CRED || `/home/box/.secrets/bots/fil-gasless/webauthn/live-e2e-${OUT.split("/").pop()}.credential.json`;
-const RESUME = process.env.LIVE_E2E_RESUME === "1" || process.argv.includes("--resume");
+// One shared Calibration test account is reused by default: a fresh run is a fresh first purchase (~4.55 USDFC stranded in a
+// passkey-owned account). Set LIVE_E2E_FRESH=1 to buy a new account on purpose; it then becomes the shared one.
+const SHARED_CRED = "/home/box/.secrets/bots/fil-gasless/webauthn/live-e2e-shared.credential.json";
+const FRESH = process.env.LIVE_E2E_FRESH === "1";
+const CRED_FILE = process.env.LIVE_E2E_CRED || SHARED_CRED;
+const RESUME = process.env.LIVE_E2E_RESUME === "1" || process.argv.includes("--resume") || (!FRESH && !process.env.LIVE_E2E_CRED && existsSync(SHARED_CRED));
 const WORKER = "https://fast-cal.scionbase.ai";
 const RPC = "https://api.calibration.node.glif.io/rpc/v1";
 if (new URL(SITE).hostname !== "cal.scionbase.ai" || new URL(WORKER).hostname !== "fast-cal.scionbase.ai") {

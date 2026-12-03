@@ -34,7 +34,14 @@ export function networkEnv(env: Record<string, string | undefined>, network: Spo
       STRIPE_LIVE_WEBHOOK_SECRET: _liveWhsec,
       ...rest
     } = env;
-    return { ...rest, SPONSOR_NETWORK: "calibration" };
+    // Calibration-only pool-care tuning (CAL_SPONSOR_POOL_*): test accounts are throwaway, so spares carry a smaller runway
+    // and retire sooner. Mainnet never reads these (its branch below ignores the CAL_ prefix).
+    const calOverrides = Object.fromEntries(
+      Object.entries(env)
+        .filter(([key, value]) => /^CAL_SPONSOR_POOL_(MIN_RUNWAY_DAYS|TOPUP_MONTHS|MAX_AGE_DAYS)$/.test(key) && value !== undefined && value !== "")
+        .map(([key, value]) => [key.slice("CAL_".length), value]),
+    );
+    return { ...rest, ...calOverrides, SPONSOR_NETWORK: "calibration" };
   }
   return {
     SPONSOR_NETWORK: "mainnet",

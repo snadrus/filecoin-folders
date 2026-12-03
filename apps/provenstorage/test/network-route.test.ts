@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { sponsorNetworkForRequest, sponsorPathForRequest } from "../sponsor/network-route.js";
+import { networkEnv, sponsorNetworkForRequest, sponsorPathForRequest } from "../sponsor/network-route.js";
 
 describe("sponsorNetworkForRequest", () => {
   it("keeps /mainnet as a mainnet alias on fast.scionbase.ai and maps cal hosts to Calibration", () => {
@@ -10,5 +10,28 @@ describe("sponsorNetworkForRequest", () => {
     expect(sponsorNetworkForRequest(new URL("https://fast-cal.scionbase.ai/health"))).toBe("calibration");
     expect(sponsorNetworkForRequest(new URL("https://fast-cal.scionbase.ai/mainnet/health"))).toBe("calibration");
     expect(sponsorPathForRequest(new URL("https://fast-cal.scionbase.ai/mainnet/health"))).toBe("/mainnet/health");
+  });
+});
+
+describe("networkEnv pool care", () => {
+  const env = {
+    SPONSOR_POOL_MIN_RUNWAY_DAYS: "45",
+    SPONSOR_POOL_TOPUP_MONTHS: "3",
+    SPONSOR_POOL_MAX_AGE_DAYS: "90",
+    CAL_SPONSOR_POOL_MIN_RUNWAY_DAYS: "20",
+    CAL_SPONSOR_POOL_TOPUP_MONTHS: "1",
+    CAL_SPONSOR_POOL_MAX_AGE_DAYS: "14",
+  };
+  it("applies the CAL_ overrides on Calibration only", () => {
+    const cal = networkEnv(env, "calibration");
+    expect(cal.SPONSOR_POOL_TOPUP_MONTHS).toBe("1");
+    expect(cal.SPONSOR_POOL_MIN_RUNWAY_DAYS).toBe("20");
+    expect(cal.SPONSOR_POOL_MAX_AGE_DAYS).toBe("14");
+  });
+  it("leaves mainnet on the base pool-care values", () => {
+    const main = networkEnv(env, "mainnet");
+    expect(main.SPONSOR_POOL_TOPUP_MONTHS).toBe("3");
+    expect(main.SPONSOR_POOL_MIN_RUNWAY_DAYS).toBe("45");
+    expect(main.SPONSOR_POOL_MAX_AGE_DAYS).toBe("90");
   });
 });
