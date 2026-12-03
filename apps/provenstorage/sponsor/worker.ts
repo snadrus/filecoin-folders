@@ -98,7 +98,7 @@ export class SponsorDO extends DurableObject<Env> {
     const state = this.core.state;
     const pending = Object.values(state.credits).some((credit) => credit.status === "pending");
     const landing = Object.values(state.credits).some((credit) => credit.status === "done" && credit.finality === "sent");
-    const size = this.core.config.pool?.size ?? 0;
+    const size = this.core.poolTarget();
     const factory = this.core.config.factory;
     const legacy = this.core.config.legacyFactory;
     const currentReady = Object.values(state.pool).filter((entry) => {
@@ -109,7 +109,7 @@ export class SponsorDO extends DurableObject<Env> {
     const ready = !legacy && !Object.values(state.pool).some((entry) => entry.factory)
       ? Object.values(state.pool).filter((entry) => entry.status === "ready" || entry.status === "seeding").length
       : currentReady;
-    return pending || landing || ready < size || needsClassify || this.core.hasRetryableFailedCredits();
+    return pending || landing || ready < size || needsClassify || this.core.hasRetryableFailedCredits() || (this.core.config.pool?.preregLive === true && this.core.poolShort());
   }
 
   /** Keep an alarm armed while there is background work (pending credits or a short pool). */

@@ -59,4 +59,12 @@ describe("warm pool size per network", () => {
     expect(networkEnv(env, "calibration").SPONSOR_POOL_SIZE).toBe("2");
     expect(networkEnv(env, "mainnet").SPONSOR_POOL_SIZE).toBe("2");
   });
+  it("the pre-registered pool gate is off by default on Calibration and never reaches mainnet", () => {
+    expect(value("SPONSOR_POOL_SIZE_PREREG")).toBe("5");
+    expect(value("SPONSOR_POOL_PREREG_LIVE")).toBe("0");
+    const env = { SPONSOR_POOL_SIZE: "2", SPONSOR_POOL_SIZE_MAINNET: "2", SPONSOR_POOL_SIZE_PREREG: "5", SPONSOR_POOL_PREREG_LIVE: "1" };
+    const main = networkEnv(env, "mainnet");
+    expect(main.SPONSOR_POOL_SIZE_PREREG).toBeUndefined();
+    expect(main.SPONSOR_POOL_PREREG_LIVE).toBeUndefined();
+  });
 });

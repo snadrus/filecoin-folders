@@ -185,7 +185,7 @@ describe("sponsor server (fake chain)", () => {
   let close: (() => void) | undefined;
   afterEach(() => close?.());
 
-  async function start(opts: { sponsorKey?: Hex; pool?: number; secretKey?: string; webhookSecret?: string; network?: "calibration" | "mainnet"; fetch?: typeof fetch; noStripe?: boolean; poolCare?: { minRunwayDays?: number; topUpMonths?: number; maxAgeDays?: number }; alerts?: AlertThresholds; sendEmail?: false } = {}) {
+  async function start(opts: { sponsorKey?: Hex; pool?: number; preregSize?: number; preregLive?: boolean; secretKey?: string; webhookSecret?: string; network?: "calibration" | "mainnet"; fetch?: typeof fetch; noStripe?: boolean; poolCare?: { minRunwayDays?: number; topUpMonths?: number; maxAgeDays?: number }; alerts?: AlertThresholds; sendEmail?: false } = {}) {
     const network = opts.network ?? "calibration";
     const chainId = network === "mainnet" ? 314 : CHAIN_ID;
     const webhookSecret = opts.webhookSecret ?? (network === "mainnet" ? "whsec_live_local" : WHSEC);
@@ -293,7 +293,7 @@ describe("sponsor server (fake chain)", () => {
         providerId: 2n,
         registry: REGISTRY,
         contracts: { pay: getAddress("0x0000000000000000000000000000000000000001"), usdfc: getAddress("0x0000000000000000000000000000000000000002"), fwss: getAddress("0x0000000000000000000000000000000000000003"), pdp: getAddress("0x0000000000000000000000000000000000000004") },
-        pool: { size: opts.pool ?? 0, seedUsdfc: "1" },
+        pool: { size: opts.pool ?? 0, seedUsdfc: "1", ...(opts.preregSize ? { preregSize: opts.preregSize } : {}), preregLive: opts.preregLive ?? false },
         poolCare: { minRunwayDays: 0, topUpMonths: 3, maxAgeDays: 0, ...opts.poolCare },
         alerts: opts.alerts,
         stripe: opts.noStripe
@@ -827,6 +827,48 @@ describe("sponsor server (fake chain)", () => {
     expect(refund.body).toContain("payment_intent=pi_cs_test_late");
     expect(refund.key).toBe("refund-cs_test_late");
     expect(await sponsor.retryAwaiting()).toMatchObject({ refunded: [], retried: [] }); // once
+  });
+
+  describe("pre-registered pool gate (target 5 only once spares can carry a pre-registered key)", () => {
+    const readyCount = (h: { sponsor: { state: { pool: Record<string, { status: string }> } } }) => Object.values(h.sponsor.state.pool).filter((e) => e.status === "ready").length;
+    it("stays at the base target until preregLive is set", async () => {
+      const h = await start({ pool: 2, preregSize: 5, preregLive: false, sponsorKey: generatePrivateKey() });
+      expect(h.sponsor.poolTarget()).toBe(2);
+      await h.sponsor.refillPool();
+      expect(readyCount(h)).toBe(2);
+      expect((await h.get("/pool")).json).toMatchObject({ counts: { target: 2 } });
+    });
+    it("live + upgrade works: retires spares without a pre-registered key first, then fills to 5", async () => {
+      const h = await start({ pool: 2, preregSize: 5, preregLive: false, sponsorKey: generatePrivateKey() });
+      await h.sponsor.refillPool();
+      const old = Object.values(h.sponsor.state.pool).filter((e) => e.status === "ready");
+      expect(old).toHaveLength(2);
+      for (const e of old) (e as { poolSession?: { installed?: string } }).poolSession = { ...(e as never as { poolSession: object }).poolSession, installed: "parked" } as never;
+      h.sponsor.config.pool!.preregLive = true; // operator flips the gate once the upgrade is live
+      expect(h.sponsor.poolTarget()).toBe(5);
+      await h.sponsor.refillPool();
+      const ready = Object.values(h.sponsor.state.pool).filter((e) => e.status === "ready");
+      expect(ready).toHaveLength(5);
+      expect(ready.every((e) => e.poolSession?.installed === "skr")).toBe(true);
+      for (const e of old) expect(h.sponsor.state.pool[e.account]!.status).toMatch(/retired|trimming/);
+    });
+    it("live but the upgrade is not really there: one probe build, nothing retired, stays at the base target", async () => {
+      const h = await start({ pool: 2, preregSize: 5, preregLive: false, sponsorKey: generatePrivateKey() });
+      await h.sponsor.refillPool();
+      const old = Object.values(h.sponsor.state.pool).filter((e) => e.status === "ready").map((e) => e.account);
+      const relay = h.relayer.relay.bind(h.relayer);
+      h.relayer.relay = (async (call: { label: string }) => {
+        if (call.label.startsWith("installPoolSession")) throw new Error("function not found");
+        return relay(call as never);
+      }) as never;
+      for (const a of old) h.sponsor.state.pool[a]!.poolSession = { ...h.sponsor.state.pool[a]!.poolSession!, installed: "parked" };
+      h.sponsor.config.pool!.preregLive = true;
+      await h.sponsor.refillPool();
+      await h.sponsor.refillPool();
+      expect(old.every((a) => h.sponsor.state.pool[a]!.status === "ready")).toBe(true);
+      expect(h.sponsor.poolTarget()).toBe(2);
+      expect(Object.keys(h.sponsor.state.pool)).toHaveLength(3); // exactly one probe, not a loop
+    });
   });
 
   describe("automatic retry of paid credits that ended failed", () => {

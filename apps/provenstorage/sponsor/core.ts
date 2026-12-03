@@ -120,7 +120,11 @@ export interface SponsorConfig {
   contracts: { pay: Address; usdfc: Address; fwss: Address; pdp: Address; skr?: Address };
   pricing?: Pricing;
   /** Warm pool: ready accounts to keep (0 disables) and the USDFC each holds. */
-  pool?: { size: number; seedUsdfc: string };
+  /**
+   * size: warm-pool target. preregSize/preregLive: the larger target that applies only once spares can carry a session key
+   * pre-registered on chain (installPoolSession, the V3 upgrade) AND the operator sets preregLive; until then `size` rules.
+   */
+  pool?: { size: number; seedUsdfc: string; preregSize?: number; preregLive?: boolean };
   /** Top up or retire stale unassigned spares (cron, both networks). */
   poolCare?: PoolCareConfig;
   /** Low-balance emails from the cron (both networks). Absent or enabled=false disables sending. */
@@ -348,7 +352,12 @@ export function configFromEnv(env: Record<string, string | undefined>, opts: { s
       ...(contracts.sessionKeyRegistry?.address ? { skr: getAddress(contracts.sessionKeyRegistry.address) } : {}),
     },
     pricing: pricingFromEnv(env),
-    pool: { size: Number(env.SPONSOR_POOL_SIZE ?? 2), seedUsdfc: env.SPONSOR_POOL_SEED_USDFC ?? "1" },
+    pool: {
+      size: Number(env.SPONSOR_POOL_SIZE ?? 2),
+      seedUsdfc: env.SPONSOR_POOL_SEED_USDFC ?? "1",
+      ...(env.SPONSOR_POOL_SIZE_PREREG ? { preregSize: Number(env.SPONSOR_POOL_SIZE_PREREG) } : {}),
+      preregLive: env.SPONSOR_POOL_PREREG_LIVE === "1",
+    },
     poolCare: poolCareFromEnv(env),
     minSponsorFil: env.SPONSOR_MIN_FIL ?? "0.005",
     lowFil: env.SPONSOR_LOW_FIL ?? "0.05",
@@ -365,7 +374,7 @@ export function configFromEnv(env: Record<string, string | undefined>, opts: { s
     gasLimits: limitsFromEnv(env),
   };
   config.alerts = alertThresholdsFromEnv(env, {
-    poolSize: config.pool?.size ?? 0,
+    poolSize: Math.max(config.pool?.size ?? 0, config.pool?.preregLive ? (config.pool?.preregSize ?? 0) : 0),
     seedUsdfc: config.pool?.seedUsdfc ?? "1",
     care: config.poolCare ?? { minRunwayDays: 45, topUpMonths: 3, maxAgeDays: 90 },
     pricing: config.pricing!,
@@ -436,7 +445,18 @@ function randomHex(bytes: number): string {
 export function createSponsorCore(config: SponsorConfig, deps: SponsorDeps = {}) {
   validateConfig(config);
   const pricing = config.pricing ?? DEFAULT_PRICING;
-  const poolSize = config.pool?.size ?? 0;
+  const baseSize = config.pool?.size ?? 0;
+  const preregSize = config.pool?.preregSize ?? 0;
+  /** In-memory: a probe build did not come out pre-registered, so the larger target is off until this time. */
+  let preregFallbackUntil = 0;
+  /** The bigger, pre-registered-only pool applies only when configured live, larger than the base, and not in fallback. */
+  const preregActive = () => Boolean(config.pool?.preregLive) && preregSize > baseSize && now() >= preregFallbackUntil;
+  /** Fewer counting spares than the target (sync; keeps the Durable Object alarm armed while the gate retires/fills). */
+  const poolShort = () => Object.values(state.pool).filter(countsToTarget).length < poolTarget() || (preregActive() && Object.values(state.pool).some((e) => e.status === "ready" && hasPrivateSpareDataset(e) && !isPrereg(e)));
+  const poolTarget = () => (preregActive() ? preregSize : baseSize);
+  const isPrereg = (entry: PoolEntry) => entry.poolSession?.installed === "skr";
+  /** Whether a spare counts toward the target: all do, except under the pre-registered gate where only keyed ones do. */
+  const countsToTarget = (entry: PoolEntry) => entry.status === "seeding" || (hasPrivateSpareDataset(entry) && (!preregActive() || isPrereg(entry)));
   const seed = parseUnits(config.pool?.seedUsdfc ?? "1", 18);
   const now = deps.now ?? (() => Date.now());
   const pub = deps.pub ?? publicClient({ network: config.network, rpc: deps.rpc });
@@ -661,7 +681,7 @@ export function createSponsorCore(config: SponsorConfig, deps: SponsorDeps = {})
     return out;
   }
 
-  async function buildPooled(): Promise<void> {
+  async function buildPooled(): Promise<PoolEntry> {
     const salt = BigInt(`0x${randomHex(8)}`);
     const sessionExpiry = BigInt(Math.floor(Date.now() / 1000)) + ACCOUNT_TTL_SEC;
     const account = getAddress((await pub.readContract({ address: config.factory, abi: lockedFactoryAbi, functionName: "predict", args: [ZERO_ADDRESS, ZERO32, ZERO32, salt, sessionExpiry] })) as Address);
@@ -682,6 +702,7 @@ export function createSponsorCore(config: SponsorConfig, deps: SponsorDeps = {})
     } finally {
       save();
     }
+    return entry;
   }
 
 
@@ -740,7 +761,7 @@ export function createSponsorCore(config: SponsorConfig, deps: SponsorDeps = {})
    * `max` caps builds per call (the Worker's alarm stays well inside its wall-time limit and re-arms).
    */
   function refillPool(opts: { max?: number } = {}): Promise<void> {
-    if (!poolSize) return Promise.resolve();
+    if (!poolTarget()) return Promise.resolve();
     // Clear the latch in `.finally` (async) so a no-op run cannot leave it set.
     refilling ??= (async () => {
       try {
@@ -751,7 +772,24 @@ export function createSponsorCore(config: SponsorConfig, deps: SponsorDeps = {})
           console.warn("[sponsor] pool refill paused: recent build failures");
           return;
         }
-        while ((await poolOnCurrentFactory("ready", "seeding")).filter((entry) => entry.status === "seeding" || hasPrivateSpareDataset(entry)).length < poolSize && built < (opts.max ?? Infinity)) {
+        // Pre-registered gate: build ONE keyed spare first. If it is not pre-registered the upgrade is not really live: fall back
+        // to the base target for 6 h without retiring anything. Once a keyed spare exists, retire the rest, then fill up.
+        if (preregActive()) {
+          const keyed = (await poolOnCurrentFactory("ready")).filter((entry) => hasPrivateSpareDataset(entry) && isPrereg(entry));
+          if (!keyed.length) {
+            const funds = await sponsorFunds();
+            if (funds.usdfc < pendingUsdfc() + seed || funds.fil < minFil() * 2n) return;
+            const probe = await buildPooled();
+            built += 1;
+            if (!isPrereg(probe)) {
+              preregFallbackUntil = now() + 6 * 3600_000;
+              console.warn("[sponsor] pool: new spare is not pre-registered; staying at the base pool target");
+              return;
+            }
+          }
+          await trimPool();
+        }
+        while ((await poolOnCurrentFactory("ready", "seeding")).filter(countsToTarget).length < poolTarget() && built < (opts.max ?? Infinity)) {
           // Keep owed credits whole: build only with USDFC to spare for the seed, and FIL above the gas reserve.
           const funds = await sponsorFunds();
           if (funds.usdfc < pendingUsdfc() + seed || funds.fil < minFil() * 2n) {
@@ -2206,7 +2244,10 @@ export function createSponsorCore(config: SponsorConfig, deps: SponsorDeps = {})
     const currentSet = new Set(current.map((entry) => entry.account));
     const stale = Object.values(state.pool).filter((entry) => entry.status === "ready" && !currentSet.has(entry.account));
     // Public leftover spares are retired by maintainPoolSpares; only private-ready accounts count toward the target.
-    const excess = current.filter((entry) => hasPrivateSpareDataset(entry)).slice(Math.max(0, poolSize));
+    const privateSpares = current.filter((entry) => hasPrivateSpareDataset(entry));
+    // Pre-registered gate: once a keyed spare is ready, spares without a pre-registered key are retired first.
+    const unkeyed = preregActive() && privateSpares.some(isPrereg) ? privateSpares.filter((entry) => !isPrereg(entry)) : [];
+    const excess = [...unkeyed, ...privateSpares.filter((entry) => !unkeyed.includes(entry) && (!preregActive() || isPrereg(entry))).slice(Math.max(0, poolTarget()))];
     const victims = [...stale, ...excess].filter((entry) => entry.status === "ready" && !assigningNow.has(entry.account));
     for (const entry of victims) {
       entry.status = "trimming";
@@ -2485,7 +2526,7 @@ export function createSponsorCore(config: SponsorConfig, deps: SponsorDeps = {})
   const poolCare: PoolCareConfig = { ...DEFAULT_POOL_CARE, ...config.poolCare };
   const alertsCfg: AlertThresholds | undefined = config.alerts?.enabled ? config.alerts : undefined;
   const usdfcNeed = usdfcReserveNeed({
-    poolSize,
+    poolSize: Math.max(baseSize, config.pool?.preregLive ? preregSize : 0),
     seedUsdfc: config.pool?.seedUsdfc ?? "1",
     topUpMonths: poolCare.topUpMonths,
     pricing,
@@ -2948,7 +2989,7 @@ export function createSponsorCore(config: SponsorConfig, deps: SponsorDeps = {})
     if (st.funds.level === "low") warnings.push(`sponsor wallet low: ${st.funds.fil} FIL / ${st.funds.usdfc} USDFC`);
     if (st.funds.level === "empty") warnings.push(`sponsor wallet empty: card checkout paused (${st.funds.fil} FIL / ${st.funds.usdfc} USDFC, ${st.funds.owedUsdfc} USDFC owed)`);
     if (st.funds.level === "unknown") warnings.push("sponsor balance unreadable (RPC)");
-    if (poolSize && !poolStatus().counts.ready) warnings.push("warm pool empty: purchases use on-demand creation");
+    if (poolTarget() && !poolStatus().counts.ready) warnings.push("warm pool empty: purchases use on-demand creation");
     if (st.credits["awaiting-funds"]) warnings.push(`${st.credits["awaiting-funds"]} paid credit(s) awaiting sponsor funds`);
     const alertLevel = (st.alerts as { level?: string } | undefined)?.level;
     if (alertLevel === "warn" || alertLevel === "critical") {
@@ -2971,7 +3012,7 @@ export function createSponsorCore(config: SponsorConfig, deps: SponsorDeps = {})
   }
 
   function poolStatus() {
-    const counts: Record<string, number> = { target: poolSize };
+    const counts: Record<string, number> = { target: poolTarget() };
     for (const entry of Object.values(state.pool)) counts[entry.status] = (counts[entry.status] ?? 0) + 1;
     return {
       counts,
@@ -3048,7 +3089,7 @@ export function createSponsorCore(config: SponsorConfig, deps: SponsorDeps = {})
   // Resume credits interrupted by a restart only if nothing was sent yet (never resend).
   for (const [id, credit] of Object.entries(state.credits)) if (credit.status === "pending" && !credit.hashes?.length) void queueCredit(id);
 
-  return { handle, state, relayer, pub, config, pricing, onStripeEvent, refillPool, sweepDeferred, retryAwaiting, retryFailedCredits, hasRetryableFailedCredits, trimPool, reconcileAssigning, checkHandoverFinality, maintainPoolSpares, checkBalanceAlerts, cronTick, status, poolStatus, settled: async () => { await creditQueue; await Promise.all([...executeSettlements]); } };
+  return { handle, state, relayer, pub, config, pricing, onStripeEvent, refillPool, sweepDeferred, retryAwaiting, retryFailedCredits, hasRetryableFailedCredits, poolTarget, poolShort, trimPool, reconcileAssigning, checkHandoverFinality, maintainPoolSpares, checkBalanceAlerts, cronTick, status, poolStatus, settled: async () => { await creditQueue; await Promise.all([...executeSettlements]); } };
 }
 
 export type SponsorCore = ReturnType<typeof createSponsorCore>;
