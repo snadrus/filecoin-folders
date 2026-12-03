@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { MemoryRegistry, MemoryStorage, createSynapseStorage, decodeCar, encodeCar, openVolume, readCarRoots } from "../src/index.js";
+import { ADD_FUNDS_MARGIN_EPOCHS, MemoryRegistry, MemoryStorage, createSynapseStorage, decodeCar, encodeCar, openVolume, readCarRoots } from "../src/index.js";
 import { text } from "./helpers.js";
 
 const owner = "0xf39Fd6e51aad88F6F4ce6aB8827279cffFb92266" as const;
@@ -52,6 +52,7 @@ describe("synapse copies and funding quote", () => {
   it("quotes the real piece and keeps a confirmed copy when the other provider fails", async () => {
     const notices: unknown[] = [];
     let prepared: bigint[] = [];
+    let margins: unknown[] = [];
     let uploadedWith: unknown;
     const synapse = {
       storage: {
@@ -61,7 +62,8 @@ describe("synapse copies and funding quote", () => {
         async createContexts() {
           return [{ provider: { id: 2n, pdp: { serviceURL: "https://b.example" } }, dataSetId: 10n }];
         },
-        async prepare(options: { dataSize: bigint }) {
+        async prepare(options: { dataSize: bigint; bufferEpochs?: bigint }) {
+          margins.push(options.bufferEpochs);
           // Same arithmetic shape as synapse-core calculateAdditionalLockupRequired.
           const currentDataSetSize = 10n;
           void (currentDataSetSize + options.dataSize);
@@ -88,6 +90,7 @@ describe("synapse copies and funding quote", () => {
     const storage = createSynapseStorage(synapse, { dataSetId: 9n, onReplication: (notice) => notices.push(JSON.parse(JSON.stringify(notice))) });
     const stored = await storage.put(new Uint8Array([1, 2, 3, 4]));
     expect(prepared).toEqual([4n]);
+    expect(margins).toEqual([ADD_FUNDS_MARGIN_EPOCHS]); // funds and lockup are checked with margin before the add
     expect(stored.pieceCid).toBe("bafybei");
     const last = notices.at(-1) as { phase: string; providers: { providerId: string; confirmed?: boolean; rejected?: boolean; transactionHash?: string }[] };
     expect(last.phase).toBe("complete");

@@ -25,6 +25,7 @@ import {
   isSessionPermissionError,
   paymentsReady,
   saveSession,
+  SESSION_ADD_MIN_SEC,
   sessionGateFromExpiries,
   sessionKeyNeedsRefresh,
   sessionUsable,
@@ -88,6 +89,13 @@ describe("onboarding choices", () => {
     expect(sessionGateFromExpiries([], now)).toBe("expired");
     // Refresh only a key that is registered but about to expire; a key not registered yet is waited for, not refreshed.
     expect(sessionKeyNeedsRefresh([margin, margin, margin, margin, margin], now)).toBe(true);
+    // Curio contract (t252u): less than 2 h of key life refreshes before an add, 2 h and more does not.
+    const twoHours = BigInt(SESSION_ADD_MIN_SEC);
+    expect(SESSION_ADD_MIN_SEC).toBe(7200);
+    expect(sessionKeyNeedsRefresh([now + 3600n, ok, ok, ok, ok], now)).toBe(true);
+    expect(sessionKeyNeedsRefresh([now + twoHours, ok, ok, ok, ok], now)).toBe(true);
+    expect(sessionKeyNeedsRefresh([now + twoHours + 1n, now + twoHours + 1n, now + twoHours + 1n, now + twoHours + 1n, now + twoHours + 1n], now)).toBe(false);
+    expect(sessionGateFromExpiries([now + 3600n, ok, ok, ok, ok], now)).toBe("soon"); // drive still opens; only an add refreshes first
     expect(sessionKeyNeedsRefresh([ok, ok, ok, ok, ok], now)).toBe(false);
     expect(sessionKeyNeedsRefresh([0n, 0n, 0n, 0n, 0n], now)).toBe(false);
     expect(sessionKeyNeedsRefresh([ok, 0n, ok, ok, ok], now)).toBe(false);

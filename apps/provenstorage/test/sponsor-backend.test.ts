@@ -13,7 +13,7 @@ import { isPoolPlaceholderMetadata, parseDatasetRequestMetadata, poolPrivateMeta
 import { folderRegistryV2Abi } from "fil-folders";
 import { lockedAccountAbi, lockedFactoryAbi } from "../src/sponsored-abi.js";
 import { assertLivemode, assertStripeMode, assertStripeObjectMode, assertStripeSecrets, stripeSignatureHeader, verifyStripeSignature } from "../sponsor/stripe.js";
-import { assertBodyMatchesNetwork, validateConfig } from "../sponsor/core.js";
+import { POOL_SESSION_MIN_SEC, assertBodyMatchesNetwork, validateConfig } from "../sponsor/core.js";
 import { DEMO_PRIMER_CHECKOUT_PATH, DEMO_PRIMER_SLUG } from "../sponsor/demo-primer.js";
 import { networkEnv, sponsorNetworkForRequest, sponsorPathForRequest } from "../sponsor/network-route.js";
 import { derToRS, encodeContractAssertion } from "../src/passkey.js";
@@ -452,6 +452,23 @@ describe("sponsor server (fake chain)", () => {
     expect(claimed.json.expiry).toBe(credit.sessionExpiry);
     expect(JSON.stringify(sponsor.state)).not.toContain(String(claimed.json.privateKey)); // never at rest in the clear after the claim
     expect((await claim(1)).status).toBe(410); // one-time
+  });
+
+  it("Curio contract: a spare whose key would have under 2 h of life gets no pre-built key, and bind does not hand one over", async () => {
+    const sponsorKey = generatePrivateKey();
+    const { sponsor, clock } = await start({ pool: 1, sponsorKey });
+    await sponsor.refillPool();
+    const [spare] = Object.values(sponsor.state.pool);
+    const left = Number(spare!.sessionExpiry) - Math.floor(clock.value / 1000);
+    expect(left).toBeGreaterThanOrEqual(POOL_SESSION_MIN_SEC); // Preprocessing registers the key with at least 2 h of headroom
+    expect(Number(spare!.poolSession!.expiry || spare!.sessionExpiry) - Math.floor(clock.value / 1000)).toBeGreaterThanOrEqual(POOL_SESSION_MIN_SEC);
+    expect(POOL_SESSION_MIN_SEC).toBe(7200);
+    clock.value += (left - 3600) * 1000; // one hour of life left
+    const second = await start({ pool: 1, sponsorKey });
+    second.clock.value += (365 * 86400 - 3600) * 1000;
+    await second.sponsor.refillPool();
+    const [late] = Object.values(second.sponsor.state.pool);
+    expect(late!.poolSession).toBeUndefined();
   });
 
   it("embedded checkout is opt-in per request: ui_mode=embedded and a client secret; hosted stays the default", async () => {

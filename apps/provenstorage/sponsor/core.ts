@@ -72,6 +72,8 @@ import { ASSIGN_GAS, assignGasLimit, isOutOfGasRevert, shouldEstimateAssignGas }
 const ZERO32 = `0x${"0".repeat(64)}` as Hex;
 const ZERO_ADDRESS = getAddress(`0x${"0".repeat(40)}`);
 const ACCOUNT_TTL_SEC = 365n * 86400n;
+/** Curio contract (Andy, t252u): a session key handed to a buyer must have at least this much validity left; the client refreshes below it too. */
+export const POOL_SESSION_MIN_SEC = 2 * 60 * 60;
 // Padded FEVM gas for prepareSession; assign uses assignGasLimit() (estimate or 500M floor).
 // A 250M cap still OOGed on Calibration 2026-11-29 (248.2M used; estimate 338.7M). Cron retried
 // the same cap, so the spare stayed unassigned and addPieces returned InvalidSignature.
@@ -680,6 +682,7 @@ export function createSponsorCore(config: SponsorConfig, deps: SponsorDeps = {})
   async function attachPoolSession(entry: PoolEntry): Promise<void> {
     if (entry.status !== "ready" && entry.status !== "seeding") return;
     if (entry.poolSession?.enc || !deps.sponsorKey) return;
+    if (Number(entry.sessionExpiry) - Math.floor(now() / 1000) < POOL_SESSION_MIN_SEC) return; // less than 2 h of key life: no pre-built key
     const wrapped = await generateWrappedPoolSession(deps.sponsorKey, entry.sessionExpiry);
     entry.poolSession = wrapped;
     save();
@@ -1160,7 +1163,8 @@ export function createSponsorCore(config: SponsorConfig, deps: SponsorDeps = {})
     const identity = parseIdentityId(credit.identity);
     if (!identity) return false;
     const expiry = credit.sessionExpiry ?? pooled.sessionExpiry;
-    if (pooled.poolSession?.address) {
+    const keyLeftSec = Number(pooled.poolSession?.expiry || pooled.sessionExpiry) - Math.floor(now() / 1000);
+    if (pooled.poolSession?.address && keyLeftSec >= POOL_SESSION_MIN_SEC) {
       credit.sessionKey = pooled.poolSession.address;
       credit.sessionExpiry = pooled.poolSession.expiry || expiry;
       if (pooled.poolSession.enc) credit.poolSessionEnc = pooled.poolSession.enc;

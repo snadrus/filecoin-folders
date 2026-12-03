@@ -31,6 +31,12 @@ export const SESSION_ORIGIN = "fifolders";
 export const SESSION_TTL_SEC = 7 * 24 * 60 * 60;
 /** Block a session-key action when any permission expires inside this window. */
 export const SESSION_RENEW_MARGIN_SEC = 5 * 60;
+/**
+ * Contract with Curio (Andy, t252u): never start an add-pieces with a session key that has less than this left.
+ * Curio retries a post-201 add (revert / lost / reorg, 1.25x gas) for a while, and every retry needs the key to be valid.
+ * Unlike {@link SESSION_RENEW_MARGIN_SEC} (drive-open gate) this only triggers a refresh before an add.
+ */
+export const SESSION_ADD_MIN_SEC = 2 * 60 * 60;
 /** Show a non-blocking renew prompt when any permission expires inside this window. */
 export const SESSION_WARN_SEC = 24 * 60 * 60;
 /** Native FIL sent to the session key so later commits pay their own gas. */
@@ -56,12 +62,13 @@ export function sessionGateFromExpiries(expiries: readonly bigint[], nowSec: big
 }
 
 /**
- * A key that is registered but has less than {@link SESSION_RENEW_MARGIN_SEC} left (well over two epochs) cannot sign an
- * add-pieces that the provider will still find valid when it lands: refresh it (a new addSessionKey) instead of waiting
- * for a registration that is already there.
+ * A key that is registered but has less than {@link SESSION_ADD_MIN_SEC} (2 h) left is refreshed (a new addSessionKey)
+ * before an add-pieces, instead of waiting for a registration that is already there. A key not registered yet is waited for.
  */
 export function sessionKeyNeedsRefresh(expiries: readonly bigint[], nowSec: bigint): boolean {
-  return expiries.length > 0 && expiries.every((expiry) => expiry > 0n) && sessionGateFromExpiries(expiries, nowSec) === "expired";
+  if (expiries.length === 0 || !expiries.every((expiry) => expiry > 0n)) return false;
+  const floor = nowSec + BigInt(SESSION_ADD_MIN_SEC);
+  return expiries.some((expiry) => expiry <= floor);
 }
 
 /** Thrown by `Synapse.create` when the session key's FWSS permissions are missing or expired. */

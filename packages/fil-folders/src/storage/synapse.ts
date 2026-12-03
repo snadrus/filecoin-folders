@@ -1,6 +1,7 @@
 import { formatUnits } from "viem";
 import { assertSupportedRuntime } from "../runtime.js";
 import type { SynapseLike } from "../types.js";
+import { payReservations, payerCostAmount, payerCostFrom, worstCaseCost, type Reservation } from "./reservations.js";
 import type { Storage } from "./types.js";
 
 /**
@@ -41,6 +42,8 @@ export interface SynapseStorageOptions {
    * private data set, from `fil-folders/private` `privateDataSetMetadata`). Merged over `source`.
    */
   dataSetMetadata?: Record<string, string>;
+  /** Pay account whose funds these adds draw on (reservation ledger key). Detected from the SDK client when omitted. */
+  account?: string;
 }
 
 export interface ReplicationProvider {
@@ -108,14 +111,44 @@ export function createSynapseStorage(synapse: SynapseLike, options: SynapseStora
         typeof extended.createContexts === "function" || typeof extended.createContext === "function"
           ? await resolveContexts(extended, options)
           : [];
-      if (contexts.length && typeof extended.prepare === "function") {
+      const account = options.account ?? accountOf(synapse);
+      const size = BigInt(bytes.byteLength);
+      // Reserve first (synchronously), then check against everything already reserved for this account, so two adds that
+      // start together cannot both pass on the same unmined Pay state. Released when the upload confirms or fails.
+      const reservation = payReservations.reserve(account, 0n, size);
+      let released = false;
+      const release = () => {
+        if (released) return;
+        released = true;
+        reservation.release();
+      };
+      const checkFunds = async (): Promise<void> => {
+        if (typeof extended.prepare !== "function") return;
+        const others = payReservations.others(account, reservation);
         // synapse-sdk 0.40 reads `dataSize`; 2.x reads `pieceSizes` (raw byte sizes) and throws without it.
-        // Pass both so either SDK computes the lockup for this upload.
-        const size = BigInt(bytes.byteLength);
-        const prepared = await extended.prepare({ context: contexts, dataSize: size, pieceSizes: [size] } as Parameters<NonNullable<typeof extended.prepare>>[0]);
-        if (prepared?.costs && prepared.costs.ready === false) {
-          throw new Error(fundingShortfall(prepared.costs, contexts.length));
+        // The combined size prices this add together with the in-flight ones.
+        const total = size + others.bytes;
+        const prepared = await extended.prepare({ context: contexts, dataSize: total, pieceSizes: [total], bufferEpochs: ADD_FUNDS_MARGIN_EPOCHS } as Parameters<NonNullable<typeof extended.prepare>>[0]);
+        if (prepared?.costs) {
+          const mine = worstCaseCost(prepared.costs as { rate?: { perEpoch?: bigint } }, ADD_FUNDS_MARGIN_EPOCHS);
+          if (!reservation.amount) reservation.update(mine);
+          // Where the SDK exposes Pay's available funds, the ledger also counts reserved dollars, not just bytes.
+          const available = await availableFundsOf(synapse);
+          if (available !== undefined && available < others.amount + reservation.amount) {
+            trace("add.funds.reserved", `others=${others.count}`);
+            throw new Error("Other saves in progress have reserved the available storage funds. Add USDFC or wait for them to finish.");
+          }
+          if (prepared.costs.ready === false) {
+            trace("add.funds.short", `others=${others.count}`);
+            throw new Error(fundingShortfall(prepared.costs, contexts.length));
+          }
         }
+      };
+      try {
+        if (contexts.length) await checkFunds();
+      } catch (error) {
+        release();
+        throw error;
       }
       const resolveEarly = Boolean(options.resolveOnAdded || putOptions?.early);
       let storedCid: string | undefined;
@@ -170,17 +203,20 @@ export function createSynapseStorage(synapse: SynapseLike, options: SynapseStora
           ? { ...(legacyOptions ?? {}), ...(pieceMetadata ? { pieceMetadata } : {}) }
           : undefined;
       // Gate only the add-pieces step: the bytes go to the provider while `beforeAdd` waits. Falls back to waiting up front.
-      const recheck = async () => {
-        if (typeof extended.prepare !== "function") return;
-        const size = BigInt(bytes.byteLength);
-        const again = await extended.prepare({ context: contexts, dataSize: size, pieceSizes: [size] } as Parameters<NonNullable<typeof extended.prepare>>[0]);
-        if (again?.costs && again.costs.ready === false) throw new Error(fundingShortfall(again.costs, contexts.length));
-      };
-      const gate = patchCommit(contexts, putOptions?.beforeAdd, contexts.length ? recheck : undefined);
+      const recheck = checkFunds;
+      const gate = patchCommit(contexts, putOptions?.beforeAdd, contexts.length ? recheck : undefined, (response) => {
+        // Curio returns the worst-case payer cost with the 201 (feature-detected; names may change): it replaces the estimate.
+        const cost = payerCostFrom(response);
+        if (cost) {
+          reservation.update(payerCostAmount(cost, ADD_FUNDS_MARGIN_EPOCHS));
+          trace("add.payerCost", "reported");
+        }
+      });
       try {
         if (gate.upfront) await gate.upfront();
         const uploading = synapse.storage.upload(contexts.length ? bytes : data, uploadOptions) as Promise<UploadReturn>;
         uploading.then(gate.unpatch, gate.unpatch);
+        uploading.then(release, release);
         if (resolveEarly && contexts.length) {
           const first = await Promise.race([uploading.then((result) => ({ result })), earlyResult.then((done) => ({ done }))]);
           if ("done" in first) {
@@ -208,6 +244,7 @@ export function createSynapseStorage(synapse: SynapseLike, options: SynapseStora
         return { pieceCid, size };
       } catch (error) {
         gate.unpatch();
+        release();
         notice.phase = notice.providers.some((provider) => provider.confirmed || provider.transactionHash) ? "pending" : "failed";
         notice.error = error instanceof Error ? error.message : "Upload failed";
         options.onReplication?.(cloneNotice(notice));
@@ -232,6 +269,13 @@ export function createSynapseStorage(synapse: SynapseLike, options: SynapseStora
     },
   };
 }
+
+/**
+ * Contract with Curio (Andy, t252u): do not overspend. Before an add, Pay funds and lockup must cover it with margin: the SDK's
+ * default buffer is 5 epochs, so ask for one hour (120 epochs of the new net rate) on top, so a concurrent spend or a Curio retry
+ * does not revert the add on lockup.
+ */
+export const ADD_FUNDS_MARGIN_EPOCHS = 120n;
 
 export function fundingShortfall(
   costs: { depositNeeded?: bigint; needsFwssMaxApproval?: boolean },
@@ -315,6 +359,8 @@ function patchCommit(
   beforeAdd?: () => Promise<void>,
   /** Runs right before the add-pieces request once the gate has waited a while; throws to stop the add. */
   recheck?: () => Promise<void>,
+  /** Sees the provider's add-pieces response (for a reported payer cost). */
+  onResponse?: (response: unknown) => void,
 ): { unpatch: () => void; upfront?: () => Promise<void> } {
   if (!beforeAdd) return { unpatch: () => undefined };
   const targets = contexts as unknown as { commit?: (...args: unknown[]) => Promise<unknown> }[];
@@ -342,6 +388,11 @@ function patchCommit(
       try {
         const out = await originals[i]!.apply(ctx, args);
         trace("add.commit.ok", providerLabel(ctx));
+        try {
+          onResponse?.(out);
+        } catch {
+          // a cost hint must never fail a committed add
+        }
         return out;
       } catch (error) {
         trace("add.commit.error", `${providerLabel(ctx)} ${errorText(error)}`);
@@ -359,6 +410,22 @@ function patchCommit(
       });
     },
   };
+}
+
+/** Pay's available funds when the SDK exposes them (`payments.accountInfo`); undefined otherwise. */
+async function availableFundsOf(synapse: unknown): Promise<bigint | undefined> {
+  try {
+    const info = await (synapse as { payments?: { accountInfo?: () => Promise<{ availableFunds?: unknown }> } }).payments?.accountInfo?.();
+    return typeof info?.availableFunds === "bigint" ? info.availableFunds : undefined;
+  } catch {
+    return undefined;
+  }
+}
+
+/** The Pay account behind a Synapse client, for the reservation ledger; one shared bucket when it cannot be read. */
+function accountOf(synapse: unknown): string {
+  const any = synapse as { client?: { account?: { address?: string } }; address?: string; account?: { address?: string } };
+  return any?.client?.account?.address ?? any?.account?.address ?? any?.address ?? "default";
 }
 
 function noticeFromContexts(contexts: ContextLike[], expected: number): ReplicationNotice {

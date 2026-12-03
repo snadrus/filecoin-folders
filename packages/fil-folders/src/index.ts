@@ -28,7 +28,8 @@ export type { ViemRegistryOptions } from "./registry/viem.js";
 export { assertSupportedRuntime } from "./runtime.js";
 export { MIN_PIECE_BYTES, padPiece, unpadPiece, withPiecePadding } from "./pad.js";
 export { MemoryStorage, createMemoryStorage } from "./storage/memory.js";
-export { createSynapseStorage, fundingShortfall } from "./storage/synapse.js";
+export { LOCKUP_EPOCHS, ReservationLedger, payReservations, payerCostAmount, payerCostFrom, worstCaseCost } from "./storage/reservations.js";
+export { ADD_FUNDS_MARGIN_EPOCHS, createSynapseStorage, fundingShortfall } from "./storage/synapse.js";
 export type { ReplicationNotice, SynapseStorageOptions } from "./storage/synapse.js";
 export type { PutPieceOptions, PutResult, Storage } from "./storage/types.js";
 export type {

@@ -1,4 +1,5 @@
 import { saveTrace } from "./save-trace.js";
+import { awaitSaveLanding } from "./save-flags.js";
 import { SAVE_ROLLED_BACK_EVENT } from "./save-ui.js";
 import { withTransientRetry } from "fil-folders";
 import { friendlyError } from "./friendly-error.js";
@@ -702,8 +703,20 @@ export class DriveApp {
     });
   }
 
+  #qid = 0;
   private enqueue(task: () => Promise<void>): Promise<void> {
-    const run = this.#tail.then(task, task);
+    const qid = ++this.#qid;
+    const label = task.toString().replace(/\s+/g, " ").slice(0, 70);
+    saveTrace("q.enqueue", `#${qid} ${label}`);
+    const traced = async () => {
+      saveTrace("q.start", `#${qid}`);
+      try {
+        await task();
+      } finally {
+        saveTrace("q.end", `#${qid}`);
+      }
+    };
+    const run = this.#tail.then(traced, traced);
     this.#tail = run.then(
       () => undefined,
       () => undefined,
@@ -765,9 +778,13 @@ export class DriveApp {
       this.render();
     }
     try {
+      saveTrace("refresh.reconcile");
       await this.reconcileOps();
+      saveTrace("refresh.draft");
       await this.ensureDraft();
+      saveTrace("refresh.walk");
       const tree = await this.walk("/");
+      saveTrace("refresh.listing");
       this.storageUsed = sumSizes(tree);
       if (this.nav === "loose") {
         this.looseRows = await this.collectLoose(tree);
@@ -797,7 +814,9 @@ export class DriveApp {
         this.loadError = errorText(error);
       }
     }
+    saveTrace("refresh.prompt");
     await this.readSessionPrompt();
+    saveTrace("refresh.done");
     this.render();
   }
 
@@ -2918,7 +2937,7 @@ export class DriveApp {
       // telling ProvenPen the file is saved; the provider's pieces/added confirmation keeps running in the background and a
       // failure there still rolls the save back (Andy, t248u; see LATENCY_GUARD.md "Save completes at the registry commit").
       // The pending save stays in IndexedDB until the provider confirms, so a reload still resumes it (GEL-23).
-      await volume.settled({ pieces: false });
+      await awaitSaveLanding(volume);
       rememberFelTarget(op.path, path, op.title);
       this.rememberDone({ ...op, pieceCid: stat.pieceCid, stage: "saved" });
       dropOp(op.id);
@@ -3052,7 +3071,7 @@ export class DriveApp {
     const id = this.beginOp({ kind: "commit", label: `Add ${items.length} Filecoin Drive ${items.length === 1 ? "file" : "files"} to your folders`, stage: "saving", volume: this.volumeName });
     const ok = await this.run(async () => {
       await withWalletIntent(INTENTS.adopt(items.length), () => this.volume!.adopt(items));
-      await this.volume!.settled({ pieces: false });
+      await awaitSaveLanding(this.volume!);
       this.#draft = null;
       this.#baseline = null;
     });
@@ -3391,7 +3410,7 @@ export class DriveApp {
         );
         // Uploads must not show completed until the registry commit is confirmed (t163u).
         saveTrace("save.tx.done");
-        await this.volume!.settled({ pieces: false });
+        await awaitSaveLanding(this.volume!);
         saveTrace("save.landed");
         if (rolled) throw new Error(rolled);
       } finally {
