@@ -2828,6 +2828,8 @@ export function createSponsorCore(config: SponsorConfig, deps: SponsorDeps = {})
         lockupUsdfc: entry.pay?.lockup ?? null,
         rateUsdfcPerMonth: entry.pay?.ratePerMonth ?? null,
         runwayDays: entry.pay?.runwayDays ?? null,
+        // How the pool session key was installed: "skr" = pre-registered by the V3 upgrade, "parked" = fallback, null = none.
+        installed: entry.poolSession?.installed ?? null,
         lastAction: entry.care ?? null,
       });
     }
