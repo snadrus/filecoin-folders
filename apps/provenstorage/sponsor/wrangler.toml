@@ -21,7 +21,7 @@ SPONSOR_POOL_SIZE = "2"
 # Cal only (mainnet never reads these). After the V3 session-key pre-registration upgrade is live, set PREREG_LIVE = "1": the
 # pool then targets PREREG spares that carry a pre-registered key, retiring spares without one first. Until then it stays at SPONSOR_POOL_SIZE.
 SPONSOR_POOL_SIZE_PREREG = "5"
-SPONSOR_POOL_PREREG_LIVE = "0"
+SPONSOR_POOL_PREREG_LIVE = "1"
 SPONSOR_POOL_SEED_USDFC = "1"
 # Ready-pool rail: top up when runway < 45 days (restore 3 months). Retire spares older than 90 days (terminate + sweep).
 SPONSOR_POOL_MIN_RUNWAY_DAYS = "45"
