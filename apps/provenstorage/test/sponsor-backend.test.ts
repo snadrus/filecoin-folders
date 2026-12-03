@@ -877,6 +877,21 @@ describe("sponsor server (fake chain)", () => {
       expect(ready.every((e) => e.poolSession?.installed === "skr")).toBe(true);
       for (const e of old) expect(h.sponsor.state.pool[e.account]!.status).toMatch(/retired|trimming/);
     });
+    it("gate + detection: before the Ledger upgrade the probe is parked (fallback); after it, the cron registers parked spares and the gate sees them as pre-registered", async () => {
+      const h = await start({ pool: 2, preregSize: 5, preregLive: false, sponsorKey: generatePrivateKey() });
+      h.installPoolSessionSupported.value = false; // live Cal implementation today
+      await h.sponsor.refillPool();
+      const old = Object.values(h.sponsor.state.pool).filter((e) => e.status === "ready").map((e) => e.account);
+      expect(old.every((a) => h.sponsor.state.pool[a]!.poolSession?.installed === "parked")).toBe(true);
+      h.sponsor.config.pool!.preregLive = true;
+      await h.sponsor.refillPool();
+      expect(h.sponsor.poolTarget()).toBe(2); // probe was parked, not pre-registered: stay at the base target, nothing retired
+      expect(old.every((a) => h.sponsor.state.pool[a]!.status === "ready")).toBe(true);
+      h.installPoolSessionSupported.value = true; // Ledger upgradeTo lands
+      await h.sponsor.cronTick(); // parked spares are registered with the same key
+      const keyed = Object.values(h.sponsor.state.pool).filter((e) => e.status === "ready" && e.poolSession?.installed === "skr");
+      expect(keyed.length).toBeGreaterThanOrEqual(2);
+    });
     it("live but the upgrade is not really there: one probe build, nothing retired, stays at the base target", async () => {
       const h = await start({ pool: 2, preregSize: 5, preregLive: false, sponsorKey: generatePrivateKey() });
       await h.sponsor.refillPool();

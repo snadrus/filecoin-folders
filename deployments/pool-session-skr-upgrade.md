@@ -23,6 +23,13 @@ Ledger display: the Ethereum app cannot decode `upgradeTo` on this beacon (no cl
 
 Verify after: `cast call 0xbF8D…D9fA "implementation()(address)"` returns `0xb74d…c4b6`; then the worker registers keys on spares automatically (`installPoolSession`; spares that only have a parked key are upgraded on the next cron tick).
 
+## After the Ledger upgrade: the one step that flips the pool to 5
+
+1. Confirm `cast call 0xbF8D1Ff1c632E953c52Cc4a7CdFD81E17374D9fA "implementation()(address)" --rpc-url https://api.calibration.node.glif.io/rpc/v1` returns `0xb74ddE8BE9ea18B1Bb3197920fe5D5f97126C4b6`.
+2. Change `SPONSOR_POOL_PREREG_LIVE = "0"` to `"1"` in `apps/provenstorage/sponsor/wrangler.toml` (Calibration var, mainnet never reads it) and push; the `sponsor-worker` workflow deploys it. Do not flip it before step 1.
+
+How the gate and this change fit (one rule, no duplicate logic): the gate's `isPrereg` is `poolSession.installed === "skr"`, which `registerPoolSession` sets only after a successful on-chain `installPoolSession`. Before the upgrade the simulation fails, spares are `parked`, and the gate's probe falls back to the base target (nothing retired). After the upgrade the cron also registers the existing parked spares with their same key, so the gate usually finds keyed spares at once (no probe build) and retires/fills as before.
+
 ## What changes for users
 
 Before purchase the worker registers each spare's pre-built key on the SessionKeyRegistry (`installPoolSession`, 30-day key capped at the account expiry, refused below 2 h of life). Purchase hands over that already-registered key (claimed once, wrapped, never in the drive tree). The first save finds it registered and skips the ~60 s registration wait; no `addSessionKey` call and no passkey prompt.
