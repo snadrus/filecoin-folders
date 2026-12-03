@@ -90,7 +90,10 @@ export function isSponsored(chain: ChainChoice = readNetworkPreference()): boole
   return sponsorUrl(chain) !== "";
 }
 
-export const SPONSORED_DEPOSIT_NOTE = "Pay by card. Credits pay only for storage; no FIL or USDFC needed. First purchase includes a one-time $1.50 account setup (minimum $5; top-ups from $5).";
+/** Shown on the landing Create box (first purchase only). */
+export const SPONSORED_FIRST_PURCHASE_NOTE = "Includes a one-time $1.50 account setup.";
+/** Shown at top-up / in the account menu after the account already exists. */
+export const SPONSORED_DEPOSIT_NOTE = "Pay by card. Credits pay only for storage; no FIL or USDFC needed. Top-ups from $5.";
 export const SPONSORED_DATASET_NOTE = "Created once for you and paid from your ProvenStorage credits.";
 
 export interface SponsorPricing {

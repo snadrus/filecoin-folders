@@ -12,7 +12,7 @@ import { createMockOnboarding } from "../src/mock-onboarding.js";
 import { prepareOnboarding } from "../src/onboarding-controller.js";
 import type { OnboardingIO } from "../src/onboarding-io.js";
 import { openMockSession } from "../src/session.js";
-import { SPONSORED_DEPOSIT_NOTE } from "../src/sponsored.js";
+import { SPONSORED_DEPOSIT_NOTE, SPONSORED_FIRST_PURCHASE_NOTE } from "../src/sponsored.js";
 import { personOf, renderApp, type ViewModel } from "../src/view.js";
 import { sharePageHtml } from "../src/share/share-page.js";
 
@@ -48,6 +48,7 @@ describe("t216u landing", () => {
       expect(root.querySelector("[data-testid=passkey-signin]")!.compareDocumentPosition(box) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
       expect(box.querySelector("[data-testid=create-title]")!.textContent).toBe("Create a new storage folder, just $5");
       expect(box.querySelector("[data-testid=create-pitch]")!.textContent).toBe("No need for a crypto wallet.");
+      expect(box.querySelector("[data-testid=create-setup-fee]")!.textContent).toBe(SPONSORED_FIRST_PURCHASE_NOTE);
       const make = box.querySelector<HTMLButtonElement>("[data-testid=passkey-new]")!;
       expect([make.name, make.value, make.type]).toEqual(["wallet", PASSKEY_NEW, "submit"]);
       expect(make.textContent).toBe("Create a new storage folder");
@@ -184,7 +185,7 @@ describe("t216u random wallet names", () => {
     expect(root.querySelector("[data-testid=account-label]")!.textContent).toBe("New account");
   });
 
-  it("menu, drive header, owner column, ProvenPen/ProvenGrid and the share page all show one guest name", () => {
+  it("menu, drive header, ProvenPen/ProvenGrid and the share page all show one guest name", () => {
     localStorage.setItem(BROWSER_ID_KEY, "a1b2c3d4e5f60718293a4b5c");
     localStorage.setItem(WALLET_KEY, OWNER); // what the drive writes when it opens (rememberSelf)
     const want = guestName(OWNER);
@@ -193,7 +194,7 @@ describe("t216u random wallet names", () => {
     const root = mount(html);
     expect(root.querySelector("[data-testid=account-label]")!.textContent).toBe(want);
     expect(root.querySelector("[data-testid=identity-name]")!.textContent).toBe(want);
-    expect(root.querySelector(".cell.owner")!.textContent!.trim()).toBe(want);
+    expect(root.querySelector(".cell.owner")).toBeNull();
     expect(personOf(OWNER).displayName).toBe(want);
     expect(resolveDisplayName()).toBe(want);
     expect(sharePageHtml({ cid: "a".repeat(30), name: "a.txt", size: 3, owner: OWNER, chain: "calibration", direct: "" }, null)).toContain(`>${want}<`);

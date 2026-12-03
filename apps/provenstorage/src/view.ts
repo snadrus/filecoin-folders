@@ -2,7 +2,7 @@ import { visibilityBadge } from "./private/visibility.js";
 import { isDriveSource } from "./drive-pieces.js";
 import { LEGACY_NAME_KEY, SESSION_NAME_KEYS, WALLET_KEY, avatarHtml, cachedIdentity, isAddress, pickDisplayName, type ResolvedIdentity } from "provenperson/view";
 import { friendlyError, isOutOfCreditError } from "./friendly-error.js";
-import { DEFAULT_SPONSOR_LIMITS, isSponsored, sponsoredPurchaseUsd } from "./sponsored.js";
+import { SPONSORED_FIRST_PURCHASE_NOTE, DEFAULT_SPONSOR_LIMITS, isSponsored, sponsoredPurchaseUsd } from "./sponsored.js";
 import type { HistoryEntry, Stat } from "fil-folders";
 import type { ChainStepView } from "./chain-step.js";
 import { felanumioSvg, felarumiSvg, logoSvg } from "./icons.js";
@@ -341,6 +341,7 @@ function sponsoredSignIn(model: ViewModel): string {
       ? `<div class="connect-option create-box" data-testid="create-volume">
       <h2 class="connect-option-title" data-testid="create-title">Create a new storage folder, just $${price}</h2>
       <p class="note create-pitch" data-testid="create-pitch">No need for a crypto wallet.</p>
+      <p class="note create-setup-fee" data-testid="create-setup-fee">${escapeHtml(SPONSORED_FIRST_PURCHASE_NOTE)}</p>
       ${button("passkey:new", "Create a new storage folder", true, "passkey-new")}
     </div>`
       : ""}

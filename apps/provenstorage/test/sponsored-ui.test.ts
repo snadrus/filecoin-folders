@@ -140,7 +140,9 @@ describe("gasless UI (sponsor configured)", () => {
     expect(buy.textContent).toBe("Buy storage credits");
     expect(buy.dataset.action).toBe("fix-payments");
     expect(root.querySelector("[data-testid=credit-balance]")).toBeNull();
-    expect(root.textContent).toContain("minimum $5; top-ups from $5");
+    expect(root.textContent).toContain("Top-ups from $5");
+    expect(root.textContent).not.toContain("First purchase");
+    expect(root.textContent).not.toContain("one-time $1.50");
   });
 
   it("funded: shows the available USDFC and an 'Add credits' button", () => {
@@ -150,6 +152,8 @@ describe("gasless UI (sponsor configured)", () => {
     const add = root.querySelector<HTMLButtonElement>("[data-testid=add-credits]")!;
     expect(add.textContent).toBe("Add credits");
     expect(add.dataset.action).toBe("add-funds");
+    expect(root.textContent).not.toContain("First purchase");
+    expect(root.textContent).not.toContain("one-time $1.50");
   });
 });
 
