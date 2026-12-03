@@ -35,7 +35,7 @@ await ctx.addInitScript(() => {
 });
 ctx.on("page", (p) => say(`NEW PAGE/POPUP ${p.url()}`));
 const page = await ctx.newPage();
-page.on("frameattached", (f) => say(`frame ${f.url().slice(0, 80)}`));
+
 const prompts: Array<Record<string, unknown>> = [];
 const dialogs: string[] = [];
 page.on("console", (m) => {
@@ -74,9 +74,47 @@ try {
   result.embedded = embedded;
   result.promptsBeforeStripe = prompts.length;
   say(`on Stripe (${embedded ? "embedded in page" : "hosted redirect"}); prompts so far ${prompts.length}`);
+  if (embedded) {
+    await page.waitForTimeout(15_000);
+    await page.screenshot({ path: `${OUT}/embedded.png` });
+    for (const f of page.frames()) {
+      const ids = await f.locator("input").evaluateAll((els) => els.map((e) => (e as HTMLInputElement).id || (e as HTMLInputElement).name).filter(Boolean).slice(0, 12)).catch(() => []);
+      say(`frame ${f.url().replace(/#.*/, "").slice(0, 90)} inputs=${ids.join(",")}`);
+    }
+  }
   if (process.env.STOP_AT_STRIPE === "1") throw new Error("stopped at Stripe (no spend)");
   let submit = 0;
-  await payOnPage(page, { embedded, email: "provenstorage-prompt-count@example.com", screenshot: `${OUT}/stripe-fail.png`, onSubmit: () => (submit = Date.now()) });
+  if (embedded) {
+    const inner = page.frames().find((f) => f.url().includes("embedded-checkout-inner"));
+    if (!inner) throw new Error("embedded checkout frame missing");
+    const fill = async (sel: string, value: string) => {
+      const el = inner.locator(sel).first();
+      if (await el.isVisible().catch(() => false)) await el.fill(value).catch((e) => say(`fill ${sel}: ${String(e).slice(0, 80)}`));
+    };
+    await fill("#email", "provenstorage-prompt-count@example.com");
+    await fill("#phoneNumber", "2015550123");
+    await inner.getByTestId("card-accordion-item-button").evaluate((e) => (e as HTMLElement).click());
+    await inner.locator("#cardNumber").waitFor({ timeout: 20_000 });
+    await fill("#cardNumber", "4242424242424242");
+    await fill("#cardExpiry", "12 / 34");
+    await fill("#cardCvc", "123");
+    await fill("#billingName", "ProvenStorage E2E");
+    if (await inner.locator("#billingCountry").isVisible().catch(() => false)) await inner.locator("#billingCountry").selectOption("US").catch(() => undefined);
+    await fill("#billingPostalCode", "60601");
+    const optIn = inner.locator("#enableStripePass");
+    if (await optIn.isChecked().catch(() => false)) await optIn.setChecked(false, { force: true }).catch(() => undefined);
+    await page.waitForTimeout(1_500);
+    submit = Date.now();
+    await inner.getByTestId("hosted-payment-submit-button").evaluate((e) => (e as HTMLElement).click());
+    try {
+      await page.getByTestId("embedded-checkout").waitFor({ state: "detached", timeout: 150_000 });
+    } catch (e) {
+      await page.screenshot({ path: `${OUT}/embedded-stuck.png` });
+      throw e;
+    }
+  } else {
+    await payOnPage(page, { email: "provenstorage-prompt-count@example.com", screenshot: `${OUT}/stripe-fail.png`, onSubmit: () => (submit = Date.now()) });
+  }
   const back = Date.now();
   result.promptsBeforeReturn = prompts.length;
   say(`payment done/back on app after ${((back - submit) / 1000).toFixed(1)}s`);
