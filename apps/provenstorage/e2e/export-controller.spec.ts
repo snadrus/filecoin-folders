@@ -7,12 +7,13 @@ test("Tools > Export LimitedController confirms, then downloads the bundle", asy
   await expect(page.getByTestId("nav-drive")).toBeVisible();
   await page.evaluate(() => {
     const app = (window as unknown as { __ffapp: { onExportController: unknown; render(): void } }).__ffapp;
-    app.onExportController = async (opts: { expirySeconds: number; includePrivate: boolean }) => ({
+    app.onExportController = async (opts: { expirySeconds: number; includeOwner: boolean }) => ({
       format: "provenstorage-limited-controller",
-      version: 1,
+      version: 2,
       network: "calibration",
       account: "0x4b34b9c52965528b28e65219229a1917bE264bc0",
-      private: { included: opts.includePrivate, note: opts.includePrivate ? "included" : "Private folder is not accessible with this bundle." },
+      private: { included: true, note: "included" },
+      owner: { included: opts.includeOwner, note: opts.includeOwner ? "owner included" : "owner not included" },
       controller: { privateKey: "0x" + "11".repeat(32) },
     });
     app.render();
@@ -24,12 +25,15 @@ test("Tools > Export LimitedController confirms, then downloads the bundle", asy
   await page.getByTestId("export-controller").click();
   await expect(page.getByTestId("controller-export")).toBeVisible();
   await expect(page.getByTestId("controller-warning")).toContainText("add and remove files");
-  await expect(page.getByTestId("controller-private")).not.toBeChecked();
+  await expect(page.getByTestId("controller-warning")).toContainText("read and write your private files");
+  await expect(page.getByTestId("controller-owner")).not.toBeChecked();
+  await expect(page.getByTestId("controller-private")).toHaveCount(0);
   await page.screenshot({ path: "/workspace/ps-export-shots/confirm-dialog.png" });
-  await page.getByTestId("controller-private").check();
-  await expect(page.getByTestId("controller-private-warning")).toContainText("read and write your private files");
-  await page.screenshot({ path: "/workspace/ps-export-shots/confirm-dialog-private.png" });
-  await page.getByTestId("controller-private").uncheck();
+  await page.getByTestId("controller-owner").check();
+  await expect(page.getByTestId("controller-owner-warning")).toContainText("full owner control");
+  await expect(page.getByTestId("controller-owner-warning")).toContainText("no expiry");
+  await page.screenshot({ path: "/workspace/ps-export-shots/confirm-dialog-owner.png" });
+  await page.getByTestId("controller-owner").uncheck();
   await page.getByTestId("controller-expiry").selectOption("7d");
   const download = page.waitForEvent("download");
   await page.getByTestId("controller-confirm").click();

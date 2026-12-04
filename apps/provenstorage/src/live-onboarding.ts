@@ -74,7 +74,7 @@ import { activeProviderUrls } from "./filecoin-api.js";
 import { createDatasetMetadata, noteVisibility, privateEnter, savePendingPrivate } from "./private/enter.js";
 import { datasetIdFromCredit } from "./private/pool-placeholder.js";
 import { privateCreateMetadata, type WalletSigner } from "./private/private-volume.js";
-import { PASSKEY_UNLOCK_INTENT, lockPasskeyOwners, passkeyPrivateSigner, prfForPasskey } from "./private/key-source.js";
+import { PASSKEY_UNLOCK_INTENT, lockPasskeyOwners, passkeyOwnerUnlocked, passkeyPrivateSigner, prfForPasskey, requestPrfCapture, takeCapturedPrf } from "./private/key-source.js";
 import { leaveTo } from "./intentional-nav.js";
 import { warmPricing } from "./first-visit-warm.js";
 import { embeddedCheckoutKey, preloadEmbeddedCheckout, runEmbeddedCheckout } from "./embedded-checkout.js";
@@ -87,7 +87,7 @@ import { saveCheckpoint, type UploadCheckpoint } from "./copies.js";
 import type { ChainReporter, OnboardingIO } from "./onboarding-io.js";
 import { receiptRpcUrls, waitForReceipt } from "./receipt.js";
 import { saveTrace } from "./save-trace.js";
-import { buildControllerBundle, capControllerExpiry, derivePrivateMaterial, type ControllerPrivateMaterial } from "./limited-controller.js";
+import { buildControllerBundle, capControllerExpiry, derivePrivateMaterial, ownerMaterialFromPrf, type ControllerOwnerMaterial, type ControllerPrivateMaterial } from "./limited-controller.js";
 import { storedPrivateKey } from "./private/private-volume.js";
 import {
   PAYMENT_DEPOSIT,
@@ -1048,27 +1048,38 @@ export function createLiveOnboarding(options: LiveOnboardingOptions = {}): Onboa
       const accountExpiry = await reader.readContract({ address: account, abi: lockedAccountAbi, functionName: "sessionExpiry" }).catch(() => null) as bigint | null;
       const expiry = capControllerExpiry(now, input.expirySeconds, accountExpiry);
       const isPrivate = record.visibility === "private" || knownVisibility(chain.id, datasetId) === "private";
-      if (input.includePrivate && !isPrivate) throw new Error("The main dataset is public, so there is no private folder key to include.");
       const controllerKey = generatePrivateKey();
       const controllerAddress = privateKeyToAccount(controllerKey).address;
 
-      // Private material first (local only): a failure here must not leave an authorized, unused key on chain.
-      let privateMaterial: ControllerPrivateMaterial | null = null;
-      if (input.includePrivate) {
-        report?.("Unlocking private folder key");
+      const tryPrivateMaterial = async (): Promise<ControllerPrivateMaterial | null> => {
         const signer = await privateSigner(choice);
         const stored = storedPrivateKey(chain.id, signer.address);
-        if (!stored) throw new Error("Open your private folder once in this browser first, then export again.");
-        privateMaterial = await derivePrivateMaterial({
+        if (!stored && !(passkey && passkeyOwnerUnlocked(passkey.credentialId))) return null;
+        return derivePrivateMaterial({
           signer,
           controllerPrivateKey: controllerKey,
           chainId: chain.id,
-          commitment: stored.commitment,
+          ...(stored?.commitment ? { commitment: stored.commitment } : {}),
           expires: Number(expiry),
           volumeName: input.volumeName,
         });
+      };
+
+      // Prefer deriving private material before the on-chain authorization when this tab already holds the owner.
+      let privateMaterial: ControllerPrivateMaterial | null = null;
+      if (!passkey || passkeyOwnerUnlocked(passkey.credentialId)) {
+        report?.("Unlocking private folder key");
+        privateMaterial = await tryPrivateMaterial();
       }
 
+      if (input.includeOwner) {
+        if (!passkey) throw new Error("Include owner key is only available for a passkey sign-in (a connected wallet holds that key itself).");
+        requestPrfCapture();
+      } else if (!privateMaterial) {
+        requestPrfCapture();
+      }
+
+      try {
       report?.("Waiting for your passkey signature");
       const owner = passkey;
       const client = owner ? null : await walletClient(choice);
@@ -1114,6 +1125,32 @@ export function createLiveOnboarding(options: LiveOnboardingOptions = {}): Onboa
           serviceUrl = "";
         }
       }
+      let ownerMaterial: ControllerOwnerMaterial | null = null;
+      let captured: ReturnType<typeof takeCapturedPrf> = null;
+      try {
+        captured = takeCapturedPrf();
+        if (!privateMaterial) {
+          report?.("Deriving private folder key");
+          privateMaterial = await tryPrivateMaterial();
+        }
+        if (input.includeOwner) {
+          if (!passkey) throw new Error("Include owner key is only available for a passkey sign-in (a connected wallet holds that key itself).");
+          if (!captured || captured.output.length < 32) {
+            throw new Error("This passkey didn't return an encryption key, so the owner key can't be included. Try again, or export without the owner key.");
+          }
+          ownerMaterial = ownerMaterialFromPrf(captured.output);
+        }
+      } finally {
+        takeCapturedPrf();
+      }
+
+      if (!privateMaterial && isPrivate) {
+        throw new Error("Open your private folder once in this browser first, then export again.");
+      }
+      const privateUnavailableNote = privateMaterial
+        ? undefined
+        : "Private folder keys are not in this bundle: this browser has no stored private-folder credential, and the passkey prompt did not yield one. Open your private folder once in this browser, then export again. The main dataset is public.";
+
       return buildControllerBundle({
         network: choice,
         chainId: chain.id,
@@ -1132,7 +1169,12 @@ export function createLiveOnboarding(options: LiveOnboardingOptions = {}): Onboa
         controllerPrivateKey: controllerKey,
         expiry: onChain > 0n && onChain < expiry ? onChain : expiry,
         privateMaterial,
+        privateUnavailableNote,
+        ownerMaterial,
       });
+      } finally {
+        takeCapturedPrf();
+      }
     },
     sessionGate(choice) {
       return gateFor(choice);

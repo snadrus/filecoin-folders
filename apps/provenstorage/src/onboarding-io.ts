@@ -47,7 +47,7 @@ export interface OnboardingIO {
    */
   exportController?(
     chain: ChainChoice,
-    input: { volumeName: string; expirySeconds: number; includePrivate: boolean },
+    input: { volumeName: string; expirySeconds: number; includeOwner: boolean },
     report?: (text: string, hash?: string) => void,
   ): Promise<import("./limited-controller.js").LimitedControllerBundle>;
   disconnect(): void;

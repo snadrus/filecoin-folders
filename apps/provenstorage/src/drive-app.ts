@@ -111,7 +111,7 @@ export interface DriveAppOptions {
   onConnect?: (input: { chain: ChainChoice; volumeName: string; encrypt: boolean; create?: boolean }) => Promise<void>;
   onSetupAction?: (action: string, value?: string) => Promise<void>;
   /** Export LimitedController: authorizes a fresh key and returns the bundle to download. */
-  onExportController?: (input: { expirySeconds: number; includePrivate: boolean }) => Promise<LimitedControllerBundle>;
+  onExportController?: (input: { expirySeconds: number; includeOwner: boolean }) => Promise<LimitedControllerBundle>;
   onDisconnect?: () => void;
   /** Dataset the attached volume was opened against (uploads go here). */
   datasetId?: string;
@@ -126,7 +126,7 @@ export interface DriveAppOptions {
 
 export interface ControllerExportState {
   expiry: string;
-  includePrivate: boolean;
+  includeOwner: boolean;
   busy: boolean;
   error: string;
 }
@@ -1909,7 +1909,7 @@ export class DriveApp {
     if (action === "export-controller") {
       this.toolsMenu = false;
       this.accountMenu = false;
-      this.controllerExport = { expiry: DEFAULT_CONTROLLER_EXPIRY_ID, includePrivate: false, busy: false, error: "" };
+      this.controllerExport = { expiry: DEFAULT_CONTROLLER_EXPIRY_ID, includeOwner: false, busy: false, error: "" };
       this.render();
       return;
     }
@@ -2375,7 +2375,7 @@ export class DriveApp {
     state.error = "";
     this.render();
     try {
-      let bundle: LimitedControllerBundle | null = await this.onExportController({ expirySeconds: expirySecondsFor(state.expiry), includePrivate: state.includePrivate });
+      let bundle: LimitedControllerBundle | null = await this.onExportController({ expirySeconds: expirySecondsFor(state.expiry), includeOwner: state.includeOwner });
       downloadControllerBundle(bundle);
       bundle = null;
       this.controllerExport = null;
@@ -2395,8 +2395,8 @@ export class DriveApp {
         this.controllerExport.expiry = target.value;
         return;
       }
-      if (target instanceof HTMLInputElement && target.name === "controller-private") {
-        this.controllerExport.includePrivate = target.checked;
+      if (target instanceof HTMLInputElement && target.name === "controller-owner") {
+        this.controllerExport.includeOwner = target.checked;
         this.render();
         return;
       }

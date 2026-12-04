@@ -49,6 +49,28 @@ type GetCredential = (options: CredentialRequestOptions) => Promise<Credential |
 
 const unlocked = new Map<string, ReturnType<typeof privateKeyToAccount>>();
 
+/** One-shot in-memory PRF capture for Export LimitedController (never persisted). */
+let captureRequested = false;
+let capturedPrf: { credentialId: string; output: Uint8Array } | null = null;
+
+/** Ask the next passkey PRF result (unlock or piggyback) to be held in memory until {@link takeCapturedPrf}. */
+export function requestPrfCapture(): void {
+  captureRequested = true;
+}
+
+function maybeCapturePrf(credentialId: string, output: Uint8Array): void {
+  if (captureRequested && output.length >= 32) capturedPrf = { credentialId, output: new Uint8Array(output) };
+}
+
+/** Take and clear a captured PRF output. Call even on failure so the bytes do not linger. */
+export function takeCapturedPrf(): { credentialId: string; output: Uint8Array } | null {
+  const value = capturedPrf;
+  capturedPrf = null;
+  captureRequested = false;
+  return value;
+}
+
+
 /** Ask the passkey for its PRF output and derive the owner account (cached in memory for this page). */
 export async function unlockPasskeyOwner(input: { credentialId: string; rpId?: string; get?: GetCredential }): Promise<ReturnType<typeof privateKeyToAccount>> {
   const cached = unlocked.get(input.credentialId);
@@ -67,6 +89,7 @@ export async function unlockPasskeyOwner(input: { credentialId: string; rpId?: s
   const first = results?.prf?.results?.first;
   if (!first) throw new Error(NO_PRF_MESSAGE);
   const bytes = first instanceof ArrayBuffer ? new Uint8Array(first) : new Uint8Array((first as ArrayBufferView).buffer, (first as ArrayBufferView).byteOffset, (first as ArrayBufferView).byteLength);
+  maybeCapturePrf(input.credentialId, bytes);
   return adoptPrf(input.credentialId, bytes);
 }
 
@@ -90,6 +113,7 @@ export function prfForPasskey(): { salt: Uint8Array<ArrayBuffer>; onResult(outpu
   return {
     salt: new Uint8Array(PRF_SALT),
     onResult(output, credentialId) {
+      if (output.length >= 32) maybeCapturePrf(credentialId, output);
       if (credentialId && output.length >= 32 && !unlocked.has(credentialId)) adoptPrf(credentialId, output);
     },
   };
@@ -117,6 +141,8 @@ export async function passkeyPrivateSigner(input: { credentialId: string; rpId?:
 /** Forget the in-memory key (sign-out). */
 export function lockPasskeyOwners(): void {
   unlocked.clear();
+  capturedPrf = null;
+  captureRequested = false;
 }
 
 function fromB64url(value: string): Uint8Array<ArrayBuffer> {

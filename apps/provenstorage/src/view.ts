@@ -161,7 +161,7 @@ export interface ViewModel {
   /** Export LimitedController confirm dialog (null = closed). */
   /** Show the Tools item (a sponsored account with an exporter wired). */
   controllerExportAvailable?: boolean;
-  controllerExport?: { expiry: string; includePrivate: boolean; busy: boolean; error: string } | null;
+  controllerExport?: { expiry: string; includeOwner: boolean; busy: boolean; error: string } | null;
   /** User's choice for the Transaction log's "On-chain details"; undefined = use the default. Survives re-renders. */
   chainDetailsOpen?: boolean;
   context: ContextState | null;
@@ -1140,7 +1140,7 @@ function renderTxlog(model: ViewModel): string {
   </section>`;
 }
 
-/** Confirm dialog for "Export LimitedController": plain warning, expiry choice, opt-in private-folder key. */
+/** Confirm dialog for "Export LimitedController": expiry choice and opt-in owner key. Private-folder keys are always included. */
 function renderControllerExport(model: ViewModel): string {
   const state = model.controllerExport;
   if (!state) return "";
@@ -1150,15 +1150,15 @@ function renderControllerExport(model: ViewModel): string {
     <div class="costs-modal controller-modal" role="dialog" aria-modal="true" aria-labelledby="controller-title" data-testid="controller-export">
       <button type="button" class="close" data-action="controller-cancel" data-testid="controller-close" aria-label="Close"${disabled}>×</button>
       <h2 id="controller-title">Export LimitedController</h2>
-      <p class="lede">This downloads a file with a new key for this drive, plus the API address, this wallet and the main dataset.</p>
-      <p class="note" data-testid="controller-warning"><strong>Anyone who holds the file can add and remove files in this drive until the key expires.</strong> It cannot withdraw USDFC. Keep it as private as a password.</p>
+      <p class="lede">This downloads a file with a new key for this drive, plus the API address, this wallet, the main dataset, and the private-folder keys needed to upload and download private files.</p>
+      <p class="note" data-testid="controller-warning"><strong>Anyone who holds the file can add and remove files in this drive until the key expires, and can read and write your private files</strong> (the private-folder key does not expire with the controller key). It cannot withdraw USDFC. Keep it as private as a password.</p>
       <label class="check">Key expires after
         <select name="controller-expiry" data-testid="controller-expiry"${disabled}>${options}</select>
       </label>
-      <label class="check"><input type="checkbox" name="controller-private" data-testid="controller-private"${state.includePrivate ? " checked" : ""}${disabled}/> Include private-folder key</label>
-      ${state.includePrivate
-        ? `<p class="note danger-note" role="alert" data-testid="controller-private-warning"><strong>Whoever holds the file can read and write your private files.</strong> The private-folder key does not expire with the controller key, so treat the file like your passkey.</p>`
-        : `<p class="note" data-testid="controller-private-note">Private folder is not accessible with this bundle.</p>`}
+      <label class="check"><input type="checkbox" name="controller-owner" data-testid="controller-owner"${state.includeOwner ? " checked" : ""}${disabled}/> Include owner key (full control)</label>
+      ${state.includeOwner
+        ? `<p class="note danger-note" role="alert" data-testid="controller-owner-warning"><strong>Whoever holds the file gets full owner control of this drive with no expiry.</strong> That includes the raw passkey output and the owner signing key. USDFC still cannot be withdrawn (the contract refuses). Treat this file like your passkey.</p>`
+        : `<p class="note" data-testid="controller-owner-note">The owner key is not included. The controller can change files until it expires, including private files, but it cannot act as the passkey owner.</p>`}
       ${state.error ? `<p class="note error" role="alert" data-testid="controller-error">${escapeHtml(state.error)}</p>` : ""}
       ${state.busy ? `<p class="note" role="status" data-testid="controller-busy"><span class="spinner" aria-hidden="true"></span> Waiting for your passkey, then the chain…</p>` : ""}
       <div class="actions">
