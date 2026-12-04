@@ -65,6 +65,8 @@ import {
   readNamespacedStorage,
   writeNamespacedStorage,
   removeNamespacedStorage,
+  sponsorUrl,
+  lockedAccountAbi,
 } from "./sponsored.js";
 import { discoverWallets, safeOn, type AnnouncedWallet } from "./eip6963.js";
 import { createPasskey, findExistingPasskey, encodeContractAssertion, passkeyAssert, type PasskeyPublicKey } from "./passkey.js";
@@ -85,6 +87,8 @@ import { saveCheckpoint, type UploadCheckpoint } from "./copies.js";
 import type { ChainReporter, OnboardingIO } from "./onboarding-io.js";
 import { receiptRpcUrls, waitForReceipt } from "./receipt.js";
 import { saveTrace } from "./save-trace.js";
+import { buildControllerBundle, capControllerExpiry, derivePrivateMaterial, type ControllerPrivateMaterial } from "./limited-controller.js";
+import { storedPrivateKey } from "./private/private-volume.js";
 import {
   PAYMENT_DEPOSIT,
   SESSION_FUND_WEI,
@@ -1025,6 +1029,110 @@ export function createLiveOnboarding(options: LiveOnboardingOptions = {}): Onboa
       };
       run.then(done, done);
       return run;
+    },
+    /**
+     * Export LimitedController: a FRESH key (never the browser's session key) authorized on the account through the
+     * same owner-signed addSessionKey the sponsor relays. The key and any private material live only in the returned
+     * bundle object; nothing is saved to storage or logged.
+     */
+    async exportController(choice, input, report) {
+      if (!isSponsored()) throw new Error("Export LimitedController needs a sponsored (limited) wallet account.");
+      const account = await ensurePayer();
+      const chain = chainOf(choice);
+      const panel = await this.snapshot({ chain: choice, volumeName: input.volumeName });
+      const datasetId = panel.selectedDatasetId;
+      const record = panel.datasets.find((item) => item.id === datasetId);
+      if (!datasetId || !/^\d+$/.test(datasetId) || !record) throw new Error("Pick the main dataset first (Datasets menu); it must be created on chain.");
+      const reader = publicClient(choice);
+      const now = Math.floor(Date.now() / 1000);
+      const accountExpiry = await reader.readContract({ address: account, abi: lockedAccountAbi, functionName: "sessionExpiry" }).catch(() => null) as bigint | null;
+      const expiry = capControllerExpiry(now, input.expirySeconds, accountExpiry);
+      const isPrivate = record.visibility === "private" || knownVisibility(chain.id, datasetId) === "private";
+      if (input.includePrivate && !isPrivate) throw new Error("The main dataset is public, so there is no private folder key to include.");
+      const controllerKey = generatePrivateKey();
+      const controllerAddress = privateKeyToAccount(controllerKey).address;
+
+      // Private material first (local only): a failure here must not leave an authorized, unused key on chain.
+      let privateMaterial: ControllerPrivateMaterial | null = null;
+      if (input.includePrivate) {
+        report?.("Unlocking private folder key");
+        const signer = await privateSigner(choice);
+        const stored = storedPrivateKey(chain.id, signer.address);
+        if (!stored) throw new Error("Open your private folder once in this browser first, then export again.");
+        privateMaterial = await derivePrivateMaterial({
+          signer,
+          controllerPrivateKey: controllerKey,
+          chainId: chain.id,
+          commitment: stored.commitment,
+          expires: Number(expiry),
+          volumeName: input.volumeName,
+        });
+      }
+
+      report?.("Waiting for your passkey signature");
+      const owner = passkey;
+      const client = owner ? null : await walletClient(choice);
+      const signExecute = async (typed: Parameters<Parameters<typeof relayExecute>[0]["sign"]>[0]) =>
+        owner ? encodeContractAssertion(await passkeyAssert(owner.credentialId, hashTypedData(typed), prfForPasskey())) : client!.signTypedData({ account: requireRoot(), ...typed });
+      let hash: Hex | undefined;
+      try {
+        hash = await withWalletIntent(INTENTS.sponsoredSession, () =>
+          relayExecute({ client: reader, chainId: chain.id, account, target: account, data: addSessionKeyData(controllerAddress, expiry), sign: signExecute }),
+        );
+      } catch (error) {
+        if (error instanceof ExecuteSubmittedError && !error.nonceAdvanced) throw error;
+        const landed = await sessionSignerExpiry(reader, account, controllerAddress).catch(() => 0n);
+        if (landed <= 0n) throw error;
+        hash = error instanceof ExecuteSubmittedError ? error.hash : undefined;
+      }
+      report?.("Waiting for the chain to confirm the key", hash);
+      const confirmed = async () => (await sessionSignerExpiry(reader, account, controllerAddress).catch(() => 0n)) > 0n;
+      if (hash) {
+        try {
+          const receipt = await waitForReceipt(reader, hash, { pollMs: 1_000, rpcUrls: receiptRpcUrls(choice, rpcOf(choice)) });
+          if (receipt.status !== "success" && !(await confirmed())) throw new Error("The controller key was not registered on chain.");
+        } catch (error) {
+          if (!(await confirmed())) throw error;
+        }
+      } else {
+        const deadline = Date.now() + 180_000;
+        while (!(await confirmed())) {
+          if (Date.now() > deadline) throw new Error("The controller key did not land on chain in time.");
+          await new Promise((resolve) => setTimeout(resolve, 2_000));
+        }
+      }
+      // The contract clamps addSessionKey to the account window; report what actually landed.
+      const onChain = await sessionSignerExpiry(reader, account, controllerAddress).catch(() => expiry);
+      const providerId = record.providerId;
+      let serviceUrl = "";
+      if (/^\d+$/.test(providerId)) {
+        try {
+          const { getPDPProvider } = await import("@filoz/synapse-core/sp-registry");
+          const provider = await getPDPProvider(reader as never, { providerId: BigInt(providerId) });
+          serviceUrl = provider?.pdp?.serviceURL ?? "";
+        } catch {
+          serviceUrl = "";
+        }
+      }
+      return buildControllerBundle({
+        network: choice,
+        chainId: chain.id,
+        rpcUrl: rpcOf(choice),
+        sponsorUrl: sponsorUrl(choice),
+        account,
+        dataset: { id: datasetId, providerId, serviceUrl, visibility: isPrivate ? "private" : "public" },
+        volumeName: input.volumeName,
+        contracts: {
+          folderRegistry: registryConfig(choice).address,
+          warmStorage: chain.contracts.fwss.address,
+          sessionKeyRegistry: chain.contracts.sessionKeyRegistry?.address ?? "",
+          usdfc: chain.contracts.usdfc.address,
+          payments: chain.contracts.filecoinPay.address,
+        },
+        controllerPrivateKey: controllerKey,
+        expiry: onChain > 0n && onChain < expiry ? onChain : expiry,
+        privateMaterial,
+      });
     },
     sessionGate(choice) {
       return gateFor(choice);

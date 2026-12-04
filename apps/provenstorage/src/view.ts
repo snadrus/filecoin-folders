@@ -1,3 +1,4 @@
+import { CONTROLLER_EXPIRY_CHOICES } from "./limited-controller.js";
 import { visibilityBadge } from "./private/visibility.js";
 import { isDriveSource } from "./drive-pieces.js";
 import { LEGACY_NAME_KEY, SESSION_NAME_KEYS, WALLET_KEY, avatarHtml, cachedIdentity, isAddress, pickDisplayName, type ResolvedIdentity } from "provenperson/view";
@@ -157,6 +158,10 @@ export interface ViewModel {
   newMenu: boolean;
   accountMenu: boolean;
   toolsMenu?: boolean;
+  /** Export LimitedController confirm dialog (null = closed). */
+  /** Show the Tools item (a sponsored account with an exporter wired). */
+  controllerExportAvailable?: boolean;
+  controllerExport?: { expiry: string; includePrivate: boolean; busy: boolean; error: string } | null;
   /** User's choice for the Transaction log's "On-chain details"; undefined = use the default. Survives re-renders. */
   chainDetailsOpen?: boolean;
   context: ContextState | null;
@@ -274,6 +279,7 @@ function renderScreen(model: ViewModel): string {
     ${model.newMenu ? renderNewMenu() : ""}
     ${model.costsOpen ? renderCosts() : ""}
     ${renderToolsModal(model)}
+    ${renderControllerExport(model)}
     ${model.txlogOpen ? renderTxlog(model) : ""}
     ${model.accountMenu ? renderAccount(model) : ""}
     ${model.context ? renderContext(model.context) : ""}
@@ -420,6 +426,7 @@ function renderSetupShell(model: ViewModel): string {
     ${needsUser ? `<div class="costs-backdrop setup-backdrop">${renderSetup(model)}</div>` : ""}
     ${model.costsOpen ? renderCosts() : ""}
     ${renderToolsModal(model)}
+    ${renderControllerExport(model)}
     ${model.txlogOpen ? renderTxlog(model) : ""}
     ${model.accountMenu ? renderAccount(model) : ""}
     ${renderToasts(model.toasts)}
@@ -1069,6 +1076,7 @@ function renderToolsModal(model: ViewModel): string {
       <button type="button" data-action="create-dataset" data-testid="create-dataset">Create dataset</button>
       <p class="note">${escapeHtml(model.costs.datasetNote)}</p>
       ${sessionBtn}
+      ${model.controllerExportAvailable ? `<button type="button" data-action="export-controller" data-testid="export-controller" title="Download a key file that lets desktop software add and remove files here until it expires">Export LimitedController</button>` : ""}
       <button type="button" data-action="disconnect" data-testid="disconnect">Disconnect account</button>
       ${terminate}
     </div>
@@ -1130,6 +1138,35 @@ function renderTxlog(model: ViewModel): string {
     ${model.chainSteps.length ? `<details class="txlog-details" data-testid="txlog-details"${(model.chainDetailsOpen ?? !(model.activity.length || model.sessionPrompt)) ? " open" : ""}><summary>On-chain details</summary>${renderChainSteps(model.chainSteps)}</details>` : ""}
     ${!model.activity.length && !model.sessionPrompt && !model.chainSteps.length ? `<p class="note">Nothing yet. Saves and wallet requests show up here.</p>` : ""}
   </section>`;
+}
+
+/** Confirm dialog for "Export LimitedController": plain warning, expiry choice, opt-in private-folder key. */
+function renderControllerExport(model: ViewModel): string {
+  const state = model.controllerExport;
+  if (!state) return "";
+  const options = CONTROLLER_EXPIRY_CHOICES.map((choice) => `<option value="${choice.id}"${choice.id === state.expiry ? " selected" : ""}>${escapeHtml(choice.label)}</option>`).join("");
+  const disabled = state.busy ? " disabled" : "";
+  return `<div class="costs-backdrop controller-backdrop" data-action="controller-cancel" data-testid="controller-backdrop">
+    <div class="costs-modal controller-modal" role="dialog" aria-modal="true" aria-labelledby="controller-title" data-testid="controller-export">
+      <button type="button" class="close" data-action="controller-cancel" data-testid="controller-close" aria-label="Close"${disabled}>×</button>
+      <h2 id="controller-title">Export LimitedController</h2>
+      <p class="lede">This downloads a file with a new key for this drive, plus the API address, this wallet and the main dataset.</p>
+      <p class="note" data-testid="controller-warning"><strong>Anyone who holds the file can add and remove files in this drive until the key expires.</strong> It cannot withdraw USDFC. Keep it as private as a password.</p>
+      <label class="check">Key expires after
+        <select name="controller-expiry" data-testid="controller-expiry"${disabled}>${options}</select>
+      </label>
+      <label class="check"><input type="checkbox" name="controller-private" data-testid="controller-private"${state.includePrivate ? " checked" : ""}${disabled}/> Include private-folder key</label>
+      ${state.includePrivate
+        ? `<p class="note danger-note" role="alert" data-testid="controller-private-warning"><strong>Whoever holds the file can read and write your private files.</strong> The private-folder key does not expire with the controller key, so treat the file like your passkey.</p>`
+        : `<p class="note" data-testid="controller-private-note">Private folder is not accessible with this bundle.</p>`}
+      ${state.error ? `<p class="note error" role="alert" data-testid="controller-error">${escapeHtml(state.error)}</p>` : ""}
+      ${state.busy ? `<p class="note" role="status" data-testid="controller-busy"><span class="spinner" aria-hidden="true"></span> Waiting for your passkey, then the chain…</p>` : ""}
+      <div class="actions">
+        <button type="button" data-action="controller-cancel" data-testid="controller-cancel"${disabled}>Cancel</button>
+        <button type="button" class="primary" data-action="controller-confirm" data-testid="controller-confirm"${disabled}>Export controller file</button>
+      </div>
+    </div>
+  </div>`;
 }
 
 function renderCosts(): string {

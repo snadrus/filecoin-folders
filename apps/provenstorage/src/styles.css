@@ -617,3 +617,8 @@ button.text { color: var(--accent-dark); text-decoration: underline; padding: 0 
 .have-drive[open] > summary { margin-bottom: 10px; }
 .have-drive .connect-option { text-align: left; }
 .tools-sep { width: 100%; border: 0; border-top: 1px solid var(--line); margin: 8px 0 0; }
+
+.controller-modal .check { display: flex; gap: 8px; align-items: center; margin: 10px 0; }
+.controller-modal .actions { display: flex; gap: 8px; justify-content: flex-end; margin-top: 12px; }
+.controller-modal .danger-note { color: #b91c1c; }
+.controller-modal .error { color: #b91c1c; }

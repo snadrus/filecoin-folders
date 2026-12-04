@@ -9,6 +9,7 @@ import { storeEncrypt, storeVolumeName, type ChainChoice, type Session } from ".
 import { isNoPrfError, PRIVATE_FALLBACK_NOTICE } from "./private/key-source.js";
 import { newDatasetId } from "./create-recovery.js";
 import { friendlyError } from "./friendly-error.js";
+import { patchOp } from "./ops.js";
 import { shouldPeekOnResume } from "./boot-owner.js";
 import { clearCheckoutPending, markCheckoutPending } from "./checkout-pending.js";
 
@@ -214,6 +215,21 @@ export async function prepareOnboarding(app: DriveApp, io: OnboardingIO): Promis
     }
     if (canEnter(panel) && action !== "select-dataset") await openDrive(app, io, { chain, volumeName, encrypt });
     else app.showPanel(panel);
+  };
+  if (io.exportController && isSponsored()) app.onExportController = async (input) => {
+    if (!io.exportController) throw new Error("Export LimitedController is not available for this wallet.");
+    const chain = app.chain;
+    const op = app.beginOp({ kind: "session", label: "Export LimitedController: authorize controller key", stage: "signing" });
+    try {
+      const bundle = await io.exportController(chain, { volumeName: app.volumeName, ...input }, (text, hash) => {
+        patchOp(op, { stage: "confirming", detail: text, ...(hash ? { txHash: hash } : {}) });
+      });
+      app.finishOp(op);
+      return bundle;
+    } catch (error) {
+      app.failOp(op, friendlyError(error) || (error instanceof Error ? error.message : "The controller key was not authorized."));
+      throw error;
+    }
   };
   app.onDisconnect = () => {
     io.disconnect();

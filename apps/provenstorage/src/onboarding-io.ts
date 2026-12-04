@@ -41,5 +41,14 @@ export interface OnboardingIO {
   refundSession?(chain: ChainChoice, report?: ChainReporter): Promise<{ refunded: bigint }>;
   /** End a dataset's storage service (FWSS terminateService). Gasless mode: session-key signed, sponsor-relayed. */
   terminateDataset?(chain: ChainChoice, datasetId: string): Promise<`0x${string}`>;
+  /**
+   * Export LimitedController: authorize a FRESH key on the account (owner-signed, sponsor-relayed) and return the
+   * bundle. `report` gets short progress text. Nothing is persisted.
+   */
+  exportController?(
+    chain: ChainChoice,
+    input: { volumeName: string; expirySeconds: number; includePrivate: boolean },
+    report?: (text: string, hash?: string) => void,
+  ): Promise<import("./limited-controller.js").LimitedControllerBundle>;
   disconnect(): void;
 }

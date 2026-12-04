@@ -93,6 +93,7 @@ import { privateFolderShareMaker, privateShareMaker } from "./private/share-hook
 import { rememberSelf, renderApp, setDatasetVisibilityChoice, type ActivityRow, type DialogState, type PreviewState, type UploadRow, type ViewModel } from "./view.js";
 import { buildPreview, htmlRenderUrl, revokePreview as revokePreviewUrls } from "./preview/build.js";
 import { saveBytes } from "./preview/download.js";
+import { DEFAULT_CONTROLLER_EXPIRY_ID, downloadControllerBundle, expirySecondsFor, type LimitedControllerBundle } from "./limited-controller.js";
 import { PreviewEnhancer } from "./preview/enhance.js";
 
 export interface DriveAppOptions {
@@ -109,6 +110,8 @@ export interface DriveAppOptions {
   /** `create`: "Create a new storage folder" — passkey, then straight to Checkout. */
   onConnect?: (input: { chain: ChainChoice; volumeName: string; encrypt: boolean; create?: boolean }) => Promise<void>;
   onSetupAction?: (action: string, value?: string) => Promise<void>;
+  /** Export LimitedController: authorizes a fresh key and returns the bundle to download. */
+  onExportController?: (input: { expirySeconds: number; includePrivate: boolean }) => Promise<LimitedControllerBundle>;
   onDisconnect?: () => void;
   /** Dataset the attached volume was opened against (uploads go here). */
   datasetId?: string;
@@ -119,6 +122,13 @@ export interface DriveAppOptions {
   /** IPFS indexer probe. A miss does not fail the file. */
   indexProbe?: (cid: string) => Promise<boolean>;
   removalAdapters?: RemovalAdapters;
+}
+
+export interface ControllerExportState {
+  expiry: string;
+  includePrivate: boolean;
+  busy: boolean;
+  error: string;
 }
 
 interface DialogModel {
@@ -168,6 +178,9 @@ export class DriveApp {
   encryptPref: boolean;
   onConnect?: DriveAppOptions["onConnect"];
   onSetupAction?: DriveAppOptions["onSetupAction"];
+  onExportController?: DriveAppOptions["onExportController"];
+  /** Export LimitedController confirm dialog; the key itself never lives here (only in the in-flight promise). */
+  controllerExport: ControllerExportState | null = null;
   onDisconnect?: DriveAppOptions["onDisconnect"];
   /** Read on-chain session-key expirations before a session-key action. */
   onEnsureSession?: () => Promise<SessionGate>;
@@ -337,6 +350,7 @@ export class DriveApp {
     this.encryptPref = options.encryptPref ?? false;
     this.onConnect = options.onConnect;
     this.onSetupAction = options.onSetupAction;
+    this.onExportController = options.onExportController;
     this.onDisconnect = options.onDisconnect;
     this.quoteUpload = options.quoteUpload;
     this.indexProbe = options.indexProbe;
@@ -1892,6 +1906,25 @@ export class DriveApp {
       this.render();
       return;
     }
+    if (action === "export-controller") {
+      this.toolsMenu = false;
+      this.accountMenu = false;
+      this.controllerExport = { expiry: DEFAULT_CONTROLLER_EXPIRY_ID, includePrivate: false, busy: false, error: "" };
+      this.render();
+      return;
+    }
+    if (action === "controller-cancel") {
+      if (actionEl !== target && actionEl?.classList.contains("controller-backdrop")) return;
+      if (this.controllerExport && !this.controllerExport.busy) {
+        this.controllerExport = null;
+        this.render();
+      }
+      return;
+    }
+    if (action === "controller-confirm") {
+      void this.runControllerExport();
+      return;
+    }
     if (action === "open-tools") {
       this.toolsMenu = !this.toolsMenu;
       this.accountMenu = true;
@@ -2329,9 +2362,45 @@ export class DriveApp {
     this.render();
   }
 
+  /** Confirm pressed: authorize a fresh key, download the bundle, drop it. The bundle is never stored or logged. */
+  private async runControllerExport(): Promise<void> {
+    const state = this.controllerExport;
+    if (!state || state.busy) return;
+    if (!this.onExportController) {
+      state.error = "Export LimitedController is not available for this account.";
+      this.render();
+      return;
+    }
+    state.busy = true;
+    state.error = "";
+    this.render();
+    try {
+      let bundle: LimitedControllerBundle | null = await this.onExportController({ expirySeconds: expirySecondsFor(state.expiry), includePrivate: state.includePrivate });
+      downloadControllerBundle(bundle);
+      bundle = null;
+      this.controllerExport = null;
+      this.toast("Controller file downloaded. Keep it private: anyone with it can change this drive until it expires.");
+    } catch (error) {
+      state.busy = false;
+      state.error = errorText(error);
+    }
+    this.render();
+  }
+
   private onChange(event: Event): void {
     const target = event.target as HTMLInputElement | HTMLSelectElement | null;
     if (!target) return;
+    if (this.controllerExport && !this.controllerExport.busy) {
+      if (target instanceof HTMLSelectElement && target.name === "controller-expiry") {
+        this.controllerExport.expiry = target.value;
+        return;
+      }
+      if (target instanceof HTMLInputElement && target.name === "controller-private") {
+        this.controllerExport.includePrivate = target.checked;
+        this.render();
+        return;
+      }
+    }
     if (target instanceof HTMLInputElement && target.name === "dataset-visibility") {
       setDatasetVisibilityChoice(target.value);
       return;
@@ -2890,7 +2959,8 @@ export class DriveApp {
     });
     document.addEventListener("keydown", (event) => {
       if (event.key !== "Escape") return;
-      if (!this.newMenu && !this.accountMenu && !this.context && !this.dialog && !this.preview && !this.costsOpen && !this.drawerOpen) return;
+      if (this.controllerExport && !this.controllerExport.busy) this.controllerExport = null;
+      else if (!this.newMenu && !this.accountMenu && !this.context && !this.dialog && !this.preview && !this.costsOpen && !this.drawerOpen) return;
       this.drawerOpen = false;
       this.costsOpen = false;
       this.newMenu = false;
@@ -3382,6 +3452,8 @@ export class DriveApp {
       newMenu: this.newMenu,
       accountMenu: this.accountMenu,
       toolsMenu: this.toolsMenu,
+      controllerExportAvailable: Boolean(this.onExportController),
+      controllerExport: this.controllerExport,
       ...(this.chainDetailsOpen === undefined ? {} : { chainDetailsOpen: this.chainDetailsOpen }),
       drawerOpen: this.drawerOpen,
       context: this.context
