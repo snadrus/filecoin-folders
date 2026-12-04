@@ -558,12 +558,12 @@ function renderTop(model: ViewModel): string {
   const attention = model.activity.some((item) => item.status === "error");
   return `<header class="topbar">
     <button type="button" class="menu-button" data-action="toggle-drawer" data-testid="menu-button" aria-label="Menu" aria-expanded="${model.drawerOpen ? "true" : "false"}">
-      <span class="material-symbols-outlined" aria-hidden="true">menu</span>
+      <span class="material-symbols-outlined menu-folder" aria-hidden="true">folder</span>
       ${pending || attention ? `<span class="menu-dot ${pending ? "" : "error"}" data-testid="menu-dot" aria-hidden="true"></span>` : ""}
     </button>
     ${pending ? `<button type="button" class="menu-pending" data-action="toggle-txlog" data-testid="menu-pending" aria-label="${pending} pending — open the Transaction log"><span class="slow-spinner" aria-hidden="true"></span><span class="menu-pending-count">${pending}</span></button>` : ""}
     <div class="brand">${logoSvg(28)} <span>ProvenStorage</span></div>
-    <label class="search">
+    <label class="search${model.query.trim() ? " has-query" : ""}" data-testid="search-box">
       <span class="material-symbols-outlined" aria-hidden="true">search</span>
       <input data-testid="search" type="search" placeholder="Search in ProvenStorage" value="${escapeHtml(model.query)}" />
     </label>

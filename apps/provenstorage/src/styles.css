@@ -329,9 +329,17 @@ button:disabled { cursor: default; opacity: 0.45; }
   .shell > * { min-width: 0; }
   .topbar { flex-wrap: wrap; height: auto; gap: 4px 8px; padding: 6px 8px; min-height: 56px; }
   .brand { min-width: 0; font-size: 18px; }
-  .brand > span { display: none; } /* logo only; the drawer names the app */
-  .search { order: 6; flex: 1 1 100%; max-width: none; height: 44px; padding: 0 12px; min-width: 0; } /* own row: the account name needs the room above */
-  .search input { min-width: 0; font-size: 16px; } /* 16px: iOS does not zoom the page on focus */
+  .brand { display: none; } /* the folder menu button is the logo on phones; the drawer names the app */
+  /* Search is a magnifier only; focusing it (tap) opens the field over the whole top bar. */
+  .search { flex: none; width: 44px; height: 44px; padding: 0; gap: 0; justify-content: center; background: transparent; border-radius: 50%; cursor: pointer; }
+  .search input { width: 0; min-width: 0; padding: 0; flex: none; font-size: 16px; } /* 16px: iOS does not zoom the page on focus */
+  .search.has-query { color: var(--accent-dark); background: var(--select); }
+  .search:focus-within {
+    position: absolute; left: 8px; right: 8px; top: 6px; z-index: 5; width: auto; height: 44px; padding: 0 12px; gap: 8px;
+    justify-content: flex-start; background: var(--surface); border-radius: 999px; cursor: text;
+  }
+  .search:focus-within input { flex: 1; width: auto; }
+  .topbar { position: relative; }
   .account { padding: 4px 12px 4px 4px; min-width: 44px; min-height: 44px; justify-content: flex-start; margin-left: auto; max-width: 100%; }
   .topbar .account-text { display: inline-flex; min-width: 0; overflow-wrap: anywhere; } /* the random name stays visible on phones */
   .topbar .activity-dot { display: none; } /* the menu button carries the pending indicator */
@@ -375,6 +383,9 @@ button:disabled { cursor: default; opacity: 0.45; }
     grid-template-columns: minmax(0, 1fr) 44px; grid-template-areas: "name more" "meta more";
     min-height: 64px; padding: 6px 0 6px 8px; row-gap: 0; border-radius: 12px;
   }
+  /* The desktop 3-column override above out-ranks .entry.list: restate the 2-column phone grid so rows span the full width. */
+  .entry.list:not(.loose-drive):not(.unixfs-entry):not([data-testid=loose-row]) { grid-template-columns: minmax(0, 1fr) 44px; }
+  .list, .entry.list { width: 100%; box-sizing: border-box; }
   .entry.list .name-cell { grid-area: name; font-size: 15px; }
   .entry.list .meta-line { display: block; grid-area: meta; font-size: 12px; padding-left: 32px; white-space: normal; overflow-wrap: anywhere; }
   .entry.list .owner, .entry.list .mtime, .entry.list .size { display: none; }
@@ -431,6 +442,8 @@ button:disabled { cursor: default; opacity: 0.45; }
   .nav .storage p { overflow-wrap: anywhere; }
   .toast button, .uploads header button { min-width: 40px; min-height: 40px; }
 }
+/* A re-render rebuilds the open sheet; only its first appearance may slide. */
+.no-anim { animation: none !important; }
 @keyframes sheet-up { from { transform: translateY(40px); opacity: 0.4; } to { transform: none; opacity: 1; } }
 @media (prefers-reduced-motion: reduce) { .slow-spinner { animation-duration: 6s; } .menu.floating, .menu.anchored, .nav { animation: none !important; transition: none !important; } }
 @media (min-width: 801px) {

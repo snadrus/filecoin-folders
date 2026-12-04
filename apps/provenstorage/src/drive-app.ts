@@ -2654,7 +2654,12 @@ export class DriveApp {
       return;
     }
     const txlogScroll = this.root.querySelector<HTMLElement>("[data-testid=txlog]")?.scrollTop ?? 0;
+    // Sheets/menus slide in (sheet-up) when they appear; render() rebuilds them on every update, which restarted
+    // the slide over and over (the "blinking" identity menu). Only newly opened ones may animate.
+    const SHEETS = ".account-menu, .details, .menu.floating, .menu.anchored";
+    const openSheets = new Set([...this.root.querySelectorAll<HTMLElement>(SHEETS)].map((el) => el.dataset.menu ?? el.className));
     this.root.innerHTML = html;
+    if (openSheets.size) for (const el of this.root.querySelectorAll<HTMLElement>(SHEETS)) if (openSheets.has(el.dataset.menu ?? el.className)) el.classList.add("no-anim");
     if (txlogScroll) {
       const txlog = this.root.querySelector<HTMLElement>("[data-testid=txlog]");
       if (txlog) txlog.scrollTop = txlogScroll;
