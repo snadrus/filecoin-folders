@@ -100,10 +100,26 @@ export async function resolveActivityOp(
   }
 
   if (now - op.created >= timeoutMs) {
+    // Uploads and registry commits often stay "sent" while the provider's pieces/added
+    // confirmation is still in flight — the tree is already visible once the commit lands.
+    // Timing that out as "failed" produced false failures (Andy, t273u, 0x4b34…). Keep
+    // polling with a slow-confirm note. Genuine reverts and volume rollbacks still fail.
+    // Handover / payment / session rows still time out: they should resolve from a receipt or /credits.
+    if (waitsOnBackgroundConfirm(op.kind)) {
+      return { kind: "progress", detail: SLOW_CONFIRM_DETAIL };
+    }
     return { kind: "failed", error: "No confirmation after 10 minutes. Retry to check again." };
   }
   return { kind: "progress", detail };
 }
+
+/** Save / upload rows whose on-chain write can land long before pieces/added is reported. */
+export function waitsOnBackgroundConfirm(kind: string): boolean {
+  return kind === "upload" || kind === "commit" || kind === "fel-save";
+}
+
+export const SLOW_CONFIRM_DETAIL =
+  "Storage confirmation is taking longer than expected. This does not mean your upload failed.";
 
 export function elapsedDetailFor(created: number, now = Date.now()): string {
   const sec = Math.max(0, Math.round((now - created) / 1000));

@@ -79,13 +79,38 @@ describe("resolveActivityOp", () => {
     expect(out).toEqual({ kind: "confirmed" });
   });
 
-  it("fails with a retryable error after 10 minutes without a receipt", async () => {
+  it("fails a payment row after 10 minutes without a receipt", async () => {
     const out = await resolveActivityOp(
-      { ...base, txHash: "0x" + "ab".repeat(32), created: 0 },
+      { id: "chain:payment", kind: "deposit", created: 0, status: "sent", txHash: "0x" + "ab".repeat(32) },
       { now: () => 10 * 60_000, waitReceipt: async () => "unknown" },
     );
     expect(out.kind).toBe("failed");
     if (out.kind === "failed") expect(out.error).toMatch(/10 minutes/);
+  });
+
+  it("does not mark a save or upload failed after 10 minutes without pieces/added confirmation", async () => {
+    const save = await resolveActivityOp(
+      { id: "save:1", kind: "commit", created: 0, status: "sent" },
+      { now: () => 10 * 60_000, waitReceipt: async () => "unknown" },
+    );
+    expect(save.kind).toBe("progress");
+    if (save.kind === "progress") expect(save.detail).toMatch(/does not mean your upload failed/i);
+
+    const commit = await resolveActivityOp(
+      { ...base, txHash: "0x" + "ab".repeat(32), created: 0 },
+      { now: () => 10 * 60_000, waitReceipt: async () => "unknown" },
+    );
+    expect(commit.kind).toBe("progress");
+    if (commit.kind === "progress") expect(commit.detail).toMatch(/does not mean your upload failed/i);
+  });
+
+  it("still fails a save when its receipt reverted, even after 10 minutes", async () => {
+    const out = await resolveActivityOp(
+      { ...base, txHash: "0x" + "ab".repeat(32), created: 0 },
+      { now: () => 10 * 60_000, waitReceipt: async () => "reverted" },
+    );
+    expect(out.kind).toBe("failed");
+    if (out.kind === "failed") expect(out.error).toMatch(/reverted/i);
   });
 });
 
