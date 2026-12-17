@@ -1010,7 +1010,7 @@ function renderBrowser(model: ViewModel): string {
         <button type="button" data-testid="details-toggle" data-action="details-toggle" aria-pressed="${model.details ? "true" : "false"}" title="Info" aria-label="Info"><span class="material-symbols-outlined" aria-hidden="true">info</span></button>
       </div>
     </div>
-    ${model.query.trim() ? renderSearchChips(model) : ""}
+    ${model.query.trim() || model.nav === "storage" ? renderSearchChips(model) : ""}
     ${blocked}
     ${renderParticipantCopies(model)}
     ${
@@ -1045,7 +1045,8 @@ function renderSearchChips(model: ViewModel): string {
     const on = filter === (model.locationFilter ?? "");
     return `<button type="button" data-action="location-filter" data-location="${filter}" data-testid="location-${filter || "any"}" aria-pressed="${on ? "true" : "false"}">${escapeHtml(locationFilterLabel(filter))}</button>`;
   }).join("");
-  return `<div class="type-chips" data-testid="type-chips" role="toolbar" aria-label="Search filters">${types}${modified}${locations}</div>`;
+  const label = model.nav === "storage" && !model.query.trim() ? "Storage filters" : "Search filters";
+  return `<div class="type-chips" data-testid="type-chips" role="toolbar" aria-label="${label}">${types}${modified}${locations}</div>`;
 }
 
 function selectAllButton(model: ViewModel): string {
