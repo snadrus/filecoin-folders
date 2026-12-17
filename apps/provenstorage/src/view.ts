@@ -15,7 +15,9 @@ import {
   type SortKey,
   type ViewMode,
   escapeHtml,
+  FOLDER_COLORS,
   felKind,
+  folderColorHex,
   formatBytes,
   formatWhen,
   materialIcon,
@@ -175,6 +177,7 @@ export interface ViewModel {
   entries: Stat[];
   selected: string[];
   stars: Set<string>;
+  folderColors?: Record<string, string>;
   storageUsed: number;
   newMenu: boolean;
   /** File menu in the list toolbar (Share and the other file actions). */
@@ -923,7 +926,7 @@ function renderEntry(entry: Stat, model: ViewModel, index = 0): string {
   const focusTarget = model.selected.length ? model.selected.at(-1) === entry.path : index === 0;
   const kind = felKind(entry.name) ?? "";
   const drop = model.dropPath === entry.path ? "true" : "false";
-  const icon = entryIcon(entry, kind as FelKind | "");
+  const icon = entryIcon(entry, kind as FelKind | "", entry.type === "dir" ? folderColorHex(model.folderColors?.[entry.path] ?? "") : "");
   const star = model.stars.has(entry.path) ? `<span class="material-symbols-outlined filled star" aria-label="Starred">star</span>` : "";
   const badge = model.badges[entry.path] ? `<span class="badge" data-testid="save-badge">${escapeHtml(model.badges[entry.path] ?? "")}</span>` : "";
   const adopted = entry.type === "file" && entry.format === "unixfs"
@@ -1017,10 +1020,11 @@ function renderLoose(piece: LooseRow): string {
   </div>`;
 }
 
-function entryIcon(entry: Stat, kind: FelKind | ""): string {
+function entryIcon(entry: Stat, kind: FelKind | "", color = ""): string {
   if (kind === "felarumi") return felarumiSvg();
   if (kind === "felanumio") return felanumioSvg();
-  return `<span class="material-symbols-outlined file-icon" aria-hidden="true">${materialIcon(entry)}</span>`;
+  const paint = color ? ` style="color:${escapeHtml(color)}"` : "";
+  return `<span class="material-symbols-outlined file-icon"${paint} aria-hidden="true">${materialIcon(entry)}</span>`;
 }
 
 /** Drive-style empty state: icon, headline, one line of what to do next. */
@@ -1082,7 +1086,16 @@ function renderContext(context: ContextState): string {
     ${trashItems}
     ${context.directory ? "" : item("versions", "history", "Manage versions")}
     ${item("details", "info", "Details")}
+    ${context.directory ? renderFolderColors() : ""}
   </div>`;
+}
+
+function renderFolderColors(): string {
+  const swatches = FOLDER_COLORS.map(
+    (color) =>
+      `<button type="button" class="color-swatch" data-action="folder-color" data-color="${color.id}" data-testid="folder-color-${color.id}" aria-label="${escapeHtml(color.label)}" style="background:${color.hex}"></button>`,
+  ).join("");
+  return `<div class="folder-colors" data-testid="folder-colors">${swatches}<button type="button" class="color-clear" data-action="folder-color" data-color="" data-testid="folder-color-clear" aria-label="Default color">Default</button></div>`;
 }
 
 function historyMillis(timestamp: number): number {
