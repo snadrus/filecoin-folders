@@ -3535,6 +3535,10 @@ if (action === "empty-trash") {
       return true;
     }
     if (chord === "g") {
+      if (key === "i" || key === "a" || key === "u") {
+        this.focusPlace(key);
+        return true;
+      }
       const nav: NavId | "" = key === "r" ? "recent" : key === "s" ? "starred" : key === "t" ? "trash" : key === "n" || key === "d" || key === "f" ? "drive" : "";
       if (!nav) return true;
       if (!this.#left) this.#left = this.place();
@@ -3547,6 +3551,24 @@ if (action === "empty-trash") {
       return true;
     }
     return true;
+  }
+
+  /** Alt+G, then I, A, or U. Moves focus without changing the open place. */
+  private focusPlace(key: string): void {
+    const root = this.root;
+    if (!root) return;
+    const pick = (selector: string) => root.querySelector<HTMLElement>(selector);
+    const rows = [...root.querySelectorAll<HTMLElement>("[data-testid=entry]")];
+    const el =
+      key === "i"
+        ? (rows.find((row) => row.getAttribute("aria-selected") === "true") ?? rows[0] ?? pick("[data-testid=browser]"))
+        : key === "a"
+          ? (pick("[data-testid=download-queue]") ?? pick("[data-testid=txlog-toggle]"))
+          : (pick("[data-testid=upload-panel]") ?? pick("[data-testid=txlog-toggle]"));
+    if (!el) return;
+    if (el.tabIndex < 0) el.tabIndex = -1;
+    el.scrollIntoView({ block: "nearest" });
+    el.focus({ preventScroll: true });
   }
 
   /** Google Drive shortcuts. Returns true when the key was used. */
