@@ -2959,6 +2959,17 @@ if (action === "empty-trash") {
     }
     if (this.handleShortcut(event)) return;
     const typing = (event.target as HTMLElement | null)?.closest("input, textarea, select");
+    const nav = (event.target as HTMLElement | null)?.closest("aside.nav");
+    if (nav && (event.key === "ArrowDown" || event.key === "ArrowUp")) {
+      const buttons = [...nav.querySelectorAll<HTMLButtonElement>("nav.places:not(.suite) button.place")];
+      const at = buttons.indexOf(document.activeElement as HTMLButtonElement);
+      if (buttons.length && at >= 0) {
+        event.preventDefault();
+        const step = event.key === "ArrowDown" ? 1 : -1;
+        buttons[Math.max(0, Math.min(buttons.length - 1, at + step))]?.focus();
+        return;
+      }
+    }
     // Drive-style keyboard: arrows move the selection, Shift extends it, Enter opens, F2 renames.
     const gridArrow = this.view === "grid" && (event.key === "ArrowLeft" || event.key === "ArrowRight");
     if (!typing && !this.dialog && this.root && (event.key === "ArrowDown" || event.key === "ArrowUp" || gridArrow)) {
