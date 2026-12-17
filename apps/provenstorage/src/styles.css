@@ -244,6 +244,14 @@ button:disabled { cursor: default; opacity: 0.45; }
   padding: 16px;
   min-height: 132px;
 }
+.entry.grid .grid-cell {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 8px;
+  width: 100%;
+  min-width: 0;
+}
 .entry.grid .file-icon { font-size: 40px; }
 .entry.grid .fel-icon { width: 40px; height: 40px; }
 .empty { color: var(--muted); padding: 32px 8px; }

@@ -889,7 +889,7 @@ function renderBrowser(model: ViewModel): string {
     ${renderParticipantCopies(model)}
     ${
       model.view === "list"
-        ? `<div class="list" role="table">
+        ? `<div class="list" role="table" aria-label="Files">
             <div class="row head ${model.nav === "loose" ? "loose-head" : "files-head"}" role="row">
               ${sortHead("name", "Name", model)}
               ${model.nav === "loose" ? `<span class="cell head-cell">Type</span>` : ""}
@@ -898,7 +898,7 @@ function renderBrowser(model: ViewModel): string {
             </div>
             ${rows}
           </div>`
-        : `<div class="grid">${rows}</div>`
+        : `<div class="grid" role="grid" aria-label="Files">${rows}</div>`
     }
     ${model.nav === "loose" && filled && model.loadState === "loading" ? `<p class="note loose-pending" data-testid="loose-loading"><span class="spinner small" aria-hidden="true"></span> ${escapeHtml(model.looseProgress || "Loading more pieces…")}</p>` : ""}
     ${model.nav === "loose" && model.looseSummary && filled && model.loadState !== "loading" ? `<p class="note" data-testid="loose-summary">${escapeHtml(model.looseSummary)}</p>` : ""}
@@ -954,7 +954,9 @@ function renderEntry(entry: Stat, model: ViewModel, index = 0): string {
     model.view === "grid"
       ? name
       : `<span class="cell name-cell">${name}</span><span class="cell meta-line">${escapeHtml(formatWhen(entry.mtime))}${entry.type === "dir" ? "" : ` · ${escapeHtml(formatBytes(entry.size))}`}${located}</span><span class="cell mtime">${escapeHtml(formatWhen(entry.mtime))}</span><span class="cell size">${entry.type === "dir" ? "—" : escapeHtml(formatBytes(entry.size))}</span>`;
-  return `<div class="entry ${model.view}" role="row" data-testid="entry" tabindex="${focusTarget ? 0 : -1}" aria-selected="${selected ? "true" : "false"}" aria-label="${escapeHtml(entry.name)}" data-path="${encodeURIComponent(entry.path)}" data-type="${entry.type}" data-kind="${kind}" data-selected="${selected ? "true" : "false"}" data-drop="${drop}" data-saving="${badge ? "true" : "false"}" draggable="true">${body}<button type="button" class="row-more" data-action="row-more" data-testid="row-more" aria-label="More actions for ${escapeHtml(entry.name)}"><span class="material-symbols-outlined" aria-hidden="true">more_vert</span></button></div>`;
+  const more = `<button type="button" class="row-more" data-action="row-more" data-testid="row-more" aria-label="More actions for ${escapeHtml(entry.name)}"><span class="material-symbols-outlined" aria-hidden="true">more_vert</span></button>`;
+  const inner = model.view === "grid" ? `<div class="grid-cell" role="gridcell">${body}${more}</div>` : `${body}${more}`;
+  return `<div class="entry ${model.view}" role="row" data-testid="entry" tabindex="${focusTarget ? 0 : -1}" aria-selected="${selected ? "true" : "false"}" aria-label="${escapeHtml(entry.name)}" data-path="${encodeURIComponent(entry.path)}" data-type="${entry.type}" data-kind="${kind}" data-selected="${selected ? "true" : "false"}" data-drop="${drop}" data-saving="${badge ? "true" : "false"}" draggable="true">${inner}</div>`;
 }
 
 /** Filecoin Drive pieces group under their folder path; other loose pieces list flat after them. */
