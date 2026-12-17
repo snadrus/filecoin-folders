@@ -3979,6 +3979,14 @@ if (action === "empty-trash") {
       return;
     }
     if (this.handleShortcut(event)) return;
+    if (event.key === "Enter" && !event.shiftKey && !event.altKey && !event.ctrlKey && !event.metaKey && (event.target as HTMLElement | null)?.closest("[data-testid=search]")) {
+      const path = this.selected[0] ?? this.entries[0]?.path;
+      if (path) {
+        event.preventDefault();
+        this.openNow(path);
+      }
+      return;
+    }
     const typing = (event.target as HTMLElement | null)?.closest("input, textarea, select");
     const nav = (event.target as HTMLElement | null)?.closest("aside.nav");
     if (nav && (event.key === "ArrowDown" || event.key === "ArrowUp")) {

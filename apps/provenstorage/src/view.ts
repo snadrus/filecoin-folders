@@ -816,6 +816,7 @@ function renderShare(share: { name: string; url: string; note: string }): string
 
 const SHORTCUTS: [string, string][] = [
   ["Search", "/"],
+  ["Open a search result", "Enter"],
   ["Find", "Ctrl+F"],
   ["Keyboard shortcuts", "Ctrl+/"],
   ["Tools", "Ctrl+Shift+S"],
