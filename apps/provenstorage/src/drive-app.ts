@@ -2886,7 +2886,7 @@ if (action === "empty-trash") {
         return;
       }
       // Reads never wait behind the write queue (a pending wallet setup or save can hold it for minutes).
-      if (action === "versions" || action === "details" || action === "download" || action === "share" || action === "open-tab" || action === "copy-name") this.runRead(() => this.runContext(action, paths, targetPath));
+      if (action === "versions" || action === "details" || action === "download" || action === "share" || action === "open-tab" || action === "copy-name" || action === "copy-path") this.runRead(() => this.runContext(action, paths, targetPath));
       else void this.enqueue(() => this.runContext(action, paths, targetPath));
       return;
     }
@@ -3154,7 +3154,7 @@ if (action === "empty-trash") {
       this.render();
       return;
     }
-    if (action === "versions" || action === "details" || action === "download" || action === "share" || action === "open-tab" || action === "copy-name") {
+    if (action === "versions" || action === "details" || action === "download" || action === "share" || action === "open-tab" || action === "copy-name" || action === "copy-path") {
       this.runRead(() => this.runContext(action, paths, target));
       return;
     }
@@ -3176,6 +3176,11 @@ if (action === "empty-trash") {
     if (action === "copy-name") {
       const names = (paths.length ? paths : [target]).map((path) => baseName(path)).filter(Boolean);
       if (names.length) await this.copyText(names.join("\n"), names.length === 1 ? "Name copied" : "Names copied");
+      return;
+    }
+    if (action === "copy-path") {
+      const labels = (paths.length ? paths : [target]).map(placeLabel).filter(Boolean);
+      if (labels.length) await this.copyText(labels.join("\n"), labels.length === 1 ? "Path copied" : "Paths copied");
       return;
     }
     if (action === "star") {
@@ -5455,6 +5460,11 @@ function sameBytes(a: Uint8Array, b: Uint8Array): boolean {
   if (a.byteLength !== b.byteLength) return false;
   for (let i = 0; i < a.byteLength; i += 1) if (a[i] !== b[i]) return false;
   return true;
+}
+
+function placeLabel(path: string): string {
+  const parts = path.split("/").filter(Boolean);
+  return ["My Folders", ...parts].join(" / ");
 }
 
 function remap(path: string, from: string, to: string): string {
