@@ -818,6 +818,7 @@ const SHORTCUTS: [string, string][] = [
   ["Search", "/"],
   ["Find", "Ctrl+F"],
   ["Keyboard shortcuts", "Ctrl+/"],
+  ["Tools", "Ctrl+Shift+S"],
   ["Share", "Ctrl+Alt+A"],
   ["Copy link", "Ctrl+Alt+L"],
   ["Move to trash", "Delete or #"],
