@@ -1098,10 +1098,11 @@ export class DriveApp {
 
   private filterQuery(entries: Stat[]): Stat[] {
     const query = this.query.trim().toLowerCase();
-    if (!query) return entries;
+    if (!query && this.nav !== "storage") return entries;
     const typed = this.typeFilter ? entries.filter((entry) => matchesType(entry, this.typeFilter)) : entries;
     const recent = this.modifiedFilter ? typed.filter((entry) => matchesModified(entry.mtime, this.modifiedFilter)) : typed;
     const placed = this.locationFilter ? recent.filter((entry) => matchesLocation(entry.path, this.cwd, this.locationFilter)) : recent;
+    if (!query) return placed;
     return placed.filter((entry) => matchesQuery(entry, query));
   }
 
