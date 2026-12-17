@@ -2371,12 +2371,14 @@ if (action === "empty-trash") {
     }
     if (action === "upload-file" || action === "upload-folder" || action === "upload-camera") {
       this.newMenu = false;
+      this.context = null;
       this.render();
       this.pickFiles(action === "upload-folder", action === "upload-camera");
       return;
     }
     if (action === "new-folder") {
       this.newMenu = false;
+      this.context = null;
       this.dialog = { mode: "new-folder", title: "New folder", submit: "Create", value: "" };
       this.render();
       return;
@@ -2729,9 +2731,30 @@ if (action === "empty-trash") {
   }
 
   private onContextMenu(event: MouseEvent): void {
-    const entry = (event.target as HTMLElement | null)?.closest<HTMLElement>("[data-testid=entry]");
+    const target = event.target as HTMLElement | null;
+    const entry = target?.closest<HTMLElement>("[data-testid=entry]");
     if (!entry?.dataset.path) {
-      if ((event.target as HTMLElement | null)?.closest("[data-testid=browser]")) event.preventDefault();
+      const browser = target?.closest("[data-testid=browser]");
+      if (!browser) return;
+      event.preventDefault();
+      if (target?.closest("button, a, input, select, textarea, label, [data-menu]")) return;
+      if (this.nav !== "drive" || isTrashPath(this.cwd) || this.mainnetBlocked) return;
+      this.newMenu = false;
+      this.fileMenu = false;
+      this.accountMenu = false;
+      this.toolsMenu = false;
+      this.context = {
+        x: Math.max(8, Math.min(event.clientX, window.innerWidth - 220)),
+        y: Math.max(8, Math.min(event.clientY, window.innerHeight - 148)),
+        paths: [],
+        target: "",
+        items: [
+          { action: "new-folder", icon: "create_new_folder", label: "New folder" },
+          { action: "upload-file", icon: "upload_file", label: "File upload" },
+          { action: "upload-folder", icon: "drive_folder_upload", label: "Folder upload" },
+        ],
+      };
+      this.render();
       return;
     }
     event.preventDefault();
