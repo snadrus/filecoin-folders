@@ -1595,6 +1595,7 @@ export class DriveApp {
     this.moveStarPrefix(path, next);
     this.mapOrigins(path, next);
     this.mapOpened(path, next);
+    this.mapDesc(path, next);
     this.selected = this.selected.map((item) => remap(item, path, next));
     if (this.details?.stat.path === path) {
       this.details.stat.path = next;
@@ -1702,6 +1703,7 @@ export class DriveApp {
       this.moveStarPrefix(move.from, move.to);
       this.mapOrigins(move.from, move.to);
       this.mapOpened(move.from, move.to);
+      this.mapDesc(move.from, move.to);
       this.selected = this.selected.map((item) => remap(item, move.from, move.to));
     }
     if (moves.length) {
@@ -1758,6 +1760,7 @@ export class DriveApp {
       this.moveStarPrefix(move.from, move.to);
       this.mapOrigins(move.from, move.to);
       this.mapOpened(move.from, move.to);
+      this.mapDesc(move.from, move.to);
       this.selected = this.selected.map((item) => remap(item, move.from, move.to));
     }
     this.render();
@@ -1796,6 +1799,7 @@ export class DriveApp {
       this.origins[move.to] = move.from;
       this.moveStarPrefix(move.from, move.to);
       this.mapOpened(move.from, move.to);
+      this.mapDesc(move.from, move.to);
     }
     this.writeOrigins();
     this.selected = follow && this.entries.some((entry) => entry.path === follow) ? [follow] : [];
@@ -1833,6 +1837,7 @@ export class DriveApp {
       delete this.origins[move.from];
       this.moveStarPrefix(move.from, move.to);
       this.mapOpened(move.from, move.to);
+      this.mapDesc(move.from, move.to);
     }
     this.writeOrigins();
     this.render();
@@ -1849,6 +1854,7 @@ export class DriveApp {
       for (const key of Object.keys(this.folderColors)) {
         if (key === path || key.startsWith(`${path}/`)) delete this.folderColors[key];
       }
+      this.forgetDescription(path);
     }
     this.writeOrigins();
     this.writeStars();
@@ -2175,6 +2181,7 @@ export class DriveApp {
       pieceCid,
       ...(contains ? { contains } : {}),
       ...(openedAt ? { openedAt } : {}),
+      ...(this.descriptionOf(stat.path) ? { description: this.descriptionOf(stat.path) } : {}),
       ...(shared.url ? { shareUrl: shared.url, ...(shared.directUrl ? { directUrl: shared.directUrl } : {}), ...(shared.qr ? { qr: shared.qr } : {}) } : {}),
       copies: catalog.length || (stat.type === "file" ? DEFAULT_STORAGE_COPIES : 0),
       providers: catalog.map((copy) => copy.providerId),
@@ -3029,6 +3036,71 @@ if (action === "empty-trash") {
   }
 
   #openedLoaded = false;
+  #desc = new Map<string, string>();
+  #descLoaded = false;
+
+  private descriptionOf(path: string): string {
+    this.loadDesc();
+    return this.#desc.get(path) ?? "";
+  }
+
+  private setDescription(path: string, text: string): void {
+    if (!path) return;
+    this.loadDesc();
+    const next = text.slice(0, 2000);
+    if (!next) this.#desc.delete(path);
+    else this.#desc.set(path, next);
+    this.writeDesc();
+  }
+
+  private forgetDescription(path: string): void {
+    this.loadDesc();
+    let changed = false;
+    for (const key of [...this.#desc.keys()]) {
+      if (key === path || key.startsWith(`${path}/`)) {
+        this.#desc.delete(key);
+        changed = true;
+      }
+    }
+    if (changed) this.writeDesc();
+  }
+
+  /** Keeps a description attached when its file or folder is renamed or moved. */
+  private mapDesc(from: string, to: string): void {
+    this.loadDesc();
+    let changed = false;
+    const next = new Map<string, string>();
+    for (const [path, text] of this.#desc) {
+      const mapped = remap(path, from, to);
+      if (mapped !== path) changed = true;
+      next.set(mapped, text);
+    }
+    if (!changed) return;
+    this.#desc = next;
+    this.writeDesc();
+  }
+
+  private loadDesc(): void {
+    if (this.#descLoaded) return;
+    this.#descLoaded = true;
+    const raw = readNamespacedStorage("fifolders:desc");
+    if (!raw) return;
+    try {
+      const parsed = JSON.parse(raw) as Record<string, unknown>;
+      for (const [path, text] of Object.entries(parsed)) {
+        if (typeof text === "string" && text) this.#desc.set(path, text.slice(0, 2000));
+      }
+    } catch {
+      /* a bad value just means nothing was described */
+    }
+  }
+
+  private writeDesc(): void {
+    const saved: Record<string, string> = {};
+    for (const [path, text] of this.#desc) saved[path] = text;
+    writeNamespacedStorage("fifolders:desc", JSON.stringify(saved));
+  }
+
 
   private openedAt(path: string): number {
     if (!this.#openedLoaded) this.loadOpened();
@@ -3346,6 +3418,12 @@ if (action === "empty-trash") {
     }
     if (target.dataset.testid === "dialog-input" && this.dialog && this.dialog.mode !== "move") {
       this.dialog.value = target.value;
+      return;
+    }
+    if (target.dataset.testid === "detail-description" && this.details) {
+      this.details = { ...this.details, ...(target.value ? { description: target.value } : {}) };
+      if (!target.value) delete this.details.description;
+      this.setDescription(this.details.stat.path, target.value);
     }
   }
 
@@ -4153,6 +4231,8 @@ if (action === "empty-trash") {
     if (felanumio) this.felanumioUrl = felanumio.value;
     const dialogInput = root.querySelector<HTMLInputElement>("[data-testid=dialog-input]");
     if (dialogInput && this.dialog && this.dialog.mode !== "move") this.dialog.value = dialogInput.value;
+    const note = root.querySelector<HTMLTextAreaElement>("[data-testid=detail-description]");
+    if (note && document.activeElement === note && this.details) this.setDescription(this.details.stat.path, note.value);
   }
 
   readonly #enhancer = new PreviewEnhancer();

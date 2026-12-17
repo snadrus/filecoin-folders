@@ -230,6 +230,7 @@ export interface ViewModel {
     previewable: boolean;
     contains?: string;
     openedAt?: number;
+    description?: string;
   } | null;
   downloads: {
     active: { id: string; name: string; stage: string } | null;
@@ -1254,6 +1255,7 @@ function renderDetails(details: ViewModel["details"] & object, owner: string, st
       <dt>Modified</dt><dd data-testid="detail-modified">${escapeHtml(modified)}</dd>
       <dt>Opened</dt><dd data-testid="detail-opened">${escapeHtml(details.openedAt ? formatWhen(details.openedAt) : "—")}</dd>
       <dt>Location</dt><dd data-testid="detail-location"><button type="button" class="where-link" data-action="open-location" data-path="${encodeURIComponent(parentPath(details.stat.path))}" data-select="${encodeURIComponent(details.stat.path)}">${escapeHtml(locationOf(details.stat.path))}</button></dd>
+      <dt>Description</dt><dd><textarea class="detail-description" data-testid="detail-description" rows="3" maxlength="2000" placeholder="Add a description">${escapeHtml(details.description ?? "")}</textarea></dd>
       ${details.contains ? `<dt>Contains</dt><dd data-testid="detail-contains">${escapeHtml(details.contains)}</dd>` : ""}
     </dl>
     <label>Activity</label>
