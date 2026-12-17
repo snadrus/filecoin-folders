@@ -673,6 +673,7 @@ export class DriveApp {
     root.addEventListener("click", (event) => this.onClick(event));
     root.addEventListener("dblclick", (event) => this.onDblClick(event));
     root.addEventListener("contextmenu", (event) => this.onContextMenu(event));
+    root.addEventListener("paste", (event) => this.onPaste(event));
     root.addEventListener("change", (event) => this.onChange(event));
     // Remember the user's On-chain details open/closed choice: periodic re-renders rebuild the DOM.
     // (Summary clicks, not the "toggle" event, so a render's own default state is never recorded as a choice.)
@@ -1546,6 +1547,51 @@ export class DriveApp {
       ops.push({ op: "cp", from: path, to: joinPath(parent, name) });
     }
     await this.stage(ops);
+  }
+
+  #clip: string[] = [];
+
+  /** Ctrl+V. Files on the clipboard upload. Otherwise the last Ctrl+C is copied into this folder. */
+  private onPaste(event: ClipboardEvent): void {
+    const target = event.target as HTMLElement | null;
+    if (target?.closest("input, textarea, select, [contenteditable=true]")) return;
+    if (this.dialog || this.preview || this.mainnetBlocked) return;
+    const dest = this.destDir();
+    if (isTrashPath(dest)) return;
+    const data = event.clipboardData;
+    const files = [...(data?.files ?? [])];
+    if (files.length) {
+      event.preventDefault();
+      void this.enqueue(() => this.uploadList(files, dest));
+      return;
+    }
+    if ((data?.getData("text/plain") ?? "").trim()) return;
+    if (!this.#clip.length) return;
+    event.preventDefault();
+    const paths = [...this.#clip];
+    void this.enqueue(() => this.pasteCopies(paths, dest));
+  }
+
+  private async pasteCopies(paths: string[], dest: string): Promise<void> {
+    const view = await this.editingVolume();
+    const ops: StagedOp[] = [];
+    if (dest !== "/") ops.push({ op: "mkdir", path: dest });
+    let taken = new Set<string>();
+    try {
+      taken = new Set((await view.ls(dest)).map((item) => item.name));
+    } catch (error) {
+      if (!(error instanceof NotFoundError)) throw error;
+    }
+    for (const path of paths) {
+      if (isTrashPath(path)) continue;
+      const sameFolder = parentPath(path) === dest;
+      const name = uniqueName(sameFolder ? copyName(baseName(path)) : baseName(path), taken);
+      taken.add(name);
+      ops.push({ op: "cp", from: path, to: joinPath(dest, name) });
+    }
+    if (!ops.some((op) => op.op === "cp")) return;
+    await this.stage(ops);
+    this.render();
   }
 
   private async movePaths(paths: string[], dest: string): Promise<void> {
@@ -3036,6 +3082,11 @@ if (action === "empty-trash") {
       return true;
     }
     if (typing || this.dialog || this.preview) return false;
+    if (cmd && key === "c" && !event.altKey && !event.shiftKey && this.selected.length) {
+      event.preventDefault();
+      this.#clip = [...this.selected];
+      return true;
+    }
     if (cmd && event.altKey && event.code === "KeyA") {
       event.preventDefault();
       const path = this.selected.length === 1 ? this.selected[0]! : this.selected.length === 0 && this.nav === "drive" && !isTrashPath(this.cwd) ? this.cwd || "/" : "";

@@ -795,6 +795,8 @@ const SHORTCUTS: [string, string][] = [
   ["Move selection", "↑ ↓, and ← → in grid"],
   ["Toggle selection", "Space"],
   ["Select all", "Ctrl+A"],
+  ["Copy", "Ctrl+C"],
+  ["Paste", "Ctrl+V"],
   ["Open", "Enter"],
   ["Open in a new tab", "Ctrl+Enter"],
   ["Preview", "P"],
