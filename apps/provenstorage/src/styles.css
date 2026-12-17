@@ -434,6 +434,7 @@ button.where:hover, .where-link:hover { text-decoration: underline; }
 .uploads .upload-actions { display: flex; align-items: center; gap: 4px; }
 .uploads[data-collapsed="true"] header { border-bottom: 0; }
 .upload-row { display: grid; grid-template-columns: 1fr; gap: 4px; padding: 10px 14px; }
+.upload-row button[data-action="open-upload"] { background: transparent; border: 0; padding: 0; text-align: left; color: var(--accent, #1a73e8); max-width: 100%; overflow: hidden; text-overflow: ellipsis; }
 .upload-row .note { font-size: 12px; color: var(--muted); }
 .upload-row progress { width: 100%; accent-color: var(--accent); }
 .upload-row[data-status="error"] progress { accent-color: var(--danger); }
