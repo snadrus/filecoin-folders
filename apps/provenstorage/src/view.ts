@@ -1198,7 +1198,7 @@ function renderEmpty(model: ViewModel): string {
 }
 
 function emptyCopy(model: ViewModel): string {
-  if (model.query.trim()) return "No matching files";
+  if (model.query.trim()) return "No results";
   if (model.nav === "trash") return "Trash is empty";
   if (model.nav === "starred") return "No starred items";
   if (model.nav === "recent") return "Nothing recent";
