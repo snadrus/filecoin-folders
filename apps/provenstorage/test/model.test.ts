@@ -9,6 +9,7 @@ import {
   formatBytes,
   isTrashPath,
   meterPercent,
+  recentGroup,
   sortStats,
   uniqueName,
 } from "../src/model.js";
@@ -79,5 +80,14 @@ describe("model", () => {
     const opened = new Map<string, number>([["/b.txt", 20], ["/a.txt", 10]]);
     const sorted = sortStats(entries, "opened", -1, true, (path) => opened.get(path) ?? 0);
     expect(sorted.map((entry) => entry.name)).toEqual(["Docs", "b.txt", "a.txt"]);
+  });
+
+  it("groups recent files the way Drive does", () => {
+    const now = Date.parse("2026-12-17T15:00:00");
+    expect(recentGroup(now, now)).toBe("Today");
+    expect(recentGroup(now - 24 * 60 * 60 * 1000, now)).toBe("Yesterday");
+    expect(recentGroup(now - 3 * 24 * 60 * 60 * 1000, now)).toBe("Earlier this week");
+    expect(recentGroup(now - 20 * 24 * 60 * 60 * 1000, now)).toBe("Earlier this month");
+    expect(recentGroup(now - 40 * 24 * 60 * 60 * 1000, now)).toBe("Older");
   });
 });
