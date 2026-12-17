@@ -266,6 +266,7 @@ button:disabled { cursor: default; opacity: 0.45; }
 .detail-facts dd { margin: 0; overflow-wrap: anywhere; }
 .cid-row { display: flex; gap: 8px; align-items: flex-start; }
 .cid-row code { flex: 1; word-break: break-all; font-size: 12px; }
+.marquee { position: fixed; z-index: 40; border: 1px solid #1a73e8; background: rgba(26, 115, 232, 0.15); pointer-events: none; }
 .history, .activity-log { list-style: none; padding: 0; margin: 8px 0; }
 .history li, .activity-log li { margin: 4px 0; overflow-wrap: anywhere; }
 .meta { color: var(--muted); }
@@ -412,6 +413,7 @@ button:disabled { cursor: default; opacity: 0.45; }
   .fab .material-symbols-outlined { font-size: 28px; }
   .shell:has(.uploads) .fab { bottom: calc(84px + env(safe-area-inset-bottom, 0px)); }
   .browser { padding: 4px 8px 96px; } /* room under the last row for the FAB */
+  .marquee { position: fixed; z-index: 40; border: 1px solid #1a73e8; background: rgba(26, 115, 232, 0.15); pointer-events: none; }
   .toolbar { flex-wrap: wrap; gap: 4px 8px; }
   .crumbs button { min-height: 40px; padding: 4px 8px; }
   .toolbar .tools { margin-left: auto; min-width: 0; }
