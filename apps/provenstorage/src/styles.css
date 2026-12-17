@@ -338,6 +338,8 @@ button.where:hover, .where-link:hover { text-decoration: underline; }
 .field { display: flex; flex-direction: column; gap: 6px; margin: 12px 0; font-size: 13px; color: var(--muted); }
 .field input, .field select { border: 1px solid var(--line); border-radius: 8px; padding: 10px 12px; color: var(--ink); }
 .dialog-actions { display: flex; justify-content: flex-end; gap: 8px; }
+.move-new { display: flex; gap: 8px; align-items: center; margin: 0 0 12px; }
+.move-new input { flex: 1; min-width: 0; border: 1px solid var(--line); border-radius: 8px; padding: 10px 12px; color: var(--ink); }
 .primary { background: var(--accent); color: #fff; border-radius: 999px; padding: 10px 18px; font-weight: 500; }
 .primary:hover { background: var(--accent-dark); }
 .check { display: flex; gap: 8px; align-items: center; margin: 8px 0 16px; }
@@ -501,7 +503,8 @@ button.where:hover, .where-link:hover { text-decoration: underline; }
   .details p, .details code, .details a { overflow-wrap: anywhere; }
   .backdrop { align-items: flex-start; padding: max(12px, 8vh) 12px 12px; z-index: 63; } /* top half: the keyboard never covers the field or buttons */
   .dialog .field input, .dialog .field select { font-size: 16px; min-height: 44px; }
-  .dialog-actions button { min-height: 44px; padding: 0 18px; }
+  .dialog-actions button, .move-new button { min-height: 44px; padding: 0 18px; }
+  .move-new input { font-size: 16px; min-height: 44px; }
   .preview { height: calc(100dvh - 24px); max-height: 100%; padding: 12px; }
   .account-menu {
     position: fixed; top: auto; bottom: 0; left: 0; right: 0; width: auto; max-height: 85vh;

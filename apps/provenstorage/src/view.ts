@@ -1263,7 +1263,11 @@ function renderDialog(dialog: DialogState): string {
               `<option value="${encodeURIComponent(folder.path)}" ${folder.path === dialog.dest ? "selected" : ""}>${escapeHtml(folder.label)}</option>`,
           )
           .join("")}</select>
-      </label>`
+      </label>
+      <div class="move-new">
+        <input data-testid="move-new-name" name="folder-name" placeholder="New folder" autocomplete="off" />
+        <button type="button" data-action="move-new-folder" data-testid="move-new-folder">New folder</button>
+      </div>`
     : `<label class="field">${escapeHtml(dialog.label ?? "Name")}
         <input data-testid="dialog-input" name="name" value="${escapeHtml(dialog.value)}" autocomplete="off" />
       </label>`;
