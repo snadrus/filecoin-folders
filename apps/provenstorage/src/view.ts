@@ -63,6 +63,8 @@ export interface PreviewState extends PreviewData {
   unavailable?: string;
   /** Bytes are on their way: show "Opening…" at once, never a silent wait. */
   loading?: boolean;
+  /** Image scale. 1 fits the preview. */
+  zoom?: number;
 }
 
 export interface DialogState {
@@ -825,6 +827,7 @@ const SHORTCUTS: [string, string][] = [
   ["Open", "Enter"],
   ["Open in a new tab", "Ctrl+Enter"],
   ["Preview", "P"],
+  ["Zoom an image", "+ or −"],
   ["Previous or next file", "← → while previewing"],
   ["Rename", "F2"],
   ["Item menu", "Shift+F10"],
@@ -1348,13 +1351,21 @@ function renderPreview(preview: PreviewState, prev: boolean, next: boolean): str
   if (preview.loading) body = `<p class="preview-loading" data-testid="preview-loading" role="status"><span class="spinner" aria-hidden="true"></span> Opening…</p>`;
   else if (preview.unavailable) body = `<div class="unavailable" data-testid="preview-unavailable" role="alert"><p><strong>This file is unavailable right now.</strong> Its storage providers didn't answer. Your file is still recorded on chain.</p><button type="button" class="primary" data-action="retry-open" data-path="${escapeHtml(preview.unavailable)}" data-testid="retry-open">Retry</button></div>`;
   else body = previewBodyHtml(preview);
+  const zoom = preview.zoom ?? 1;
+  const image = preview.kind === "image" && !preview.loading && !preview.unavailable;
+  if (image && zoom > 1) {
+    body = body.replace("<img ", `<img style="width:${Math.round(zoom * 100)}%;max-width:none;height:auto;max-height:none" `);
+  }
+  const zoomButtons = image
+    ? `<button type="button" data-action="preview-zoom" data-dir="out" data-testid="preview-zoom-out" aria-label="Zoom out" ${zoom <= 1 ? "disabled" : ""}><span class="material-symbols-outlined" aria-hidden="true">remove</span></button><button type="button" data-action="preview-zoom" data-dir="in" data-testid="preview-zoom-in" aria-label="Zoom in" ${zoom >= 3 ? "disabled" : ""}><span class="material-symbols-outlined" aria-hidden="true">add</span></button>`
+    : "";
   const step = (action: string, testid: string, label: string, icon: string, enabled: boolean) =>
     `<button type="button" class="preview-step" data-action="${action}" data-testid="${testid}" aria-label="${label}" ${enabled ? "" : "disabled"}><span class="material-symbols-outlined" aria-hidden="true">${icon}</span></button>`;
   return `<div class="backdrop preview-backdrop" data-testid="preview">
     ${step("preview-prev", "preview-prev", "Previous", "chevron_left", prev)}
     <div class="preview" role="dialog" aria-label="${escapeHtml(preview.name)}">
-      <header><h2>${escapeHtml(preview.name)}</h2><span class="preview-actions">${previewActionsHtml(preview)}<button type="button" data-action="close-preview" aria-label="Close preview"><span class="material-symbols-outlined" aria-hidden="true">close</span></button></span></header>
-      <div class="preview-body${preview.kind === "image" && !preview.loading && !preview.unavailable ? " preview-body-image" : ""}">${body}</div>
+      <header><h2>${escapeHtml(preview.name)}</h2><span class="preview-actions">${zoomButtons}${previewActionsHtml(preview)}<button type="button" data-action="close-preview" aria-label="Close preview"><span class="material-symbols-outlined" aria-hidden="true">close</span></button></span></header>
+      <div class="preview-body${image ? " preview-body-image" : ""}${image && zoom > 1 ? " zoomed" : ""}">${body}</div>
     </div>
     ${step("preview-next", "preview-next", "Next", "chevron_right", next)}
   </div>`;
