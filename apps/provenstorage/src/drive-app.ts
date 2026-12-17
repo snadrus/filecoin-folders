@@ -2162,13 +2162,15 @@ export class DriveApp {
       paths.every((path) => path !== folder.path && !folder.path.startsWith(`${path}/`) && parentPath(path) !== folder.path),
     );
     const choices = usable.length ? usable : folders;
+    const remembered = readNamespacedStorage("fifolders:move-dest") ?? "";
+    const dest = choices.some((folder) => folder.path === remembered) ? remembered : (choices[0]?.path ?? "/");
     this.dialog = {
       mode: "move",
       title: "Move to",
       submit: "Move",
       value: "",
       paths,
-      dest: choices[0]?.path ?? "/",
+      dest,
       folders: choices,
     };
     this.render();
@@ -3698,6 +3700,7 @@ if (action === "empty-trash") {
       const select = form.querySelector<HTMLSelectElement>("[data-testid=move-dest]");
       const dest = select ? decodeURIComponent(select.value) : (this.dialog.dest ?? "/");
       const paths = this.dialog.paths;
+      writeNamespacedStorage("fifolders:move-dest", dest);
       this.dialog = null;
       await this.movePaths(paths, dest);
     }
