@@ -1059,7 +1059,7 @@ function renderSelectionBar(model: ViewModel): string {
     `<button type="button" data-action="${action}" data-testid="batch-${action}"><span class="material-symbols-outlined" aria-hidden="true">${icon}</span> ${label}</button>`;
   const body = actions.trash
     ? `${button("restore", "restore_from_trash", "Restore")}${button("delete-forever", "delete_forever", "Delete forever")}`
-    : `${button("copy", "content_copy", "Make a copy")}${button("star", "star", actions.starred ? "Unstar" : "Star")}${button("move", "drive_file_move", "Move to")}${button("copy-link", "link", "Copy link")}${button("copy-name", "title", "Copy name")}${button("copy-path", "folder", "Copy path")}${button("trash", "delete", "Trash")}`;
+    : `${button("copy", "content_copy", "Make a copy")}${button("download", "download", "Download")}${button("star", "star", actions.starred ? "Unstar" : "Star")}${button("move", "drive_file_move", "Move to")}${button("copy-link", "link", "Copy link")}${button("copy-name", "title", "Copy name")}${button("copy-path", "folder", "Copy path")}${button("trash", "delete", "Trash")}`;
   const chosen = new Set(model.selected);
   let bytes = 0;
   let files = 0;
