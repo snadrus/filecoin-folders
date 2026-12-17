@@ -97,6 +97,7 @@ import { sharePageUrl } from "./share/share-page.js";
 import { privateFolderShareMaker, privateShareMaker } from "./private/share-hook.js";
 import { rememberSelf, renderApp, setDatasetVisibilityChoice, type ActivityRow, type DialogState, type PreviewState, type UploadRow, type ViewModel } from "./view.js";
 import { buildPreview, htmlRenderUrl, revokePreview as revokePreviewUrls } from "./preview/build.js";
+import { filesFromDrop } from "./drop-files.js";
 import { saveBytes } from "./preview/download.js";
 import { zipStore } from "./zip-store.js";
 import { DEFAULT_CONTROLLER_EXPIRY_ID, downloadControllerBundle, expirySecondsFor, type LimitedControllerBundle } from "./limited-controller.js";
@@ -1281,7 +1282,7 @@ export class DriveApp {
     input.click();
   }
 
-  private async uploadList(files: File[], dest: string): Promise<void> {
+  private async uploadList(files: File[], dest: string, rels?: readonly string[]): Promise<void> {
     if (files.length && !this.volume && this.panel && !(await this.waitForVolume(15_000))) {
       this.toast("Your folders are still opening — try the upload again in a moment.");
       this.render();
@@ -1289,9 +1290,9 @@ export class DriveApp {
     }
     if (!files.length || !this.volume) return;
     const payloads = await Promise.all(
-      files.map(async (file) => ({
+      files.map(async (file, index) => ({
         name: file.name,
-        rel: file.webkitRelativePath || file.name,
+        rel: rels?.[index] || file.webkitRelativePath || file.name,
         type: file.type,
         bytes: new Uint8Array(await file.arrayBuffer()),
       })),
@@ -3157,12 +3158,18 @@ if (action === "empty-trash") {
       if (paths.length) void this.enqueue(() => this.movePaths(paths, dest));
       return;
     }
-    const files = event.dataTransfer?.files;
-    if (files && files.length) {
-      const dest = droppedOnDir ?? this.destDir();
-      const list = [...files];
-      void this.enqueue(() => this.uploadList(list, dest));
-    }
+    const transfer = event.dataTransfer;
+    const dest = droppedOnDir ?? this.destDir();
+    void filesFromDrop(transfer ?? null).then((dropped) => {
+      if (!dropped.length) {
+        if ((transfer?.items.length ?? 0) > 0) {
+          this.toast("Nothing in that drop to upload.");
+          this.render();
+        }
+        return;
+      }
+      void this.enqueue(() => this.uploadList(dropped.map((item) => item.file), dest, dropped.map((item) => item.rel)));
+    });
   }
 
   private captureTransient(): void {
