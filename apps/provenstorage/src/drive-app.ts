@@ -2931,6 +2931,12 @@ if (action === "empty-trash") {
       this.toggleStar([path]);
       return;
     }
+    if (action === "link-details") {
+      const path = this.details?.stat.path ?? "";
+      if (!path || path === "/" || isTrashPath(path)) return;
+      void this.copyLinks([path]);
+      return;
+    }
     if (action === "download-details") {
       const path = this.details?.stat.path ?? "";
       if (!path || this.mainnetBlocked) return;
