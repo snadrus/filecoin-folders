@@ -932,11 +932,14 @@ function renderEntry(entry: Stat, model: ViewModel, index = 0): string {
   const adopted = entry.type === "file" && entry.format === "unixfs"
     ? `<span class="badge fcdrive-badge" data-testid="adopted-badge" title="Referenced from a Filecoin Drive piece; stored unencrypted">Filecoin Drive · plaintext</span>`
     : "";
-  const name = `${icon}<span class="name">${escapeHtml(entry.name)}</span>${adopted}${badge}${star}`;
+  const where = model.nav === "recent" || model.nav === "starred" ? locationOf(entry.path) : "";
+  const whereHtml = where ? `<span class="where" data-testid="entry-where">${escapeHtml(where)}</span>` : "";
+  const name = `${icon}<span class="name">${escapeHtml(entry.name)}</span>${whereHtml}${adopted}${badge}${star}`;
+  const located = where ? ` · ${escapeHtml(where)}` : "";
   const body =
     model.view === "grid"
       ? name
-      : `<span class="cell name-cell">${name}</span><span class="cell meta-line">${escapeHtml(formatWhen(entry.mtime))}${entry.type === "dir" ? "" : ` · ${escapeHtml(formatBytes(entry.size))}`}</span><span class="cell mtime">${escapeHtml(formatWhen(entry.mtime))}</span><span class="cell size">${entry.type === "dir" ? "—" : escapeHtml(formatBytes(entry.size))}</span>`;
+      : `<span class="cell name-cell">${name}</span><span class="cell meta-line">${escapeHtml(formatWhen(entry.mtime))}${entry.type === "dir" ? "" : ` · ${escapeHtml(formatBytes(entry.size))}`}${located}</span><span class="cell mtime">${escapeHtml(formatWhen(entry.mtime))}</span><span class="cell size">${entry.type === "dir" ? "—" : escapeHtml(formatBytes(entry.size))}</span>`;
   return `<div class="entry ${model.view}" role="row" data-testid="entry" tabindex="${focusTarget ? 0 : -1}" aria-selected="${selected ? "true" : "false"}" aria-label="${escapeHtml(entry.name)}" data-path="${encodeURIComponent(entry.path)}" data-type="${entry.type}" data-kind="${kind}" data-selected="${selected ? "true" : "false"}" data-drop="${drop}" data-saving="${badge ? "true" : "false"}" draggable="true">${body}<button type="button" class="row-more" data-action="row-more" data-testid="row-more" aria-label="More actions for ${escapeHtml(entry.name)}"><span class="material-symbols-outlined" aria-hidden="true">more_vert</span></button></div>`;
 }
 
