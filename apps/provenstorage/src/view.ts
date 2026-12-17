@@ -818,6 +818,7 @@ const SHORTCUTS: [string, string][] = [
   ["Preview", "P"],
   ["Previous or next file", "← → while previewing"],
   ["Rename", "F2"],
+  ["Item menu", "Shift+F10"],
   ["Star", "S"],
   ["Move to", "Ctrl+Alt+M"],
   ["Details", "I"],
