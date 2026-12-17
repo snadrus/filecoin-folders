@@ -29,7 +29,7 @@ test("the location in details opens that folder", async ({ page }) => {
   await expect(page.getByTestId("detail-location")).toHaveText("My Folders / Docs");
   await page.getByTestId("detail-location").getByRole("button").click();
   await expect(page.getByTestId("breadcrumb").filter({ hasText: "Docs" })).toBeVisible();
-  await expect(page.getByTestId("entry").filter({ hasText: "notes.txt" })).toBeVisible();
+  await expect(page.getByTestId("entry").filter({ hasText: "notes.txt" })).toHaveAttribute("data-selected", "true");
   await expect(page.getByTestId("details")).toHaveCount(0);
 });
 
@@ -49,6 +49,7 @@ test("phone: the location link stays on screen and opens the folder", async ({ p
   expect(box!.x + box!.width).toBeLessThanOrEqual(390);
   await location.getByRole("button").click();
   await expect(page.getByTestId("breadcrumb").filter({ hasText: "Docs" })).toBeVisible();
+  await expect(page.getByTestId("entry").filter({ hasText: "notes.txt" })).toHaveAttribute("data-selected", "true");
   const overflow = await page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth);
   expect(overflow).toBeLessThanOrEqual(1);
 });
