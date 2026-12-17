@@ -3830,6 +3830,20 @@ if (action === "empty-trash") {
       this.stepPreview(event.key === "ArrowRight" ? 1 : -1);
       return;
     }
+    const cmdMove = (event.ctrlKey || event.metaKey) && !event.altKey && !event.shiftKey;
+    if (!typing && !this.dialog && !this.preview && cmdMove && this.root && (event.key === "ArrowDown" || event.key === "ArrowUp" || event.key === "ArrowLeft" || event.key === "ArrowRight")) {
+      const rows = [...this.root.querySelectorAll<HTMLElement>("[data-testid=entry]")];
+      if (rows.length) {
+        event.preventDefault();
+        const focused = (document.activeElement as HTMLElement | null)?.closest<HTMLElement>("[data-testid=entry]");
+        const at = focused ? rows.indexOf(focused) : rows.findIndex((row) => row.getAttribute("aria-selected") === "true");
+        const step = event.key === "ArrowDown" || event.key === "ArrowRight" ? 1 : -1;
+        const next = rows[Math.max(0, Math.min(rows.length - 1, at < 0 ? 0 : at + step))]!;
+        next.scrollIntoView({ block: "nearest" });
+        next.focus({ preventScroll: true });
+      }
+      return;
+    }
     const gridArrow = this.view === "grid" && (event.key === "ArrowLeft" || event.key === "ArrowRight");
     if (!typing && !this.dialog && this.root && (event.key === "ArrowDown" || event.key === "ArrowUp" || gridArrow)) {
       const paths = [...this.root.querySelectorAll<HTMLElement>("[data-testid=entry]")].map((el) => decodeURIComponent(el.dataset.path || ""));
