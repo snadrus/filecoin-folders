@@ -223,6 +223,8 @@ button:disabled { cursor: default; opacity: 0.45; }
 .head-cell { text-align: left; color: var(--muted); font-weight: 500; }
 .name-cell { display: flex; align-items: center; flex-wrap: wrap; min-width: 0; color: var(--ink); gap: 4px; }
 .where { flex: 1 0 100%; color: var(--muted); font-size: 12px; font-weight: 400; line-height: 16px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+button.where, .where-link { background: none; border: 0; padding: 0; color: var(--muted); font: inherit; text-align: left; cursor: pointer; }
+button.where:hover, .where-link:hover { text-decoration: underline; }
 /* No ellipsis anywhere: long names wrap (the screen has room). */
 .entry.list .name, .entry.grid .name { white-space: normal; overflow-wrap: anywhere; min-width: 0; }
 .entry.list .file-icon, .entry.list .fel-icon { margin-right: 8px; }
@@ -450,6 +452,7 @@ button:disabled { cursor: default; opacity: 0.45; }
   .entry.list .name-cell { grid-area: name; font-size: 15px; }
   .entry.list .meta-line { display: block; grid-area: meta; font-size: 12px; padding-left: 32px; white-space: normal; overflow-wrap: anywhere; }
   .entry.list .where { display: none; } /* the meta line already shows the folder */
+  .where-link { min-height: 32px; display: inline-flex; align-items: center; }
   .entry.list .owner, .entry.list .mtime, .entry.list .size { display: none; }
   .loose-drive.entry.list, .unixfs-entry.entry.list, [data-testid=loose-row].entry.list { grid-template-columns: minmax(0, 1fr) 44px; grid-template-areas: "name more" "meta more"; }
   .row-star { width: 36px; height: 36px; }

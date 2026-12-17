@@ -2201,6 +2201,13 @@ export class DriveApp {
       this.render();
       return;
     }
+    if (action === "open-where") {
+      const path = decodeURIComponent(actionEl?.dataset.path ?? "");
+      if (!path) return;
+      const nav = isTrashPath(path) ? "trash" : "drive";
+      void this.enqueue(() => this.showPlace({ nav, cwd: path }));
+      return;
+    }
     if (action === "row-star") {
       const row = actionEl?.closest<HTMLElement>("[data-testid=entry]");
       const path = row?.dataset.path ? decodeURIComponent(row.dataset.path) : "";
