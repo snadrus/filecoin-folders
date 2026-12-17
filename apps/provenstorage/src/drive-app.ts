@@ -2704,6 +2704,12 @@ if (action === "empty-trash") {
       this.runRead(() => this.showDetails(path));
       return;
     }
+    if (action === "download-details") {
+      const path = this.details?.stat.path ?? "";
+      if (!path || this.mainnetBlocked) return;
+      void this.enqueue(() => this.downloadPaths([path]));
+      return;
+    }
     if (action === "rename-details") {
       const path = this.details?.stat.path ?? "";
       if (!path || isTrashPath(path) || this.mainnetBlocked) return;

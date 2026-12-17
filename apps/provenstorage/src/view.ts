@@ -1239,7 +1239,7 @@ function renderDetails(details: ViewModel["details"] & object, owner: string): s
         .join("")
     : `<li>No commits for this item yet</li>`;
   return `<aside class="details" data-testid="details">
-    <header><h2>${escapeHtml(details.stat.name)}</h2><span class="detail-actions">${isTrashPath(details.stat.path) ? "" : `<button type="button" data-action="rename-details" data-testid="rename-details" aria-label="Rename"><span class="material-symbols-outlined" aria-hidden="true">edit</span></button>`}<button type="button" data-action="close-details" aria-label="Close details"><span class="material-symbols-outlined" aria-hidden="true">close</span></button></span></header>
+    <header><h2>${escapeHtml(details.stat.name)}</h2><span class="detail-actions"><button type="button" data-action="download-details" data-testid="download-details" aria-label="Download"><span class="material-symbols-outlined" aria-hidden="true">download</span></button>${isTrashPath(details.stat.path) ? "" : `<button type="button" data-action="rename-details" data-testid="rename-details" aria-label="Rename"><span class="material-symbols-outlined" aria-hidden="true">edit</span></button>`}<button type="button" data-action="close-details" aria-label="Close details"><span class="material-symbols-outlined" aria-hidden="true">close</span></button></span></header>
     <p class="meta">${escapeHtml(fileKind(details.stat))} · ${details.stat.type === "dir" ? "—" : escapeHtml(formatBytes(details.stat.size))}</p>
     <dl class="detail-facts" data-testid="detail-facts">
       <dt>Type</dt><dd data-testid="detail-type">${escapeHtml(fileKind(details.stat))}</dd>
