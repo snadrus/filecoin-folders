@@ -910,6 +910,7 @@ function renderBrowser(model: ViewModel): string {
             ${sortOption("size", "File size", model.sortKey)}
           </select>
         </label>
+        <button type="button" data-testid="sort-dir" data-action="sort-dir" title="Reverse sort" aria-label="Reverse sort"><span class="material-symbols-outlined" aria-hidden="true">${model.sortDir < 0 ? "arrow_downward" : "arrow_upward"}</span></button>
         <button type="button" data-testid="folders-on-top" data-action="folders-on-top" aria-pressed="${model.foldersFirst !== false}" title="Folders on top" aria-label="Folders on top"><span class="material-symbols-outlined" aria-hidden="true">folder</span></button>
         <button type="button" data-testid="view-list" data-action="view-list" aria-pressed="${model.view === "list"}" title="List" aria-label="List view"><span class="material-symbols-outlined" aria-hidden="true">view_list</span></button>
         <button type="button" data-testid="view-grid" data-action="view-grid" aria-pressed="${model.view === "grid"}" title="Grid" aria-label="Grid view"><span class="material-symbols-outlined" aria-hidden="true">grid_view</span></button>
