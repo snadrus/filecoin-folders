@@ -62,6 +62,7 @@ import {
   type TypeFilter,
   parentPath,
   sortStats,
+  splitStem,
   sumSizes,
   uniqueName,
   type NavId,
@@ -4010,7 +4011,12 @@ if (action === "empty-trash") {
     }
     if (this.dialog?.mode !== "move") {
       const input = this.root.querySelector<HTMLInputElement>("[data-testid=dialog-input]");
-      if (input && this.dialog && document.activeElement !== input) input.focus();
+      if (input && this.dialog && document.activeElement !== input) {
+        input.focus();
+        // Drive highlights the name and leaves the extension alone.
+        if (this.dialog.mode === "rename") input.setSelectionRange(0, splitStem(input.value).stem.length);
+        else input.select();
+      }
     }
   }
 
