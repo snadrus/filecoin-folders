@@ -1,6 +1,6 @@
 import type { Stat } from "fil-folders";
 
-export type NavId = "drive" | "recent" | "starred" | "trash" | "loose" | "storage";
+export type NavId = "drive" | "recent" | "starred" | "shared" | "trash" | "loose" | "storage";
 export type ViewMode = "list" | "grid";
 export type SortKey = "name" | "owner" | "mtime" | "size" | "opened";
 export type FelKind = "felarumi" | "felanumio";
@@ -242,6 +242,7 @@ export function copyName(name: string): string {
 export function breadcrumbs(nav: NavId, cwd: string, rootLabel = "My Folders"): { label: string; path: string }[] {
   if (nav === "recent") return [{ label: "Recent", path: "" }];
   if (nav === "starred") return [{ label: "Starred", path: "" }];
+  if (nav === "shared") return [{ label: "Shared with me", path: "" }];
   if (nav === "loose") return [{ label: "Loose pieces", path: "" }];
   if (nav === "storage") return [{ label: "Storage", path: "" }];
   if (nav === "trash") {

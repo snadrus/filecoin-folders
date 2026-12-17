@@ -1,4 +1,5 @@
 import { CONTROLLER_EXPIRY_CHOICES } from "./limited-controller.js";
+import type { SharedLink } from "./shared-with-me.js";
 import { fileEventLabel, type FileEvent } from "./file-activity.js";
 import { visibilityBadge } from "./private/visibility.js";
 import { isDriveSource } from "./drive-pieces.js";
@@ -182,6 +183,7 @@ export interface ViewModel {
   encrypted: boolean;
   owner: string;
   nav: NavId;
+  sharedLinks?: SharedLink[];
   canBack?: boolean;
   canForward?: boolean;
   cwdLabel: string;
@@ -692,6 +694,7 @@ function renderNav(model: ViewModel): string {
       ${renderFolderTree(model)}
       ${navItem("recent", "schedule", "Recent", model.nav)}
       ${navItem("starred", "star", "Starred", model.nav)}
+      ${navItem("shared", "group", "Shared with me", model.nav)}
       ${navItem("loose", "inventory_2", "Loose pieces", model.nav)}
       ${navItem("storage", "database", "Storage", model.nav)}
       ${navItem("trash", "delete", "Trash", model.nav)}
@@ -960,6 +963,27 @@ function renderRows(model: ViewModel): string {
     .join("");
 }
 
+function renderSharedPanel(model: ViewModel): string {
+  const links = model.sharedLinks ?? [];
+  const form = `<form class="shared-add" data-testid="shared-add"><input data-testid="shared-input" name="link" type="url" placeholder="Paste a share link" autocomplete="off" /><button type="submit">Add</button></form>`;
+  const rows = links
+    .map(
+      (link) => `<div class="shared-row" data-testid="shared-row">
+        <span class="shared-name" data-testid="shared-name">${escapeHtml(link.name)}</span>
+        <span data-testid="shared-kind">${escapeHtml(link.kind)}</span>
+        <time data-testid="shared-opened">${escapeHtml(formatWhen(link.openedAt))}</time>
+        <a data-testid="shared-open" href="${escapeHtml(link.url)}" target="_blank" rel="noreferrer">Open</a>
+        <button type="button" data-action="shared-copy" data-url="${encodeURIComponent(link.url)}" data-testid="shared-copy">Copy link</button>
+        <button type="button" data-action="shared-remove" data-url="${encodeURIComponent(link.url)}" data-testid="shared-remove">Remove</button>
+      </div>`,
+    )
+    .join("");
+  const empty = links.length
+    ? ""
+    : `<p class="empty" data-testid="empty" role="status">Nothing shared with you yet</p><p class="empty-hint">Paste a share link to keep it here.</p>`;
+  return `<div class="shared-panel" data-testid="shared-panel">${form}${rows}${empty}</div>`;
+}
+
 function renderBrowser(model: ViewModel): string {
   const crumbs = model.query.trim()
     ? `<span data-testid="search-crumb" aria-current="page">Search results</span>`
@@ -976,7 +1000,7 @@ function renderBrowser(model: ViewModel): string {
     })
     .join("");
   const rows = renderRows(model);
-  const filled = model.nav === "loose" ? model.loose.length : model.entries.length;
+  const filled = model.nav === "shared" ? 1 : model.nav === "loose" ? model.loose.length : model.entries.length;
   const empty =
     model.loadState === "error"
       ? `<div class="empty" data-testid="load-error" role="alert">Could not load your folders from Filecoin. Your files are safe on chain.${model.loadError ? ` <small>${escapeHtml(model.loadError)}</small>` : ""} <button type="button" data-action="retry-load" data-testid="retry-load">Retry</button></div>`
@@ -1036,7 +1060,9 @@ function renderBrowser(model: ViewModel): string {
     ${blocked}
     ${renderParticipantCopies(model)}
     ${
-      model.view === "list"
+      model.nav === "shared"
+        ? renderSharedPanel(model)
+        : model.view === "list"
         ? `<div class="list" role="table" aria-label="Files">
             <div class="row head ${model.nav === "loose" ? "loose-head" : "files-head"}" role="row">
               ${sortHead("name", "Name", model)}
@@ -1258,6 +1284,7 @@ function renderEmpty(model: ViewModel): string {
     loose: ["inventory_2", "Pieces in this dataset that no folder points to show up here — for example files saved with Filecoin Drive. Select them and use “Add to folders” to file them without re-uploading."],
     trash: ["delete", "Items you remove stay here until you delete them forever."],
     starred: ["star", "Star files to find them here quickly."],
+    shared: ["group", "Paste a share link to keep it here."],
     recent: ["schedule", "Files you open or change show up here."],
     storage: ["database", "Files are listed with the largest first. Move one to trash to free space."],
   };
@@ -1275,6 +1302,7 @@ function emptyCopy(model: ViewModel): string {
   if (model.query.trim()) return "No results";
   if (model.nav === "trash") return "Trash is empty";
   if (model.nav === "starred") return "No starred items";
+  if (model.nav === "shared") return "Nothing shared with you yet";
   if (model.nav === "recent") return "Nothing recent";
   if (model.nav === "loose") return model.looseSummary ? `No loose pieces (${model.looseSummary})` : "No loose pieces";
   if (model.nav === "storage") return "No files yet";

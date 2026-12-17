@@ -9,6 +9,7 @@ import { intentionallyLeaving } from "./intentional-nav.js";
 import { DEFAULT_VOLUME_LABEL } from "./volume-names.js";
 import { PieceUnavailableError } from "./piece-fallback.js";
 import { askUploadConflict } from "./upload-conflict.js";
+import { describeShareUrl, dropShare, pageLooksShared, rememberShare, type SharedLink } from "./shared-with-me.js";
 import { appendFileEvent, eventsForPath, remapFileEvents, type FileEvent, type FileEventKind } from "./file-activity.js";
 import { showVersions } from "./versions-dialog.js";
 import { felFileName } from "./blank.js";
@@ -271,6 +272,7 @@ export class DriveApp {
   stars = new Set<string>();
   origins: Record<string, string> = {};
   fileEvents: FileEvent[] = [];
+  sharedLinks: SharedLink[] = [];
   storageUsed = 0;
   busy = false;
   newMenu = false;
@@ -779,6 +781,14 @@ export class DriveApp {
     root.addEventListener("submit", (event) => {
       event.preventDefault();
       const form = event.target as HTMLFormElement | null;
+      if (form?.dataset.testid === "shared-add") {
+        const input = form.querySelector<HTMLInputElement>("[data-testid=shared-input]");
+        const added = this.rememberShared(input?.value ?? "");
+        if (input) input.value = "";
+        if (!added) this.toast("Paste a full share link.");
+        this.render();
+        return;
+      }
       if (form && (this.dialog?.mode === "new-felarumi" || this.dialog?.mode === "new-felanumio")) {
         const name = form.querySelector<HTMLInputElement>("[data-testid=dialog-input]")?.value ?? this.dialog.value;
         const kind: FelKind = this.dialog.mode === "new-felarumi" ? "felarumi" : "felanumio";
@@ -972,10 +982,12 @@ export class DriveApp {
     this.folderColors = readJson<Record<string, string>>(this.colorKey()) ?? {};
     this.origins = readJson<Record<string, string>>(this.originKey()) ?? {};
     this.fileEvents = readJson<FileEvent[]>(this.activityKey()) ?? [];
+    this.sharedLinks = readJson<SharedLink[]>(this.sharedKey()) ?? [];
+    this.rememberPageShare();
     if (this.owner) {
       const saved = loadSavedView(this.owner, this.volumeName);
       if (saved) {
-        if (saved.nav === "drive" || saved.nav === "recent" || saved.nav === "starred" || saved.nav === "trash" || saved.nav === "loose" || saved.nav === "storage") {
+        if (saved.nav === "drive" || saved.nav === "recent" || saved.nav === "starred" || saved.nav === "shared" || saved.nav === "trash" || saved.nav === "loose" || saved.nav === "storage") {
           this.nav = saved.nav;
         }
         if (saved.cwd) this.cwd = saved.cwd;
@@ -1013,6 +1025,27 @@ export class DriveApp {
 
   private activityKey(): string {
     return namespacedStorageKey(`fifolders:file-activity:${this.owner.toLowerCase()}:${this.volumeName}`);
+  }
+
+  private sharedKey(): string {
+    return namespacedStorageKey("fifolders:shared-with-me");
+  }
+
+  private writeShared(): void {
+    localStorage.setItem(this.sharedKey(), JSON.stringify(this.sharedLinks));
+  }
+
+  /** Remember a share link the person opened or pasted. Returns false when the text is not a link. */
+  private rememberShared(raw: string): boolean {
+    if (!describeShareUrl(raw)) return false;
+    this.sharedLinks = rememberShare(this.sharedLinks, raw);
+    this.writeShared();
+    return true;
+  }
+
+  private rememberPageShare(): void {
+    if (typeof location === "undefined" || !pageLooksShared(location.href)) return;
+    this.rememberShared(location.href);
   }
 
   private writeStars(): void {
@@ -1113,6 +1146,7 @@ export class DriveApp {
   private async loadListing(): Promise<Stat[]> {
     const volume = this.viewVolume();
     if (!volume) return [];
+    if (this.nav === "shared") return [];
     if (this.nav === "recent") {
       const files = (await this.walk("/")).filter((entry) => entry.type === "file" && !isTrashPath(entry.path));
       files.sort((a, b) => b.mtime - a.mtime || a.name.localeCompare(b.name));
@@ -2504,6 +2538,10 @@ export class DriveApp {
     }
     const target = event.target as HTMLElement | null;
     if (!target) return;
+    const shareAnchor = target.closest<HTMLAnchorElement>("a[href]");
+    if (shareAnchor && (shareAnchor.dataset.testid === "share-link" || shareAnchor.dataset.testid === "shared-open" || shareAnchor.dataset.testid === "gateway-preview")) {
+      this.rememberShared(shareAnchor.href);
+    }
     const actionEl = target.closest<HTMLElement>("[data-action]");
     const action = actionEl?.getAttribute("data-action") ?? "";
     if (action === "copy-take" || action === "copy-dismiss") {
@@ -2815,6 +2853,18 @@ export class DriveApp {
     }
     if (action === "back" || action === "forward") {
       void this.enqueue(() => (action === "back" ? this.goBack() : this.goForward()));
+      return;
+    }
+    if (action === "shared-copy") {
+      const url = decodeURIComponent(actionEl?.dataset.url ?? "");
+      if (url) void this.copyText(url, "Link copied");
+      return;
+    }
+    if (action === "shared-remove") {
+      const url = decodeURIComponent(actionEl?.dataset.url ?? "");
+      this.sharedLinks = dropShare(this.sharedLinks, url);
+      this.writeShared();
+      this.render();
       return;
     }
     if (action === "nav") {
@@ -4943,9 +4993,11 @@ if (action === "empty-trash") {
       ? "Search"
       : this.nav === "recent"
         ? "Recent"
-        : this.nav === "starred"
-          ? "Starred"
-          : this.nav === "trash"
+      : this.nav === "starred"
+        ? "Starred"
+        : this.nav === "shared"
+          ? "Shared with me"
+        : this.nav === "trash"
             ? "Trash"
             : this.nav === "loose"
               ? "Loose pieces"
@@ -5707,6 +5759,7 @@ if (action === "empty-trash") {
       encrypted: this.encrypted,
       owner: this.owner,
       nav: this.nav,
+      sharedLinks: this.sharedLinks,
       canBack: this.#past.length > 0,
       canForward: this.#future.length > 0,
       cwdLabel: this.cwd,
