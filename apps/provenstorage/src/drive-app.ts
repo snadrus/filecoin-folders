@@ -2889,14 +2889,6 @@ if (action === "empty-trash") {
     }
   }
 
-  private focusNav(): void {
-    this.drawerOpen = true;
-    this.newMenu = false;
-    this.fileMenu = false;
-    this.render();
-    this.root?.querySelector<HTMLElement>("[data-testid=nav-drive]")?.focus();
-  }
-
   private takeChord(key: string): boolean {
     const chord = this.#chord;
     this.#chord = "";
@@ -2912,8 +2904,11 @@ if (action === "empty-trash") {
       this.render();
       return true;
     }
-    if (chord === "g" && (key === "n" || key === "f")) {
-      this.focusNav();
+    if (chord === "g") {
+      const nav: NavId | "" = key === "r" ? "recent" : key === "s" ? "starred" : key === "t" ? "trash" : key === "n" || key === "d" || key === "f" ? "drive" : "";
+      if (!nav) return true;
+      if (nav === "drive") this.cwd = "/";
+      void this.setNav(nav);
       return true;
     }
     if (chord === "v" && key === "d" && this.selected.length === 1) {
