@@ -1280,16 +1280,20 @@ export class DriveApp {
    * while (Chrome adds an "Upload N files?" confirmation), so a render during it detached the input and
    * its change event never reached us: the selection was silently forgotten.
    */
-  private pickFiles(directory: boolean): void {
+  private pickFiles(directory: boolean, camera = false): void {
     const doc = this.root?.ownerDocument;
     if (!doc) return;
     const input = doc.createElement("input");
     input.type = "file";
-    input.multiple = true;
+    input.multiple = !camera;
     if (directory) input.setAttribute("webkitdirectory", "");
+    if (camera) {
+      input.setAttribute("accept", "image/*");
+      input.setAttribute("capture", "environment");
+    }
     input.setAttribute("aria-hidden", "true");
     input.tabIndex = -1;
-    input.dataset.testid = directory ? "folder-picker" : "file-picker";
+    input.dataset.testid = camera ? "camera-picker" : directory ? "folder-picker" : "file-picker";
     input.style.cssText = "position:fixed;left:-9999px;top:0;width:1px;height:1px;opacity:0;";
     const cleanup = () => input.remove();
     input.addEventListener("change", () => {
@@ -2284,10 +2288,10 @@ if (action === "empty-trash") {
       void this.queueRefresh();
       return;
     }
-    if (action === "upload-file" || action === "upload-folder") {
+    if (action === "upload-file" || action === "upload-folder" || action === "upload-camera") {
       this.newMenu = false;
       this.render();
-      this.pickFiles(action === "upload-folder");
+      this.pickFiles(action === "upload-folder", action === "upload-camera");
       return;
     }
     if (action === "new-folder") {
