@@ -1912,6 +1912,18 @@ export class DriveApp {
     return { previewPrev: at > 0, previewNext: at >= 0 && at < files.length - 1 };
   }
 
+  /** Image preview grows through 150%, 200%, and 300%, then back to fit. */
+  private zoomPreview(dir: 1 | -1): void {
+    const preview = this.preview;
+    if (!preview || preview.kind !== "image" || preview.loading || preview.unavailable) return;
+    const steps = [1, 1.5, 2, 3];
+    const current = preview.zoom ?? 1;
+    const at = steps.findIndex((step) => step >= current - 0.01);
+    const next = steps[Math.max(0, Math.min(steps.length - 1, (at < 0 ? 0 : at) + dir))] ?? 1;
+    this.preview = { ...preview, zoom: next };
+    this.render();
+  }
+
   /** Drive: left and right walk the other files while a preview is open. */
   private stepPreview(dir: 1 | -1): void {
     const files = this.previewFiles();
@@ -2701,6 +2713,10 @@ if (action === "empty-trash") {
     }
     if (action === "preview-prev" || action === "preview-next") {
       this.stepPreview(action === "preview-next" ? 1 : -1);
+      return;
+    }
+    if (action === "preview-zoom") {
+      this.zoomPreview(actionEl?.dataset.dir === "out" ? -1 : 1);
       return;
     }
     if (action === "details-toggle") {
@@ -3670,6 +3686,11 @@ if (action === "empty-trash") {
       }
     }
     // Drive-style keyboard: arrows move the selection, Shift extends it, Enter opens, F2 renames.
+    if (this.preview?.kind === "image" && !typing && !event.altKey && !event.ctrlKey && !event.metaKey && (event.key === "+" || event.key === "=" || event.key === "-" || event.key === "_")) {
+      event.preventDefault();
+      this.zoomPreview(event.key === "-" || event.key === "_" ? -1 : 1);
+      return;
+    }
     if (this.preview && !typing && !event.altKey && !event.ctrlKey && !event.metaKey && (event.key === "ArrowLeft" || event.key === "ArrowRight")) {
       event.preventDefault();
       this.stepPreview(event.key === "ArrowRight" ? 1 : -1);

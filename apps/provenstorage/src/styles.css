@@ -326,6 +326,7 @@ button.where:hover, .where-link:hover { text-decoration: underline; }
 .preview-body { overflow: auto; flex: 1; min-height: 200px; }
 .preview video, .preview iframe { width: 100%; max-height: 70vh; border: 0; background: #111; }
 .preview-body-image { display: flex; align-items: center; justify-content: center; overflow: hidden; background: #111; min-height: 0; }
+.preview-body-image.zoomed { overflow: auto; align-items: flex-start; justify-content: flex-start; }
 .preview-body-image img, .preview img[data-testid="preview-image"] {
   object-fit: contain;
   height: 100%;
