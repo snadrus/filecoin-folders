@@ -625,7 +625,7 @@ function renderTop(model: ViewModel): string {
   const secondary = isWallet ? model.panel?.ens || shortAddress(model.owner) : "";
   const pending = txlogPending(model);
   const attention = model.activity.some((item) => item.status === "error");
-  return `<header class="topbar">
+  return `<header class="topbar" aria-label="ProvenStorage">
     <button type="button" class="menu-button" data-action="toggle-drawer" data-testid="menu-button" aria-label="Menu" aria-expanded="${model.drawerOpen ? "true" : "false"}">
       <span class="material-symbols-outlined menu-folder" aria-hidden="true">folder</span>
       ${pending || attention ? `<span class="menu-dot ${pending ? "" : "error"}" data-testid="menu-dot" aria-hidden="true"></span>` : ""}
