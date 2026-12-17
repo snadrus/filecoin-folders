@@ -1409,7 +1409,7 @@ function renderPreview(preview: PreviewState, prev: boolean, next: boolean): str
   return `<div class="backdrop preview-backdrop" data-testid="preview">
     ${step("preview-prev", "preview-prev", "Previous", "chevron_left", prev)}
     <div class="preview" role="dialog" aria-label="${escapeHtml(preview.name)}">
-      <header><h2>${escapeHtml(preview.name)}</h2><span class="preview-actions">${zoomButtons}${previewActionsHtml(preview)}<button type="button" data-action="close-preview" aria-label="Close preview"><span class="material-symbols-outlined" aria-hidden="true">close</span></button></span></header>
+      <header><h2>${escapeHtml(preview.name)}</h2><span class="preview-actions">${zoomButtons}${previewActionsHtml(preview)}<button type="button" data-action="preview-fullscreen" data-testid="preview-fullscreen" aria-label="Full screen"><span class="material-symbols-outlined" aria-hidden="true">fullscreen</span></button><button type="button" data-action="close-preview" aria-label="Close preview"><span class="material-symbols-outlined" aria-hidden="true">close</span></button></span></header>
       <div class="preview-body${image ? " preview-body-image" : ""}${image && zoom > 1 ? " zoomed" : ""}">${body}</div>
     </div>
     ${step("preview-next", "preview-next", "Next", "chevron_right", next)}
