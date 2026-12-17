@@ -356,6 +356,11 @@ button.where:hover, .where-link:hover { text-decoration: underline; }
 .audio-art { font-size: 96px; color: #5f6368; background: #f1f3f4; border-radius: 16px; padding: 32px; }
 .audio-preview audio { width: min(560px, 100%); }
 .preview pre { white-space: pre-wrap; font-family: ui-monospace, monospace; }
+.markdown { line-height: 1.45; }
+.markdown h1, .markdown h2, .markdown h3 { margin: 0.4em 0 0.2em; }
+.markdown p, .markdown ul { margin: 0.3em 0; }
+.markdown ul { padding-left: 1.2em; }
+.markdown code { font-family: ui-monospace, monospace; }
 .field { display: flex; flex-direction: column; gap: 6px; margin: 12px 0; font-size: 13px; color: var(--muted); }
 .field input, .field select { border: 1px solid var(--line); border-radius: 8px; padding: 10px 12px; color: var(--ink); }
 .dialog-actions { display: flex; justify-content: flex-end; gap: 8px; }
