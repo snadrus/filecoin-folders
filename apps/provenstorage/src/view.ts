@@ -933,7 +933,7 @@ function renderEntry(entry: Stat, model: ViewModel, index = 0): string {
   const adopted = entry.type === "file" && entry.format === "unixfs"
     ? `<span class="badge fcdrive-badge" data-testid="adopted-badge" title="Referenced from a Filecoin Drive piece; stored unencrypted">Filecoin Drive · plaintext</span>`
     : "";
-  const where = model.nav === "recent" || model.nav === "starred" ? locationOf(entry.path) : "";
+  const where = model.nav === "recent" || model.nav === "starred" || model.query.trim() ? locationOf(entry.path) : "";
   const whereHtml = where ? `<span class="where" data-testid="entry-where">${escapeHtml(where)}</span>` : "";
   const name = `${icon}<span class="name">${escapeHtml(entry.name)}</span>${whereHtml}${adopted}${badge}${star}`;
   const located = where ? ` · ${escapeHtml(where)}` : "";
