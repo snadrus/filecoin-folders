@@ -1537,6 +1537,10 @@ export class DriveApp {
     this.moveStarPrefix(path, next);
     this.mapOrigins(path, next);
     this.selected = this.selected.map((item) => remap(item, path, next));
+    if (this.details?.stat.path === path) {
+      this.details.stat.path = next;
+      this.details.stat.name = trimmed;
+    }
     this.#lastMoved = [{ from: path, to: next }];
     this.toasts = this.toasts.filter((toast) => toast.action !== "undo-move");
     this.toastAction(`“${baseName(path)}” renamed to “${trimmed}”`, "undo-move", "Undo");
@@ -2517,6 +2521,13 @@ if (action === "empty-trash") {
         return;
       }
       this.runRead(() => this.showDetails(path));
+      return;
+    }
+    if (action === "rename-details") {
+      const path = this.details?.stat.path ?? "";
+      if (!path || isTrashPath(path) || this.mainnetBlocked) return;
+      this.dialog = { mode: "rename", title: "Rename", submit: "Rename", value: baseName(path), path };
+      this.render();
       return;
     }
     if (action === "close-details") {
