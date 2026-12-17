@@ -820,7 +820,7 @@ const SHORTCUTS: [string, string][] = [
   ["Rename", "F2"],
   ["Star", "S"],
   ["Move to", "Ctrl+Alt+M"],
-  ["Details", "I"],
+  ["Details", "I or Alt+Enter"],
   ["Close details", "Esc"],
   ["List or grid", "V"],
   ["Upload files", "Shift+U"],
