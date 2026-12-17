@@ -20,8 +20,11 @@ import {
   formatWhen,
   materialIcon,
   shortAddress,
+  MODIFIED_FILTERS,
   TYPE_FILTERS,
+  modifiedFilterLabel,
   typeFilterLabel,
+  type ModifiedFilter,
   type TypeFilter,
 } from "./model.js";
 import { gatewayUrl, groupByFolder } from "./drive-pieces.js";
@@ -164,6 +167,8 @@ export interface ViewModel {
   query: string;
   /** Search type chip. Ignored until there is a query. */
   typeFilter?: TypeFilter;
+  /** Search modified chip. Ignored until there is a query. */
+  modifiedFilter?: ModifiedFilter;
   view: ViewMode;
   sortKey: SortKey;
   sortDir: 1 | -1;
@@ -866,7 +871,7 @@ function renderBrowser(model: ViewModel): string {
         <button type="button" data-testid="view-grid" data-action="view-grid" aria-pressed="${model.view === "grid"}" title="Grid" aria-label="Grid view"><span class="material-symbols-outlined" aria-hidden="true">grid_view</span></button>
       </div>
     </div>
-    ${model.query.trim() ? renderTypeChips(model.typeFilter ?? "") : ""}
+    ${model.query.trim() ? renderSearchChips(model) : ""}
     ${blocked}
     ${renderParticipantCopies(model)}
     ${
@@ -888,12 +893,16 @@ function renderBrowser(model: ViewModel): string {
   </section>`;
 }
 
-function renderTypeChips(current: TypeFilter): string {
-  const chips = TYPE_FILTERS.map((filter) => {
-    const on = filter === current;
+function renderSearchChips(model: ViewModel): string {
+  const types = TYPE_FILTERS.map((filter) => {
+    const on = filter === (model.typeFilter ?? "");
     return `<button type="button" data-action="type-filter" data-type="${filter}" data-testid="type-${filter || "any"}" aria-pressed="${on ? "true" : "false"}">${escapeHtml(typeFilterLabel(filter))}</button>`;
   }).join("");
-  return `<div class="type-chips" data-testid="type-chips" role="toolbar" aria-label="Type">${chips}</div>`;
+  const modified = MODIFIED_FILTERS.map((filter) => {
+    const on = filter === (model.modifiedFilter ?? "");
+    return `<button type="button" data-action="modified-filter" data-modified="${filter}" data-testid="modified-${filter || "any"}" aria-pressed="${on ? "true" : "false"}">${escapeHtml(modifiedFilterLabel(filter))}</button>`;
+  }).join("");
+  return `<div class="type-chips" data-testid="type-chips" role="toolbar" aria-label="Search filters">${types}${modified}</div>`;
 }
 
 function sortOption(key: SortKey, label: string, current: SortKey): string {
