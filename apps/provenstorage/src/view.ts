@@ -809,7 +809,10 @@ const SHORTCUTS: [string, string][] = [
   ["ProvenGrid spreadsheet", "Alt+C, then S"],
   ["Upload file", "Alt+C, then U"],
   ["Upload folder", "Alt+C, then I"],
-  ["Go to navigation", "Alt+G, then N"],
+  ["Go to My Folders", "Alt+G, then N or D"],
+  ["Go to Recent", "Alt+G, then R"],
+  ["Go to Starred", "Alt+G, then S"],
+  ["Go to Trash", "Alt+G, then T"],
   ["Undo move to trash", "Ctrl+Z"],
 ];
 
