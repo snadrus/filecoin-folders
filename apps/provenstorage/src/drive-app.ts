@@ -1694,6 +1694,14 @@ export class DriveApp {
     this.render();
   }
 
+  /** Drive keeps the keyboard on the next row when files leave the list. */
+  private followSelection(removed: ReadonlySet<string>): string {
+    const ordered = this.entries.map((entry) => entry.path);
+    const at = ordered.findIndex((path) => removed.has(path));
+    if (at < 0) return "";
+    return ordered.slice(at + 1).find((path) => !removed.has(path)) ?? [...ordered.slice(0, at)].reverse().find((path) => !removed.has(path)) ?? "";
+  }
+
   private async trashPaths(paths: string[]): Promise<void> {
     const view = await this.editingVolume();
     const ops: StagedOp[] = [{ op: "mkdir", path: TRASH_PATH }];
@@ -1713,18 +1721,21 @@ export class DriveApp {
       moves.push({ from: path, to: dest });
     }
     if (!moves.length) return;
+    const follow = this.followSelection(new Set(moves.map((move) => move.from)));
     await this.stage(ops);
     for (const move of moves) {
       this.origins[move.to] = move.from;
       this.moveStarPrefix(move.from, move.to);
-      this.selected = this.selected.map((item) => (item === move.from ? move.to : item));
     }
     this.writeOrigins();
+    this.selected = follow && this.entries.some((entry) => entry.path === follow) ? [follow] : [];
+    this.anchor = this.selected[0] ?? null;
     // Drive: "File moved to trash · Undo".
     this.#lastTrashed = moves.map((move) => move.to);
     this.toasts = this.toasts.filter((toast) => toast.action !== "undo-trash");
     this.toastAction(moves.length === 1 ? `“${baseName(moves[0]!.from)}” moved to trash` : `${moves.length} items moved to trash`, "undo-trash", "Undo");
     this.render();
+    if (follow) this.root?.querySelector<HTMLElement>(`[data-testid=entry][data-path="${encodeURIComponent(follow)}"]`)?.focus({ preventScroll: true });
   }
   #lastTrashed: string[] = [];
 
@@ -1757,6 +1768,7 @@ export class DriveApp {
   }
 
   private async deleteForever(paths: string[]): Promise<void> {
+    const follow = this.followSelection(new Set(paths));
     await this.stage(paths.map((path) => ({ op: "rm" as const, path })));
     for (const path of paths) {
       delete this.origins[path];
@@ -1770,8 +1782,10 @@ export class DriveApp {
     this.writeOrigins();
     this.writeStars();
     this.writeColors();
-    this.selected = [];
+    this.selected = follow && this.entries.some((entry) => entry.path === follow) ? [follow] : [];
+    this.anchor = this.selected[0] ?? null;
     this.render();
+    if (follow) this.root?.querySelector<HTMLElement>(`[data-testid=entry][data-path="${encodeURIComponent(follow)}"]`)?.focus({ preventScroll: true });
   }
 
   /** Deletes every top-level item in trash, including folders and what is inside them. */
