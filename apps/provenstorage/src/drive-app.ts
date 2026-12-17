@@ -3405,6 +3405,11 @@ if (action === "empty-trash") {
       }
       return true;
     }
+    if (!typing && event.altKey && !cmd && !event.shiftKey && event.key === "Enter") {
+      event.preventDefault();
+      if (this.selected.length === 1) this.runRead(() => this.showDetails(this.selected[0]!));
+      return true;
+    }
     if (!typing && event.altKey && !cmd && event.code === "KeyN") {
       event.preventDefault();
       this.newMenu = true;
