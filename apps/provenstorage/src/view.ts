@@ -803,6 +803,8 @@ const SHORTCUTS: [string, string][] = [
   ["Move to", "Ctrl+Alt+M"],
   ["Details", "I"],
   ["List or grid", "V"],
+  ["Upload files", "Shift+U"],
+  ["Upload a folder", "Shift+I"],
   ["New menu", "Alt+N"],
   ["New folder", "Alt+C, then F"],
   ["ProvenPen document", "Alt+C, then T"],

@@ -3039,6 +3039,16 @@ if (action === "empty-trash") {
       this.patchSelection();
       return true;
     }
+    if (event.shiftKey && key === "u") {
+      event.preventDefault();
+      this.pickFiles(false);
+      return true;
+    }
+    if (event.shiftKey && key === "i") {
+      event.preventDefault();
+      this.pickFiles(true);
+      return true;
+    }
     if (key === "s" && this.selected.length) {
       event.preventDefault();
       this.toggleStar([...this.selected]);
