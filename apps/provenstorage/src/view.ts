@@ -94,6 +94,10 @@ export interface FileActions {
   /** One item, or the open folder when nothing is selected. */
   canShare: boolean;
   count: number;
+  /** Nothing is selected, and the open place is a folder, including My Folders. */
+  place: boolean;
+  /** The open folder is inside My Folders, so it can be renamed, moved, or trashed. */
+  nested: boolean;
 }
 
 export interface ContextState {
@@ -762,22 +766,24 @@ function renderNewMenu(): string {
 function renderFileMenu(actions: FileActions | undefined): string {
   const item = (action: string, icon: string, label: string, disabled = false) =>
     `<button type="button" data-action="${action}" ${disabled ? "disabled" : ""}><span class="material-symbols-outlined" aria-hidden="true">${icon}</span> ${label}</button>`;
-  const a = actions ?? { trash: false, directory: true, starred: false, canShare: false, count: 0 };
+  const a = actions ?? { trash: false, directory: true, starred: false, canShare: false, count: 0, place: false, nested: false };
   const none = a.count === 0;
+  const place = none && a.place;
+  const nested = none && a.nested;
   const body = a.trash
     ? `${item("restore", "restore_from_trash", "Restore", none)}
     ${item("delete-forever", "delete_forever", "Delete forever", none)}
     ${item("details", "info", "Details", none)}`
     : `${item("share", "share", "Share", !a.canShare)}
-    ${item("open-tab", "tab", "Open in new tab", none)}
-    ${item("download", "download", "Download", none)}
-    ${item("rename", "edit", "Rename", none)}
-    ${item("move", "drive_file_move", "Move to", none)}
-    ${item("copy", "content_copy", "Make a copy", none)}
-    ${item("star", "star", a.starred ? "Unstar" : "Star", none)}
-    ${item("trash", "delete", "Move to trash", none)}
+    ${item("open-tab", "tab", "Open in new tab", none && !place)}
+    ${item("download", "download", "Download", none && !place)}
+    ${item("rename", "edit", "Rename", none && !nested)}
+    ${item("move", "drive_file_move", "Move to", none && !nested)}
+    ${item("copy", "content_copy", "Make a copy", none && !nested)}
+    ${item("star", "star", a.starred ? "Unstar" : "Star", none && !nested)}
+    ${item("trash", "delete", "Move to trash", none && !nested)}
     ${a.directory ? "" : item("versions", "history", "Manage versions", none)}
-    ${item("details", "info", "Details", none)}`;
+    ${item("details", "info", "Details", none && !place)}`;
   return `<div class="menu file-menu" data-menu="file" data-testid="file-menu-panel" role="menu">${body}</div>`;
 }
 
