@@ -2541,6 +2541,12 @@ if (action === "empty-trash") {
       this.render();
       return;
     }
+    if (action === "sort-dir") {
+      this.sortDir = this.sortDir === 1 ? -1 : 1;
+      this.rememberSort();
+      void this.queueRefresh();
+      return;
+    }
     if (action === "folders-on-top") {
       this.foldersFirst = !this.foldersFirst;
       writeNamespacedStorage("fifolders:folders-top", this.foldersFirst ? "1" : "0");
