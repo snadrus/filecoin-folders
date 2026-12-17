@@ -3550,6 +3550,10 @@ if (action === "empty-trash") {
       return true;
     }
     if (chord === "g") {
+      if (key === "k") {
+        this.showLastMessage();
+        return true;
+      }
       if (key === "i" || key === "a" || key === "u") {
         this.focusPlace(key);
         return true;
@@ -3572,6 +3576,19 @@ if (action === "empty-trash") {
       return true;
     }
     return true;
+  }
+
+  /** Alt+G, then K. Focuses the latest toast, or says there isn't one. */
+  private showLastMessage(): void {
+    const last = [...(this.root?.querySelectorAll<HTMLElement>("[data-testid=toast]") ?? [])].at(-1);
+    if (!last) {
+      this.toast("No recent message.");
+      this.render();
+    }
+    const target = last ?? [...(this.root?.querySelectorAll<HTMLElement>("[data-testid=toast]") ?? [])].at(-1);
+    if (!target) return;
+    if (target.tabIndex < 0) target.tabIndex = -1;
+    target.focus();
   }
 
   /** Alt+G, then I, A, or U. Moves focus without changing the open place. */
