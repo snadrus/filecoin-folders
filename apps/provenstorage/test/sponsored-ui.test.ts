@@ -120,14 +120,14 @@ describe("gasless UI (sponsor configured)", () => {
     expect(advanced.querySelector("[data-testid=encrypt]")).toBeTruthy();
   });
 
-  it("a browser that never opened or created a drive sees only Create; sign-in hides behind 'I already have a drive'", () => {
+  it("a browser that never opened or created folders sees only Create; sign-in hides behind 'I already have folders'", () => {
     const choices = [{ rdns: PASSKEY_NEW, name: "" }, { rdns: PASSKEY_EXISTING, name: "" }, { rdns: "io.metamask", name: "MetaMask" }];
     const root = mount(renderApp(model({ wallets: choices, walletRdns: PASSKEY_NEW, knownVisitor: false })));
     const create = root.querySelector("[data-testid=create-volume]")!;
     expect(create.querySelector<HTMLButtonElement>("[data-testid=passkey-new]")!.textContent).toBe("Create a new storage folder");
     const hidden = root.querySelector<HTMLDetailsElement>("[data-testid=have-drive]")!;
     expect(hidden.open).toBe(false);
-    expect(hidden.querySelector("[data-testid=have-drive-link]")!.textContent).toBe("I already have a drive");
+    expect(hidden.querySelector("[data-testid=have-drive-link]")!.textContent).toBe("I already have folders");
     // Sign-in (and the wallet option) live only inside the collapsed link, after Create; nothing sign-in-ish is outside it.
     expect(hidden.querySelector("[data-testid=passkey-existing]")).toBeTruthy();
     expect(hidden.querySelector("[data-testid=advanced]")).toBeTruthy();

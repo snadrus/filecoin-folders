@@ -308,6 +308,7 @@ export interface ViewModel {
   stagedCount: number;
   restoreNote: string;
   autoSaveUploads: boolean;
+  convertOffice?: boolean;
   /** Non-blocking session renewal. `expired` waits for Renew before the action retries. */
   sessionPrompt: Exclude<SessionGate, "ok"> | null;
 }
@@ -456,7 +457,7 @@ function sponsoredSignIn(model: ViewModel): string {
   if (model.knownVisitor === false && canCreate)
     return `${createBox}
     <details class="have-drive" data-testid="have-drive" ${model.connectError || model.preferFullWallet ? "open" : ""}>
-      <summary data-testid="have-drive-link">I already have a drive</summary>
+      <summary data-testid="have-drive-link">I already have folders</summary>
       ${signInBox}
       ${advanced}
     </details>`;
@@ -1658,6 +1659,7 @@ function renderAccount(model: ViewModel): string {
     ${renderDatasetSection(model)}
     ${setup}
     <label class="check"><input data-testid="autosave-uploads" type="checkbox" ${model.autoSaveUploads ? "checked" : ""}/> Auto-save uploads</label>
+    <label class="check"><input data-testid="convert-office" type="checkbox" ${model.convertOffice ? "checked" : ""}/> Convert Word, Excel, and CSV into ProvenPen and ProvenGrid</label>
     ${renderTools(model)}
   </div>`;
 }
@@ -1694,14 +1696,14 @@ function renderControllerExport(model: ViewModel): string {
     <div class="costs-modal controller-modal" role="dialog" aria-modal="true" aria-labelledby="controller-title" data-testid="controller-export">
       <button type="button" class="close" data-action="controller-cancel" data-testid="controller-close" aria-label="Close"${disabled}>×</button>
       <h2 id="controller-title">Export LimitedController</h2>
-      <p class="lede">This downloads a file with a new key for this drive, plus the API address, this wallet, the main dataset, and the private-folder keys needed to upload and download private files.</p>
-      <p class="note" data-testid="controller-warning"><strong>Anyone who holds the file can add and remove files in this drive until the key expires, and can read and write your private files</strong> (the private-folder key does not expire with the controller key). It cannot withdraw USDFC. Keep it as private as a password.</p>
+      <p class="lede">This downloads a file with a new key for these folders, plus the API address, this wallet, the main dataset, and the private-folder keys needed to upload and download private files.</p>
+      <p class="note" data-testid="controller-warning"><strong>Anyone who holds the file can add and remove files in these folders until the key expires, and can read and write your private files</strong> (the private-folder key does not expire with the controller key). It cannot withdraw USDFC. Keep it as private as a password.</p>
       <label class="check">Key expires after
         <select name="controller-expiry" data-testid="controller-expiry"${disabled}>${options}</select>
       </label>
       <label class="check"><input type="checkbox" name="controller-owner" data-testid="controller-owner"${state.includeOwner ? " checked" : ""}${disabled}/> Include owner key (full control)</label>
       ${state.includeOwner
-        ? `<p class="note danger-note" role="alert" data-testid="controller-owner-warning"><strong>Whoever holds the file gets full owner control of this drive with no expiry.</strong> That includes the raw passkey output and the owner signing key. USDFC still cannot be withdrawn (the contract refuses). Treat this file like your passkey.</p>`
+        ? `<p class="note danger-note" role="alert" data-testid="controller-owner-warning"><strong>Whoever holds the file gets full owner control of these folders with no expiry.</strong> That includes the raw passkey output and the owner signing key. USDFC still cannot be withdrawn (the contract refuses). Treat this file like your passkey.</p>`
         : `<p class="note" data-testid="controller-owner-note">The owner key is not included. The controller can change files until it expires, including private files, but it cannot act as the passkey owner.</p>`}
       ${state.error ? `<p class="note error" role="alert" data-testid="controller-error">${escapeHtml(state.error)}</p>` : ""}
       ${state.busy ? `<p class="note" role="status" data-testid="controller-busy"><span class="spinner" aria-hidden="true"></span> Waiting for your passkey, then the chain…</p>` : ""}

@@ -116,6 +116,8 @@ export type LocationFilter = (typeof LOCATION_FILTERS)[number] | "starred" | "tr
 const LOCATION_LABEL: Record<LocationFilter, string> = {
   "": "Anywhere",
   folder: "This folder",
+  starred: "Starred",
+  trash: "Trash",
 };
 
 export function locationFilterLabel(filter: LocationFilter): string {

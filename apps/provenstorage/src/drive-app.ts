@@ -11,6 +11,7 @@ import { PieceUnavailableError } from "./piece-fallback.js";
 import { askUploadConflict } from "./upload-conflict.js";
 import { describeShareUrl, dropShare, pageLooksShared, rememberShare, type SharedLink } from "./shared-with-me.js";
 import { dropOffline, listOffline, loadOffline, saveOffline } from "./offline-cache.js";
+import { convertOfficeFile } from "./office-convert.js";
 import { addShortcut, dropShortcuts, folderPath, shortcutPath, shortcutsIn, type FolderShortcut } from "./shortcuts.js";
 import { appendFileEvent, eventsForPath, remapFileEvents, type FileEvent, type FileEventKind } from "./file-activity.js";
 import { showVersions } from "./versions-dialog.js";
@@ -56,7 +57,6 @@ import {
   guessMime,
   isTrashPath,
   joinPath,
-  defaultSortDir,
   matchesDateRange,
   matchesLocation,
   matchesModified,
@@ -326,6 +326,7 @@ export class DriveApp {
     contains?: string;
     /** Last time this browser opened the item, if it has. */
     openedAt?: number;
+    description?: string;
   } | null = null;
   preview: PreviewModel | null = null;
   uploads: UploadRow[] = [];
@@ -356,6 +357,7 @@ export class DriveApp {
   staged: StagedOp[] = [];
   restoreNote = "";
   autoSaveUploads = true;
+  convertOffice = false;
   quoteUpload?: DriveAppOptions["quoteUpload"];
   indexProbe?: DriveAppOptions["indexProbe"];
   removalAdapters?: RemovalAdapters;
@@ -435,6 +437,7 @@ export class DriveApp {
     }
     this.foldersFirst = readNamespacedStorage("fifolders:folders-top") !== "0";
     this.autoSaveUploads = autoSaveUploads();
+    this.convertOffice = readNamespacedStorage("fifolders:convert-office") === "1";
     this.mainnetBlocked = options.chain === "mainnet" && !registryReady("mainnet");
     this.downloads.onChange = () => this.render();
     this.downloads.setScope(options.volume ? `${options.owner}:${options.volumeName}` : undefined);
@@ -1709,6 +1712,17 @@ export class DriveApp {
         bytes: new Uint8Array(await file.arrayBuffer()),
       })),
     );
+    if (this.convertOffice) {
+      for (const file of payloads) {
+        const converted = await convertOfficeFile(file.name, file.bytes);
+        if (!converted) continue;
+        const slash = file.rel.lastIndexOf("/");
+        file.rel = slash < 0 ? converted.name : `${file.rel.slice(0, slash + 1)}${converted.name}`;
+        file.name = converted.name;
+        file.type = converted.mime;
+        file.bytes = converted.bytes;
+      }
+    }
     const totalBytes = payloads.reduce((sum, file) => sum + file.bytes.byteLength, 0);
     if (this.quoteUpload && totalBytes > 0) {
       const quote = await this.quoteUpload({ pieceBytes: totalBytes, copies: DEFAULT_STORAGE_COPIES });
@@ -4000,7 +4014,7 @@ if (action === "empty-trash") {
       downloadControllerBundle(bundle);
       bundle = null;
       this.controllerExport = null;
-      this.toast("Controller file downloaded. Keep it private: anyone with it can change this drive until it expires.");
+      this.toast("Controller file downloaded. Keep it private: anyone with it can change these folders until it expires.");
     } catch (error) {
       state.busy = false;
       state.error = errorText(error);
@@ -4069,6 +4083,11 @@ if (action === "empty-trash") {
     if (target instanceof HTMLInputElement && target.dataset.testid === "autosave-uploads") {
       this.autoSaveUploads = target.checked;
       writeNamespacedStorage("fifolders:autosave-uploads", target.checked ? "1" : "0");
+      return;
+    }
+    if (target instanceof HTMLInputElement && target.dataset.testid === "convert-office") {
+      this.convertOffice = target.checked;
+      writeNamespacedStorage("fifolders:convert-office", target.checked ? "1" : "0");
       return;
     }
     if (!(target instanceof HTMLInputElement) || target.type !== "file" || !target.files) return;
@@ -6073,6 +6092,7 @@ if (action === "empty-trash") {
       stagedCount: this.staged.length,
       restoreNote: this.restoreNote,
       autoSaveUploads: this.autoSaveUploads,
+      convertOffice: this.convertOffice,
       sessionPrompt: this.readOnly ? null : this.sessionPrompt,
     };
   }
