@@ -895,10 +895,10 @@ function renderShortcuts(): string {
 function countLabel(model: ViewModel): string {
   if (model.selected.length) {
     const text = model.selected.length === 1 ? "1 selected" : `${model.selected.length} selected`;
-    return `<span class="selection-count" data-testid="selection-count">${text}</span>`;
+    return `<span class="selection-count" data-testid="selection-count" role="status" aria-live="polite" aria-atomic="true">${text}</span>`;
   }
   const text = statusCount(model.entries, model.query);
-  return text ? `<span class="selection-count" data-testid="item-count">${escapeHtml(text)}</span>` : "";
+  return text ? `<span class="selection-count" data-testid="item-count" role="status" aria-live="polite" aria-atomic="true">${escapeHtml(text)}</span>` : "";
 }
 
 function renderRows(model: ViewModel): string {
