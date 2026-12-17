@@ -3680,9 +3680,15 @@ if (action === "empty-trash") {
       }
       return true;
     }
-    if (key === "s" && this.selected.length) {
+    if (key === "s" && this.volume && !this.mainnetBlocked) {
+      const paths = this.selected.length
+        ? [...this.selected]
+        : this.nav === "drive" && this.cwd !== "/" && !isTrashPath(this.cwd)
+          ? [this.cwd]
+          : [];
+      if (!paths.length) return false;
       event.preventDefault();
-      this.toggleStar([...this.selected]);
+      this.toggleStar(paths);
       return true;
     }
     if (key === "v") {
