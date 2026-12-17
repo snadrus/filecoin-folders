@@ -1,5 +1,5 @@
 import type { PreviewData } from "./build.js";
-import { highlightCode, isCodeName, isJsonName, isMarkdownName, prettyJson, renderMarkdown } from "./rich-text.js";
+import { isCodeName, isJsonName, isMarkdownName, numberedCode, prettyJson, renderMarkdown } from "./rich-text.js";
 
 function esc(text: string): string {
   return text.replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" })[c]!);
@@ -42,7 +42,7 @@ export function previewBodyHtml(p: PreviewData): string {
   }
   if (p.kind === "text" && isMarkdownName(p.name)) return `${note}<div class="markdown" data-testid="preview-markdown">${renderMarkdown(p.text ?? "")}</div>`;
   if (p.kind === "text" && isJsonName(p.name)) return `${note}<pre data-testid="preview-json">${esc(prettyJson(p.text ?? ""))}</pre>`;
-  if (p.kind === "text" && isCodeName(p.name)) return `${note}<pre data-testid="preview-code">${highlightCode(p.text ?? "", p.name)}</pre>`;
+  if (p.kind === "text" && isCodeName(p.name)) return `${note}<pre data-testid="preview-code">${numberedCode(p.text ?? "", p.name)}</pre>`;
   if (p.kind === "text") return `${note}<pre data-testid="preview-text">${esc(p.text ?? "")}</pre>`;
   if (p.kind === "html") {
     if (p.renderUrl) {

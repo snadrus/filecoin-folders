@@ -53,6 +53,14 @@ export function highlightCode(source: string, name: string): string {
   return out + esc(source.slice(index));
 }
 
+/** One highlighted line per source line, with a line number that is not part of the code. */
+export function numberedCode(source: string, name: string): string {
+  const lines = source.replace(/\r\n/g, "\n").split("\n");
+  return lines
+    .map((line, index) => `<span class="code-line"><span class="code-no" data-testid="code-no">${index + 1}</span>${highlightCode(line, name) || " "}</span>`)
+    .join("");
+}
+
 /** Indent JSON when it parses. Invalid JSON stays as it was written. */
 export function prettyJson(source: string): string {
   try {

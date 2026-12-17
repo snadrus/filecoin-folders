@@ -376,6 +376,8 @@ button.where:hover, .where-link:hover { text-decoration: underline; }
 .pdf-pages button { min-height: 36px; }
 .tok-kw { color: #1a56db; font-weight: 600; }
 .tok-lit { color: #067d17; }
+.code-line { display: flex; gap: 8px; max-width: 100%; }
+.code-no { flex: none; width: 2.2em; text-align: right; color: var(--muted, #5f6368); user-select: none; }
 .markdown { line-height: 1.45; max-width: 100%; overflow: auto; }
 .markdown table { border-collapse: collapse; max-width: 100%; }
 .markdown th, .markdown td { border-bottom: 1px solid var(--line); padding: 4px 8px; text-align: left; }
