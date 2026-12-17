@@ -2,7 +2,7 @@ import { afterEach, describe, expect, it } from "vitest";
 import { classifyFile, downloadType, safeFileName } from "../src/preview/classify.js";
 import { buildPreview, htmlRenderUrl, revokePreview } from "../src/preview/build.js";
 import { previewBodyHtml } from "../src/preview/body.js";
-import { parseDelimited, mountTable } from "../src/preview/table-viewer.js";
+import { parseDelimited, mountTable, columnSort } from "../src/preview/table-viewer.js";
 import { PreviewEnhancer } from "../src/preview/enhance.js";
 import { saveBytes } from "../src/preview/download.js";
 
@@ -130,6 +130,11 @@ describe("table", () => {
     mountTable(host, new TextEncoder().encode("h\n<img src=x onerror=1>"), ",");
     expect(host.querySelector("img")).toBeNull();
     expect(host.querySelector("td")?.textContent).toBe("<img src=x onerror=1>");
+  });
+  it("sorts a column numerically and by name", () => {
+    expect(columnSort([["b", "10"], ["a", "2"]], 1, 1)).toEqual([["a", "2"], ["b", "10"]]);
+    expect(columnSort([["b", "10"], ["a", "2"]], 0, 1)).toEqual([["a", "2"], ["b", "10"]]);
+    expect(columnSort([["a", "2"], ["b", "10"]], 1, -1)).toEqual([["b", "10"], ["a", "2"]]);
   });
 });
 

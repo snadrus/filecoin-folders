@@ -363,6 +363,10 @@ button.where:hover, .where-link:hover { text-decoration: underline; }
 .rate-bar { display: flex; flex-wrap: wrap; justify-content: center; gap: 6px; padding: 8px 0; max-width: 100%; }
 .rate-bar button { min-height: 32px; padding: 0 10px; border-radius: 999px; border: 1px solid var(--line); background: transparent; }
 .rate-bar button[aria-pressed="true"] { background: var(--accent, #1a73e8); color: #fff; border-color: transparent; }
+.table-scroll { max-width: 100%; overflow: auto; }
+.table-scroll table { border-collapse: collapse; width: 100%; }
+.table-scroll th, .table-scroll td { border-bottom: 1px solid var(--line); text-align: left; padding: 4px 8px; }
+.table-scroll th button { background: transparent; border: 0; font: inherit; font-weight: 600; cursor: pointer; padding: 0; }
 .preview pre { white-space: pre-wrap; font-family: ui-monospace, monospace; }
 .diff { font-family: ui-monospace, monospace; font-size: 13px; }
 .diff-line { white-space: pre-wrap; padding: 1px 8px; }
