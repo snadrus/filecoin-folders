@@ -2845,6 +2845,13 @@ if (action === "empty-trash") {
       this.zoomPreview(actionEl?.dataset.dir === "out" ? -1 : 1);
       return;
     }
+    if (action === "preview-rotate") {
+      const preview = this.preview;
+      if (!preview || preview.kind !== "image" || preview.loading || preview.unavailable) return;
+      this.preview = { ...preview, rotation: ((preview.rotation ?? 0) + 90) % 360 };
+      this.render();
+      return;
+    }
     if (action === "preview-fullscreen") {
       const panel = this.root?.querySelector<HTMLElement>(".preview");
       if (!panel) return;
