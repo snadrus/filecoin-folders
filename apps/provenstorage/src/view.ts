@@ -1087,8 +1087,11 @@ function renderEmpty(model: ViewModel): string {
   // The first thing a new visitor does is upload: one click here instead of New, then Upload files.
   const firstUpload = model.nav === "drive" && !model.query.trim() && !model.mainnetBlocked;
   const [icon, line] = model.query.trim() ? ["search", "Try a different name."] : (hint[model.nav] ?? ["folder_open", "Drop files here or use New to add files and folders."]);
+  const actions = firstUpload
+    ? `<div class="empty-actions"><button type="button" class="primary empty-upload" data-action="upload-file" data-testid="empty-upload"><span class="material-symbols-outlined" aria-hidden="true">upload_file</span> Upload files</button><button type="button" class="empty-new" data-action="new-folder" data-testid="empty-new-folder"><span class="material-symbols-outlined" aria-hidden="true">create_new_folder</span> New folder</button></div>`
+    : "";
   return `<div class="empty-state"><span class="material-symbols-outlined empty-icon" aria-hidden="true">${icon}</span>
-    <p class="empty" data-testid="empty">${model.nav === "loose" && !model.query.trim() ? `No loose pieces${model.looseSummary ? `<small class="empty-stats">${escapeHtml(model.looseSummary)}</small>` : ""}` : escapeHtml(emptyCopy(model))}</p><p class="empty-hint">${escapeHtml(line)}</p>${firstUpload ? `<button type="button" class="primary empty-upload" data-action="upload-file" data-testid="empty-upload"><span class="material-symbols-outlined" aria-hidden="true">upload_file</span> Upload files</button>` : ""}</div>`;
+    <p class="empty" data-testid="empty">${model.nav === "loose" && !model.query.trim() ? `No loose pieces${model.looseSummary ? `<small class="empty-stats">${escapeHtml(model.looseSummary)}</small>` : ""}` : escapeHtml(emptyCopy(model))}</p><p class="empty-hint">${escapeHtml(line)}</p>${actions}</div>`;
 }
 
 function emptyCopy(model: ViewModel): string {
