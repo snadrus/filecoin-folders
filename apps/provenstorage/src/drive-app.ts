@@ -290,6 +290,8 @@ export class DriveApp {
     providers: string[];
     indexing?: string;
     previewable: boolean;
+    /** Direct children, for a folder. Files leave this unset. */
+    contains?: string;
   } | null = null;
   preview: PreviewModel | null = null;
   uploads: UploadRow[] = [];
@@ -2094,11 +2096,23 @@ export class DriveApp {
     const catalog = loadCopyCatalog(this.scopeKey())[stat.located || ""] ?? [];
     const shared = await this.sharePresentation(path, stat, pieceCid);
     const indexing = stat.ipfs ? indexingLabel(localIndexStore(this.scopeKey()).read()[stat.ipfs]) : undefined;
+    let contains: string | undefined;
+    if (stat.type === "dir") {
+      let kids: { name: string }[] = [];
+      try {
+        kids = await volume.ls(stat.path);
+      } catch (error) {
+        if (!(error instanceof NotFoundError)) throw error;
+      }
+      const n = kids.filter((item) => !(stat.path === "/" && item.name === ".trash")).length;
+      contains = n === 1 ? "1 item" : `${n} items`;
+    }
     this.details = {
       stat,
       history,
       version: head.version,
       pieceCid,
+      ...(contains ? { contains } : {}),
       ...(shared.url ? { shareUrl: shared.url, ...(shared.directUrl ? { directUrl: shared.directUrl } : {}), ...(shared.qr ? { qr: shared.qr } : {}) } : {}),
       copies: catalog.length || (stat.type === "file" ? DEFAULT_STORAGE_COPIES : 0),
       providers: catalog.map((copy) => copy.providerId),
