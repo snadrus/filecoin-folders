@@ -61,7 +61,7 @@ import {
   type ModifiedFilter,
   type TypeFilter,
   parentPath,
-  itemCountLabel,
+  statusCount,
   sortStats,
   splitStem,
   sumSizes,
@@ -828,7 +828,7 @@ export class DriveApp {
     const n = this.selected.length;
     if (!n) {
       existing?.remove();
-      const label = itemCountLabel(this.entries);
+      const label = statusCount(this.entries, this.query);
       if (!label) {
         item?.remove();
         return;
