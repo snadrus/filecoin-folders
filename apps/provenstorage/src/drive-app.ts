@@ -2345,9 +2345,17 @@ export class DriveApp {
     }
     if (action === "open-location") {
       const path = decodeURIComponent(actionEl?.dataset.path ?? "/");
+      const select = actionEl?.dataset.select ? decodeURIComponent(actionEl.dataset.select) : "";
       this.details = null;
       const nav = isTrashPath(path) ? "trash" : "drive";
-      void this.enqueue(() => this.showPlace({ nav, cwd: path || "/" }));
+      void this.enqueue(async () => {
+        await this.showPlace({ nav, cwd: path || "/" });
+        if (!select || !this.entries.some((entry) => entry.path === select)) return;
+        this.selected = [select];
+        this.anchor = select;
+        this.render();
+        this.root?.querySelector<HTMLElement>(`[data-testid=entry][data-path="${encodeURIComponent(select)}"]`)?.scrollIntoView({ block: "nearest" });
+      });
       return;
     }
     if (action === "open-where") {
