@@ -1550,6 +1550,11 @@ export class DriveApp {
   }
 
   #clip: string[] = [];
+  #past: { nav: NavId; cwd: string }[] = [];
+  #future: { nav: NavId; cwd: string }[] = [];
+  /** Place to record if the view already changed before the listing caught up. */
+  #left: { nav: NavId; cwd: string } | null = null;
+  #skipHistory = false;
 
   /** Ctrl+V. Files on the clipboard upload. Otherwise the last Ctrl+C is copied into this folder. */
   private onPaste(event: ClipboardEvent): void {
@@ -1806,12 +1811,7 @@ export class DriveApp {
     if (!volume) return;
     const stat = await volume.stat(path);
     if (stat.type === "dir") {
-      this.nav = isTrashPath(stat.path) ? "trash" : "drive";
-      this.cwd = stat.path;
-      this.query = "";
-      this.selected = [];
-      this.anchor = null;
-      await this.refresh();
+      await this.showPlace({ nav: isTrashPath(stat.path) ? "trash" : "drive", cwd: stat.path });
       return;
     }
     if (felKind(stat.name)) {
@@ -2354,10 +2354,15 @@ export class DriveApp {
       // Network is fixed at build time (VITE_NETWORK); the toggle has been removed.
       return;
     }
+    if (action === "back" || action === "forward") {
+      void this.enqueue(() => (action === "back" ? this.goBack() : this.goForward()));
+      return;
+    }
     if (action === "nav") {
       const nav = (actionEl?.dataset.nav ?? "drive") as NavId;
       // Switch views now; the listing fills in behind the queue.
       if (nav !== this.nav) {
+        if (!this.#left) this.#left = this.place();
         this.nav = nav;
         this.selected = [];
         this.query = "";
@@ -2374,13 +2379,8 @@ export class DriveApp {
     if (action === "crumb") {
       const path = decodeURIComponent(actionEl?.dataset.path ?? "");
       if (!path) return;
-      void this.enqueue(async () => {
-        if (path === TRASH_PATH || path.startsWith(`${TRASH_PATH}/`)) this.nav = "trash";
-        else this.nav = "drive";
-        this.cwd = path;
-        this.selected = [];
-        await this.refresh();
-      });
+      const nav = path === TRASH_PATH || path.startsWith(`${TRASH_PATH}/`) ? "trash" : "drive";
+      void this.enqueue(() => this.showPlace({ nav, cwd: path }));
       return;
     }
 if (action === "empty-trash") {
@@ -2679,14 +2679,57 @@ if (action === "empty-trash") {
     this.paintCount();
   }
 
-  private async setNav(nav: NavId): Promise<void> {
-    this.nav = nav;
+  private place(): { nav: NavId; cwd: string } {
+    const cwd = this.nav === "trash" ? (this.cwd.startsWith(TRASH_PATH) ? this.cwd : TRASH_PATH) : this.cwd || "/";
+    return { nav: this.nav, cwd };
+  }
+
+  /** Open a folder or a place, and remember the one we left so Back can return. */
+  private async showPlace(next: { nav: NavId; cwd: string }): Promise<void> {
+    const before = this.#left ?? this.place();
+    this.#left = null;
+    if (!this.#skipHistory && (before.nav !== next.nav || before.cwd !== next.cwd)) {
+      this.#past.push(before);
+      if (this.#past.length > 50) this.#past.shift();
+      this.#future = [];
+    }
+    this.nav = next.nav;
+    this.cwd = next.cwd;
     this.selected = [];
     this.anchor = null;
     this.query = "";
-    if (nav === "drive" && isTrashPath(this.cwd)) this.cwd = "/";
-    if (nav === "trash") this.cwd = TRASH_PATH;
     await this.refresh();
+  }
+
+  private async goBack(): Promise<void> {
+    const prev = this.#past.pop();
+    if (!prev) return;
+    this.#future.push(this.place());
+    this.#skipHistory = true;
+    try {
+      await this.showPlace(prev);
+    } finally {
+      this.#skipHistory = false;
+    }
+  }
+
+  private async goForward(): Promise<void> {
+    const next = this.#future.pop();
+    if (!next) return;
+    this.#past.push(this.place());
+    this.#skipHistory = true;
+    try {
+      await this.showPlace(next);
+    } finally {
+      this.#skipHistory = false;
+    }
+  }
+
+  private async setNav(nav: NavId): Promise<void> {
+    let cwd = this.cwd || "/";
+    if (nav === "trash") cwd = TRASH_PATH;
+    else if (nav === "drive" && isTrashPath(cwd)) cwd = "/";
+    await this.showPlace({ nav, cwd });
   }
 
   private applySort(key: SortKey): void {
@@ -3026,6 +3069,7 @@ if (action === "empty-trash") {
     if (chord === "g") {
       const nav: NavId | "" = key === "r" ? "recent" : key === "s" ? "starred" : key === "t" ? "trash" : key === "n" || key === "d" || key === "f" ? "drive" : "";
       if (!nav) return true;
+      if (!this.#left) this.#left = this.place();
       if (nav === "drive") this.cwd = "/";
       void this.setNav(nav);
       return true;
@@ -3065,6 +3109,16 @@ if (action === "empty-trash") {
       this.#chord = "v";
       this.#chordAt = Date.now();
       event.preventDefault();
+      return true;
+    }
+    if (!typing && event.altKey && !cmd && event.key === "ArrowLeft") {
+      event.preventDefault();
+      void this.enqueue(() => this.goBack());
+      return true;
+    }
+    if (!typing && event.altKey && !cmd && event.key === "ArrowRight") {
+      event.preventDefault();
+      void this.enqueue(() => this.goForward());
       return true;
     }
     if (!typing && event.altKey && !cmd && event.code === "KeyN") {
@@ -4285,6 +4339,8 @@ if (action === "empty-trash") {
       encrypted: this.encrypted,
       owner: this.owner,
       nav: this.nav,
+      canBack: this.#past.length > 0,
+      canForward: this.#future.length > 0,
       cwdLabel: this.cwd,
       crumbs: breadcrumbs(this.nav, this.nav === "trash" ? this.cwd : this.nav === "drive" ? this.cwd : "/", DEFAULT_VOLUME_LABEL),
       query: this.query,

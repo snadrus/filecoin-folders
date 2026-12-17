@@ -167,6 +167,8 @@ export interface ViewModel {
   encrypted: boolean;
   owner: string;
   nav: NavId;
+  canBack?: boolean;
+  canForward?: boolean;
   cwdLabel: string;
   crumbs: { label: string; path: string }[];
   query: string;
@@ -817,6 +819,8 @@ const SHORTCUTS: [string, string][] = [
   ["Go to Recent", "Alt+G, then R"],
   ["Go to Starred", "Alt+G, then S"],
   ["Go to Trash", "Alt+G, then T"],
+  ["Back", "Alt+Left"],
+  ["Forward", "Alt+Right"],
   ["Undo trash, a move, or a rename", "Ctrl+Z"],
 ];
 
@@ -868,6 +872,10 @@ function renderBrowser(model: ViewModel): string {
       }</div>` : ""}
     ${restored}
     <div class="toolbar">
+      <div class="history">
+        <button type="button" data-testid="back" data-action="back" aria-label="Back" title="Back" ${model.canBack ? "" : "disabled"}><span class="material-symbols-outlined" aria-hidden="true">arrow_back</span></button>
+        <button type="button" data-testid="forward" data-action="forward" aria-label="Forward" title="Forward" ${model.canForward ? "" : "disabled"}><span class="material-symbols-outlined" aria-hidden="true">arrow_forward</span></button>
+      </div>
       <nav class="crumbs" data-testid="breadcrumbs">${crumbs}</nav>
       <div class="tools">
         <div class="file-slot">
