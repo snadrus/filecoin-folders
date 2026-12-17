@@ -3622,6 +3622,22 @@ if (action === "empty-trash") {
       }
       return true;
     }
+    if (!typing && event.altKey && !cmd && event.code === "KeyA") {
+      event.preventDefault();
+      if (event.shiftKey) {
+        const crumb = this.root?.querySelector<HTMLElement>("[data-testid=breadcrumb][data-current=true]");
+        const box = crumb?.getBoundingClientRect();
+        this.openCurrentMenu(box ? box.left : 24, box ? box.bottom : 64);
+        return true;
+      }
+      const path = this.selected.at(-1);
+      const row = path ? this.root?.querySelector<HTMLElement>(`[data-testid=entry][data-path="${encodeURIComponent(path)}"]`) : null;
+      if (row) {
+        const box = row.getBoundingClientRect();
+        this.openContextFor(row, box.left + 16, box.bottom);
+      }
+      return true;
+    }
     if (cmd && key === "f" && !event.altKey) {
       event.preventDefault();
       const input = this.root?.querySelector<HTMLInputElement>("[data-testid=search]");
