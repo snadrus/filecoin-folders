@@ -626,6 +626,7 @@ function renderTop(model: ViewModel): string {
     <label class="search${model.query.trim() ? " has-query" : ""}" data-testid="search-box">
       <span class="material-symbols-outlined" aria-hidden="true">search</span>
       <input data-testid="search" type="search" placeholder="Search in ProvenStorage" value="${escapeHtml(model.query)}" />
+      ${model.query.trim() ? `<button type="button" class="clear-search" data-action="clear-search" data-testid="clear-search" aria-label="Clear search"><span class="material-symbols-outlined" aria-hidden="true">close</span></button>` : ""}
     </label>
     ${model.activityPending ? `<span class="activity-dot" data-testid="activity-indicator" title="Saving"></span>` : ""}
     ${renderStaged(model)}
