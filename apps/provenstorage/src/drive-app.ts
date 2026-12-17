@@ -2042,6 +2042,7 @@ export class DriveApp {
       else this.stars.add(path);
     }
     this.writeStars();
+    if (this.nav === "starred") this.entries = this.entries.filter((entry) => this.stars.has(entry.path));
     this.render();
   }
 
@@ -2186,6 +2187,13 @@ export class DriveApp {
       this.drawerOpen = false;
       this.context = { x: Math.max(8, box.right - 220), y: box.bottom, paths: [], target: cid, items, title: name };
       this.render();
+      return;
+    }
+    if (action === "row-star") {
+      const row = actionEl?.closest<HTMLElement>("[data-testid=entry]");
+      const path = row?.dataset.path ? decodeURIComponent(row.dataset.path) : "";
+      if (!path || isTrashPath(path)) return;
+      this.toggleStar([path]);
       return;
     }
     if (action === "row-more") {
