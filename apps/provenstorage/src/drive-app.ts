@@ -319,6 +319,8 @@ export class DriveApp {
   folderSnapshot: { path: string; name: string; type: string }[] = [];
   #treeOpen = new Set<string>();
   #treePlace = "";
+  /** Storage sort for this visit. Largest first until the sort menu changes it. My Folders keeps its own sort. */
+  #storageSort: { key: SortKey; dir: 1 | -1 } | null = null;
   dragging = false;
   costsOpen = false;
   chainSteps: ChainStepView[] = [];
@@ -1059,8 +1061,9 @@ export class DriveApp {
     }
     if (this.nav === "storage") {
       const files = (await this.walk("/")).filter((entry) => entry.type === "file" && !isTrashPath(entry.path));
-      files.sort((a, b) => b.size - a.size || a.name.localeCompare(b.name, undefined, { numeric: true, sensitivity: "base" }));
-      return this.filterQuery(files);
+      if (!this.#openedLoaded) this.loadOpened();
+      const sort = this.#storageSort ?? { key: "size" as const, dir: -1 as const };
+      return this.filterQuery(sortStats(files, sort.key, sort.dir, false, (path) => this.#opened.get(path) ?? 0));
     }
     if (this.nav === "starred") {
       const items = (await this.walk("/")).filter((entry) => this.stars.has(entry.path) && !isTrashPath(entry.path));
@@ -2761,8 +2764,13 @@ if (action === "empty-trash") {
       return;
     }
     if (action === "sort-dir") {
-      this.sortDir = this.sortDir === 1 ? -1 : 1;
-      this.rememberSort();
+      if (this.nav === "storage") {
+        const sort = this.#storageSort ?? { key: "size" as const, dir: -1 as const };
+        this.#storageSort = { key: sort.key, dir: sort.dir === 1 ? -1 : 1 };
+      } else {
+        this.sortDir = this.sortDir === 1 ? -1 : 1;
+        this.rememberSort();
+      }
       void this.queueRefresh();
       return;
     }
@@ -3177,6 +3185,11 @@ if (action === "empty-trash") {
   }
 
   private applySort(key: SortKey): void {
+    if (this.nav === "storage") {
+      const sort = this.#storageSort ?? { key: "size" as const, dir: -1 as const };
+      this.#storageSort = sort.key === key ? { key, dir: sort.dir === 1 ? -1 : 1 } : { key, dir: defaultSortDir(key) };
+      return;
+    }
     if (this.sortKey === key) this.sortDir = this.sortDir === 1 ? -1 : 1;
     else {
       this.sortKey = key;
@@ -3589,9 +3602,13 @@ if (action === "empty-trash") {
       return;
     }
     if (target instanceof HTMLSelectElement && target.dataset.testid === "sort-select") {
-      this.sortKey = target.value as SortKey;
-      this.sortDir = defaultSortDir(this.sortKey);
-      this.rememberSort();
+      const key = target.value as SortKey;
+      if (this.nav === "storage") this.#storageSort = { key, dir: defaultSortDir(key) };
+      else {
+        this.sortKey = key;
+        this.sortDir = defaultSortDir(this.sortKey);
+        this.rememberSort();
+      }
       void this.queueRefresh();
       return;
     }
@@ -5455,8 +5472,8 @@ if (action === "empty-trash") {
       modifiedFilter: this.modifiedFilter,
       locationFilter: this.locationFilter,
       view: this.view,
-      sortKey: this.sortKey,
-      sortDir: this.sortDir,
+      sortKey: this.nav === "storage" ? (this.#storageSort?.key ?? "size") : this.sortKey,
+      sortDir: this.nav === "storage" ? (this.#storageSort?.dir ?? -1) : this.sortDir,
       foldersFirst: this.foldersFirst,
       entries: this.entries,
       selected: this.selected,
