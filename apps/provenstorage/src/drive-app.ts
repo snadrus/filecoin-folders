@@ -3516,6 +3516,16 @@ if (action === "empty-trash") {
       this.pickFiles(true);
       return true;
     }
+    if (!typing && !cmd && !event.altKey && (event.key === "ContextMenu" || (event.shiftKey && event.key === "F10"))) {
+      event.preventDefault();
+      const path = this.selected.at(-1);
+      const row = path ? this.root?.querySelector<HTMLElement>(`[data-testid=entry][data-path="${encodeURIComponent(path)}"]`) : null;
+      if (row) {
+        const box = row.getBoundingClientRect();
+        this.openContextFor(row, box.left + 16, box.bottom);
+      }
+      return true;
+    }
     if (key === "s" && this.selected.length) {
       event.preventDefault();
       this.toggleStar([...this.selected]);
