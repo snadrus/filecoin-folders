@@ -1042,7 +1042,7 @@ function renderSelectionBar(model: ViewModel): string {
     `<button type="button" data-action="${action}" data-testid="batch-${action}"><span class="material-symbols-outlined" aria-hidden="true">${icon}</span> ${label}</button>`;
   const body = actions.trash
     ? `${button("restore", "restore_from_trash", "Restore")}${button("delete-forever", "delete_forever", "Delete forever")}`
-    : `${button("copy", "content_copy", "Make a copy")}${button("star", "star", actions.starred ? "Unstar" : "Star")}${button("move", "drive_file_move", "Move to")}${button("trash", "delete", "Trash")}`;
+    : `${button("copy", "content_copy", "Make a copy")}${button("star", "star", actions.starred ? "Unstar" : "Star")}${button("move", "drive_file_move", "Move to")}${button("copy-path", "folder", "Copy path")}${button("trash", "delete", "Trash")}`;
   return `<div class="selection-bar" data-testid="selection-bar" role="toolbar" aria-label="Selection actions"><span data-testid="batch-count">${model.selected.length} selected</span>${body}</div>`;
 }
 
