@@ -947,7 +947,8 @@ function renderEntry(entry: Stat, model: ViewModel, index = 0): string {
   const kind = felKind(entry.name) ?? "";
   const drop = model.dropPath === entry.path ? "true" : "false";
   const icon = entryIcon(entry, kind as FelKind | "", entry.type === "dir" ? folderColorHex(model.folderColors?.[entry.path] ?? "") : "");
-  const star = model.stars.has(entry.path) ? `<span class="material-symbols-outlined filled star" aria-label="Starred">star</span>` : "";
+  const starred = model.stars.has(entry.path);
+  const star = `<button type="button" class="row-star" data-action="row-star" data-testid="row-star" aria-pressed="${starred ? "true" : "false"}" aria-label="${starred ? "Remove from Starred" : "Add to Starred"}"><span class="material-symbols-outlined${starred ? " filled" : ""} star" aria-hidden="true">star</span></button>`;
   const badge = model.badges[entry.path] ? `<span class="badge" data-testid="save-badge">${escapeHtml(model.badges[entry.path] ?? "")}</span>` : "";
   const adopted = entry.type === "file" && entry.format === "unixfs"
     ? `<span class="badge fcdrive-badge" data-testid="adopted-badge" title="Referenced from a Filecoin Drive piece; stored unencrypted">Filecoin Drive · plaintext</span>`

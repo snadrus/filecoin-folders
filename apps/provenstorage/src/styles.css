@@ -232,6 +232,9 @@ button:disabled { cursor: default; opacity: 0.45; }
 .file-icon { color: var(--muted); }
 .fel-icon { width: 24px; height: 24px; vertical-align: middle; }
 .star { color: var(--accent); font-size: 18px; margin-left: 6px; }
+.row-star { display: inline-grid; place-items: center; width: 28px; height: 28px; margin-left: 2px; border-radius: 50%; color: var(--muted); flex: none; padding: 0; }
+.row-star[aria-pressed="true"] { color: var(--accent); }
+.row-star .star { margin-left: 0; color: inherit; font-size: 18px; }
 .cell { color: var(--muted); }
 
 .grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(168px, 1fr)); gap: 12px; padding-top: 8px; }
@@ -444,6 +447,7 @@ button:disabled { cursor: default; opacity: 0.45; }
   .entry.list .where { display: none; } /* the meta line already shows the folder */
   .entry.list .owner, .entry.list .mtime, .entry.list .size { display: none; }
   .loose-drive.entry.list, .unixfs-entry.entry.list, [data-testid=loose-row].entry.list { grid-template-columns: minmax(0, 1fr) 44px; grid-template-areas: "name more" "meta more"; }
+  .row-star { width: 36px; height: 36px; }
   .row-more { display: grid; place-items: center; grid-area: more; width: 44px; height: 44px; border-radius: 50%; color: var(--muted); }
   .row-more:active { background: var(--hover); }
   .entry:hover { background: transparent; }

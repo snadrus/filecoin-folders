@@ -46,7 +46,8 @@ test("phone: a starred row shows its folder", async ({ page }) => {
   await page.getByTestId("move-dest").selectOption({ label: "/Docs" });
   await page.getByTestId("move-confirm").click();
   await expect(file).toHaveCount(0);
-  await page.getByTestId("entry").filter({ hasText: "Docs" }).dblclick();
+  await page.getByTestId("entry").filter({ hasText: "Docs" }).getByTestId("row-more").click();
+  await page.getByRole("button", { name: "Open", exact: true }).click();
   const inside = page.getByTestId("entry").filter({ hasText: "notes.txt" });
   await inside.getByTestId("row-more").click();
   await page.getByRole("button", { name: "Star", exact: true }).click();
