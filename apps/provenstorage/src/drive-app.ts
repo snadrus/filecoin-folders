@@ -3286,6 +3286,7 @@ if (action === "empty-trash") {
       this.accountMenu = false;
       this.toolsMenu = false;
       this.dialog = null;
+      this.details = null;
       this.revokePreview();
       this.render();
       return;
