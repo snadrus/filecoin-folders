@@ -743,6 +743,7 @@ export class DriveApp {
       }
     });
     root.addEventListener("dragstart", (event) => this.onDragStart(event));
+    root.addEventListener("dragend", () => this.clearDragCount());
     root.addEventListener("dragover", (event) => this.onDragOver(event));
     root.addEventListener("dragleave", (event) => this.onDragLeave(event));
     root.addEventListener("drop", (event) => this.onDrop(event));
@@ -3861,6 +3862,23 @@ if (action === "empty-trash") {
     transfer.setData("text/plain", paths.join("\n"));
     transfer.effectAllowed = "move";
     this.dragPaths = paths;
+    this.showDragCount(paths.length, transfer);
+  }
+
+  /** Drive shows how many items are in the drag. */
+  private showDragCount(count: number, transfer: DataTransfer): void {
+    this.clearDragCount();
+    if (count < 2) return;
+    const badge = document.createElement("div");
+    badge.dataset.testid = "drag-count";
+    badge.className = "drag-count";
+    badge.textContent = `${count} items`;
+    document.body.appendChild(badge);
+    transfer.setDragImage(badge, 12, 12);
+  }
+
+  private clearDragCount(): void {
+    this.root?.ownerDocument.querySelector("[data-testid=drag-count]")?.remove();
   }
 
   dragPaths: string[] = [];
