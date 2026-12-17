@@ -293,7 +293,8 @@ button.where:hover, .where-link:hover { text-decoration: underline; }
 .detail-facts { display: grid; grid-template-columns: 88px 1fr; gap: 6px 8px; margin: 14px 0 0; font-size: 13px; }
 .detail-facts button.where-link { background: none; border: 0; padding: 0; color: var(--accent); text-align: left; cursor: pointer; }
 .detail-facts dt { color: var(--muted); }
-.detail-facts dd { margin: 0; overflow-wrap: anywhere; }
+.detail-facts dd { margin: 0; min-width: 0; overflow-wrap: anywhere; }
+.detail-description { width: 100%; min-width: 0; box-sizing: border-box; min-height: 72px; margin: 0; resize: vertical; font: inherit; }
 .cid-row { display: flex; gap: 8px; align-items: flex-start; }
 .cid-row code { flex: 1; word-break: break-all; font-size: 12px; }
 .marquee { position: fixed; z-index: 40; border: 1px solid #1a73e8; background: rgba(26, 115, 232, 0.15); pointer-events: none; }
