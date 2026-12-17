@@ -57,6 +57,33 @@ export function matchesType(entry: { name: string; type: string; mime?: string }
   return felKind(entry.name) === "felarumi" || mime.startsWith("text/") || name.endsWith(".md") || name.endsWith(".txt");
 }
 
+/** Search modified chips. Empty is "Any time". */
+export const MODIFIED_FILTERS = ["", "today", "week", "month"] as const;
+export type ModifiedFilter = (typeof MODIFIED_FILTERS)[number];
+
+const MODIFIED_LABEL: Record<ModifiedFilter, string> = {
+  "": "Any time",
+  today: "Today",
+  week: "Last 7 days",
+  month: "Last 30 days",
+};
+
+export function modifiedFilterLabel(filter: ModifiedFilter): string {
+  return MODIFIED_LABEL[filter];
+}
+
+export function matchesModified(mtime: number, filter: ModifiedFilter, now = Date.now()): boolean {
+  if (!filter) return true;
+  const when = mtime < 10_000_000_000 ? mtime * 1000 : mtime;
+  if (filter === "today") {
+    const start = new Date(now);
+    start.setHours(0, 0, 0, 0);
+    return when >= start.getTime();
+  }
+  const window = filter === "week" ? 7 : 30;
+  return when >= now - window * 24 * 60 * 60 * 1000;
+}
+
 export function joinPath(dir: string, name: string): string {
   const clean = name.replace(/^\/+/, "").replace(/\/+$/, "");
   if (!clean) return dir || "/";

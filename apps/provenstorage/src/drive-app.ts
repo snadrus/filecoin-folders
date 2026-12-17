@@ -51,8 +51,10 @@ import {
   guessMime,
   isTrashPath,
   joinPath,
+  matchesModified,
   matchesQuery,
   matchesType,
+  type ModifiedFilter,
   type TypeFilter,
   parentPath,
   sortStats,
@@ -241,6 +243,7 @@ export class DriveApp {
   sortDir: 1 | -1 = 1;
   query = "";
   typeFilter: TypeFilter = "";
+  modifiedFilter: ModifiedFilter = "";
   entries: Stat[] = [];
   selected: string[] = [];
   anchor: string | null = null;
@@ -945,7 +948,8 @@ export class DriveApp {
     const query = this.query.trim().toLowerCase();
     if (!query) return entries;
     const typed = this.typeFilter ? entries.filter((entry) => matchesType(entry, this.typeFilter)) : entries;
-    return typed.filter((entry) => matchesQuery(entry, query));
+    const recent = this.modifiedFilter ? typed.filter((entry) => matchesModified(entry.mtime, this.modifiedFilter)) : typed;
+    return recent.filter((entry) => matchesQuery(entry, query));
   }
 
   private async walk(dir: string): Promise<Stat[]> {
@@ -2196,6 +2200,12 @@ if (action === "empty-trash") {
     if (action === "type-filter") {
       const next = actionEl?.dataset.type ?? "";
       this.typeFilter = next === "folder" || next === "document" || next === "spreadsheet" || next === "image" || next === "pdf" ? next : "";
+      void this.refresh();
+      return;
+    }
+    if (action === "modified-filter") {
+      const next = actionEl?.dataset.modified ?? "";
+      this.modifiedFilter = next === "today" || next === "week" || next === "month" ? next : "";
       void this.refresh();
       return;
     }
@@ -3878,6 +3888,7 @@ if (action === "empty-trash") {
       crumbs: breadcrumbs(this.nav, this.nav === "trash" ? this.cwd : this.nav === "drive" ? this.cwd : "/", DEFAULT_VOLUME_LABEL),
       query: this.query,
       typeFilter: this.typeFilter,
+      modifiedFilter: this.modifiedFilter,
       view: this.view,
       sortKey: this.sortKey,
       sortDir: this.sortDir,
