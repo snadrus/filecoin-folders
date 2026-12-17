@@ -3479,6 +3479,22 @@ if (action === "empty-trash") {
 
   private onKey(event: KeyboardEvent): void {
     if (event.key === "Escape") {
+      const busy = this.dialog || this.preview || this.details || this.context || this.newMenu || this.fileMenu || this.share || this.shortcutsOpen || this.accountMenu || this.toolsMenu;
+      if (!busy && this.query.trim()) {
+        event.preventDefault();
+        this.query = "";
+        const search = this.root?.querySelector<HTMLInputElement>("input[data-testid=search]");
+        if (search) search.value = "";
+        void this.queueRefresh();
+        return;
+      }
+      if (!busy && this.selected.length) {
+        event.preventDefault();
+        this.selected = [];
+        this.anchor = null;
+        this.render();
+        return;
+      }
       this.newMenu = false;
       this.fileMenu = false;
       this.share = null;
