@@ -844,7 +844,7 @@ const SHORTCUTS: [string, string][] = [
   ["Open folder menu", "Alt+Shift+A"],
   ["Star", "S or Ctrl+Alt+S"],
   ["Download", "Shift+D"],
-  ["Move to", "Ctrl+Alt+M"],
+  ["Move to", "Z or Ctrl+Alt+M"],
   ["Details", "I, Alt+Enter, or Alt+V, then D"],
   ["Close details", "Esc"],
   ["Activity", "Alt+V, then A"],
