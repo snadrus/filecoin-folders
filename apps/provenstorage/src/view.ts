@@ -17,6 +17,7 @@ import {
   escapeHtml,
   FOLDER_COLORS,
   felKind,
+  guessMime,
   folderColorHex,
   formatBytes,
   formatWhen,
@@ -1189,6 +1190,20 @@ function locationOf(path: string): string {
   return ["My Folders", ...parts].join(" / ");
 }
 
+function fileKind(stat: { type: string; name: string; mime?: string }): string {
+  if (stat.type === "dir") return "Folder";
+  const editor = felKind(stat.name);
+  if (editor === "felarumi") return "ProvenPen document";
+  if (editor === "felanumio") return "ProvenGrid spreadsheet";
+  const mime = guessMime(stat.name, stat.mime);
+  if (mime === "application/pdf") return "PDF";
+  if (mime.startsWith("image/")) return "Image";
+  if (mime.startsWith("video/")) return "Video";
+  if (mime.startsWith("audio/")) return "Audio";
+  if (mime.startsWith("text/") || mime === "application/json") return "Text";
+  return "File";
+}
+
 function renderDetails(details: ViewModel["details"] & object, owner: string): string {
   const isWallet = /^0x[0-9a-fA-F]{40}$/.test(owner);
   const who = isWallet ? personOf(owner) : null;
@@ -1207,8 +1222,9 @@ function renderDetails(details: ViewModel["details"] & object, owner: string): s
     : `<li>No commits for this item yet</li>`;
   return `<aside class="details" data-testid="details">
     <header><h2>${escapeHtml(details.stat.name)}</h2><span class="detail-actions">${isTrashPath(details.stat.path) ? "" : `<button type="button" data-action="rename-details" data-testid="rename-details" aria-label="Rename"><span class="material-symbols-outlined" aria-hidden="true">edit</span></button>`}<button type="button" data-action="close-details" aria-label="Close details"><span class="material-symbols-outlined" aria-hidden="true">close</span></button></span></header>
-    <p class="meta">${details.stat.type === "dir" ? "Folder" : escapeHtml(details.stat.mime || "File")} · ${details.stat.type === "dir" ? "—" : escapeHtml(formatBytes(details.stat.size))}</p>
+    <p class="meta">${escapeHtml(fileKind(details.stat))} · ${details.stat.type === "dir" ? "—" : escapeHtml(formatBytes(details.stat.size))}</p>
     <dl class="detail-facts" data-testid="detail-facts">
+      <dt>Type</dt><dd data-testid="detail-type">${escapeHtml(fileKind(details.stat))}</dd>
       <dt>Owner</dt><dd data-testid="detail-owner">${escapeHtml(ownerLabel)}</dd>
       <dt>Created</dt><dd data-testid="detail-created">${escapeHtml(created)}</dd>
       <dt>Modified</dt><dd data-testid="detail-modified">${escapeHtml(modified)}</dd>
