@@ -265,6 +265,7 @@ export class DriveApp {
   #chordAt = 0;
   #pressTimer = 0;
   #suppressClick = false;
+  #band: { x: number; y: number; pointerId: number; dragged: boolean } | null = null;
   accountMenu = false;
   toolsMenu = false;
   /** Remembered open/closed choice for Transaction log > On-chain details (re-renders rebuild the DOM). */
@@ -692,14 +693,23 @@ export class DriveApp {
       setTimeout(() => { pointer = false; }, event.pointerType === "touch" ? 1000 : 0);
       this.lastPointer = { type: event.pointerType, x: event.clientX, y: event.clientY };
       this.armLongPress(event);
+      this.armBand(event);
     }, true);
-    root.addEventListener("pointerup", () => this.clearLongPress(), true);
-    root.addEventListener("pointercancel", () => this.clearLongPress(), true);
+    root.addEventListener("pointerup", (event) => {
+      this.clearLongPress();
+      this.finishBand(event);
+    }, true);
+    root.addEventListener("pointercancel", (event) => {
+      this.clearLongPress();
+      this.finishBand(event);
+    }, true);
     root.addEventListener("pointermove", (event) => {
-      if (!this.#pressTimer) return;
-      const dx = event.clientX - this.lastPointer.x;
-      const dy = event.clientY - this.lastPointer.y;
-      if (dx * dx + dy * dy > 144) this.clearLongPress();
+      if (this.#pressTimer) {
+        const dx = event.clientX - this.lastPointer.x;
+        const dy = event.clientY - this.lastPointer.y;
+        if (dx * dx + dy * dy > 144) this.clearLongPress();
+      }
+      this.moveBand(event);
     }, true);
     root.addEventListener("focusin", (event) => {
       if (pointer || refocusing) return;
@@ -3154,6 +3164,65 @@ if (action === "empty-trash") {
     }
     this.toast(message);
     this.render();
+  }
+
+  private armBand(event: PointerEvent): void {
+    if (event.button !== 0 || event.pointerType === "touch" || this.dialog) return;
+    const target = event.target as HTMLElement | null;
+    if (!target?.closest("[data-testid=browser]")) return;
+    if (target.closest("[data-testid=entry], button, a, input, select, textarea, label, [data-menu]")) return;
+    this.#band = { x: event.clientX, y: event.clientY, pointerId: event.pointerId, dragged: false };
+  }
+
+  private moveBand(event: PointerEvent): void {
+    const band = this.#band;
+    if (!band || event.pointerId !== band.pointerId) return;
+    const left = Math.min(band.x, event.clientX);
+    const top = Math.min(band.y, event.clientY);
+    const width = Math.abs(event.clientX - band.x);
+    const height = Math.abs(event.clientY - band.y);
+    if (width < 4 && height < 4) return;
+    band.dragged = true;
+    event.preventDefault();
+    const doc = this.root?.ownerDocument;
+    if (!doc || !this.root) return;
+    let box = this.root.querySelector<HTMLElement>("[data-testid=marquee]");
+    if (!box) {
+      box = doc.createElement("div");
+      box.className = "marquee";
+      box.dataset.testid = "marquee";
+      this.root.append(box);
+    }
+    box.style.left = `${left}px`;
+    box.style.top = `${top}px`;
+    box.style.width = `${width}px`;
+    box.style.height = `${height}px`;
+    this.selectInRect(left, top, width, height, event.shiftKey);
+  }
+
+  private selectInRect(left: number, top: number, width: number, height: number, add: boolean): void {
+    const right = left + width;
+    const bottom = top + height;
+    const hit: string[] = [];
+    for (const node of this.root?.querySelectorAll<HTMLElement>("[data-testid=entry]") ?? []) {
+      const rect = node.getBoundingClientRect();
+      if (rect.right < left || rect.left > right || rect.bottom < top || rect.top > bottom) continue;
+      const path = decodeURIComponent(node.dataset.path ?? "");
+      if (path) hit.push(path);
+    }
+    const base = add ? this.selected : [];
+    this.selected = [...new Set([...base, ...hit])];
+    const last = hit.at(-1);
+    if (last) this.anchor = last;
+    this.paintSelection();
+  }
+
+  private finishBand(event: PointerEvent): void {
+    const band = this.#band;
+    if (!band || event.pointerId !== band.pointerId) return;
+    this.#band = null;
+    if (band.dragged) this.#suppressClick = true;
+    this.root?.querySelector("[data-testid=marquee]")?.remove();
   }
 
   private armLongPress(event: PointerEvent): void {
