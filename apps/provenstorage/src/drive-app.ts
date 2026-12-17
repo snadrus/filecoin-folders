@@ -3794,6 +3794,14 @@ if (action === "empty-trash") {
       this.openNow(this.selected[0]!);
       return true;
     }
+    if (cmd && event.shiftKey && !event.altKey && event.code === "KeyS") {
+      event.preventDefault();
+      this.toolsMenu = !this.toolsMenu;
+      this.accountMenu = false;
+      this.newMenu = false;
+      this.render();
+      return true;
+    }
     if (cmd && event.key === "Enter" && this.selected.length === 1) {
       event.preventDefault();
       void this.openInNewTab(this.selected[0]!);
