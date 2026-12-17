@@ -26,7 +26,10 @@ export function previewBodyHtml(p: PreviewData): string {
       .join("");
     return `<div class="diff" data-testid="preview-diff">${rows}</div>`;
   }
-  if (p.kind === "image" && p.url) return `<img alt="${name}" data-testid="preview-image" src="${p.url}" />`;
+  if (p.kind === "image" && p.url) {
+    const size = p.width && p.height ? `<p class="preview-note" data-testid="preview-dimensions">${p.width} × ${p.height}</p>` : "";
+    return `<img alt="${name}" data-testid="preview-image" src="${p.url}" />${size}`;
+  }
   if (p.kind === "pdf" && p.url) {
     const pages = p.pdfPages ?? 0;
     const page = Math.min(pages || 1, Math.max(1, p.pdfPage ?? 1));
