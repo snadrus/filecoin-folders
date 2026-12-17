@@ -3733,10 +3733,12 @@ if (action === "empty-trash") {
     const crumb = target?.closest<HTMLElement>("[data-testid=breadcrumb]");
     const star = target?.closest<HTMLElement>("[data-testid=nav-starred]");
     const trash = target?.closest<HTMLElement>("[data-testid=nav-trash]");
+    const home = target?.closest<HTMLElement>("[data-testid=nav-drive]");
     const fromOutside = event.dataTransfer.types.includes("Files");
     this.root?.querySelectorAll("[data-drop=true]").forEach((node) => node.setAttribute("data-drop", "false"));
     if (entry?.dataset.type === "dir" && entry.dataset.path) entry.setAttribute("data-drop", "true");
     else if (crumb?.dataset.path && !isTrashPath(decodeURIComponent(crumb.dataset.path))) crumb.setAttribute("data-drop", "true");
+    else if (home && !fromOutside) home.setAttribute("data-drop", "true");
     else if (star && !fromOutside) star.setAttribute("data-drop", "true");
     else if (trash && !fromOutside) trash.setAttribute("data-drop", "true");
   }
@@ -3755,9 +3757,31 @@ if (action === "empty-trash") {
     const target = event.target as HTMLElement | null;
     const star = target?.closest("[data-testid=nav-starred]");
     const trashNav = target?.closest("[data-testid=nav-trash]");
+    const home = target?.closest("[data-testid=nav-drive]");
     const raw = event.dataTransfer?.getData("application/x-fifolders-paths");
     const internal = raw || this.dragPaths.length ? raw || JSON.stringify(this.dragPaths) : "";
     this.dragPaths = [];
+    if (home && internal) {
+      let paths: string[] = [];
+      try {
+        paths = JSON.parse(internal) as string[];
+      } catch {
+        paths = [];
+      }
+      const restoring = paths.filter((path) => path && isTrashPath(path));
+      const moving = paths.filter((path) => path && !isTrashPath(path));
+      if (restoring.length || moving.length) {
+        void this.enqueue(async () => {
+          if (restoring.length) await this.restorePaths(restoring);
+          if (moving.length) await this.movePaths(moving, "/");
+          if (restoring.length && !moving.length) {
+            this.toast(restoring.length === 1 ? "Restored" : `Restored ${restoring.length}`);
+            this.render();
+          }
+        });
+      } else this.render();
+      return;
+    }
     if (star && internal) {
       let paths: string[] = [];
       try {

@@ -231,7 +231,7 @@ button.where:hover, .where-link:hover { text-decoration: underline; }
 .entry[data-selected="true"] { background: var(--select); }
 .entry:hover { background: var(--hover); }
 .entry[data-selected="true"]:hover { background: var(--select); }
-.entry[data-drop="true"], [data-testid=breadcrumb][data-drop="true"], [data-testid=nav-starred][data-drop="true"], [data-testid=nav-trash][data-drop="true"] { outline: 2px solid var(--accent); }
+.entry[data-drop="true"], [data-testid=breadcrumb][data-drop="true"], [data-testid=nav-drive][data-drop="true"], [data-testid=nav-starred][data-drop="true"], [data-testid=nav-trash][data-drop="true"] { outline: 2px solid var(--accent); }
 .entry .name { display: inline; }
 .entry.list { display: grid; }
 .entry.list > .file-icon, .entry.list > .fel-icon, .entry.list > .name, .entry.list > .star { }
