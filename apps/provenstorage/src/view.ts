@@ -915,7 +915,9 @@ function renderRows(model: ViewModel): string {
 }
 
 function renderBrowser(model: ViewModel): string {
-  const crumbs = model.crumbs
+  const crumbs = model.query.trim()
+    ? `<span data-testid="search-crumb" aria-current="page">Search results</span>`
+    : model.crumbs
     .map((crumb, index) => {
       const sep = index ? `<span class="crumb-sep">/</span>` : "";
       const path = encodeURIComponent(crumb.path);
