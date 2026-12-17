@@ -2505,6 +2505,16 @@ if (action === "empty-trash") {
       this.selected = next.selected;
       this.anchor = next.anchor;
       this.paintSelection();
+      return;
+    }
+    if (
+      target.closest("[data-testid=browser]") &&
+      !target.closest("button, a, input, select, textarea, label, [data-menu], [data-testid=entry]") &&
+      this.selected.length
+    ) {
+      this.selected = [];
+      this.anchor = null;
+      this.paintSelection();
     }
   }
 
