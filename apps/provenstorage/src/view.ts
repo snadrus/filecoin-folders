@@ -58,6 +58,8 @@ export interface DialogState {
   dest?: string;
   note?: string;
   label?: string;
+  /** Confirm-only dialog: no name field. */
+  bare?: boolean;
 }
 
 export interface ContextItem {
@@ -846,6 +848,7 @@ function renderBrowser(model: ViewModel): string {
           </button>
           ${model.fileMenu ? renderFileMenu(model.fileActions) : ""}
         </div>
+        ${model.nav === "trash" && model.entries.length ? `<button type="button" class="empty-trash" data-testid="empty-trash" data-action="empty-trash">Empty trash</button>` : ""}
         <label class="sort-label">Sort
           <select data-testid="sort-select" data-action="sort-select">
             ${sortOption("name", "Name", model.sortKey)}
@@ -1117,7 +1120,9 @@ function renderDownloads(model: ViewModel): string {
 }
 
 function renderDialog(dialog: DialogState): string {
-  const folders = dialog.folders
+  const folders = dialog.bare
+    ? ""
+    : dialog.folders
     ? `<label class="field">Folder
         <select data-testid="move-dest" name="dest">${dialog.folders
           .map(
