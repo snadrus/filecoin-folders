@@ -245,6 +245,8 @@ export class DriveApp {
   storageUsed = 0;
   busy = false;
   newMenu = false;
+  fileMenu = false;
+  share: { name: string; url: string; note: string } | null = null;
   accountMenu = false;
   toolsMenu = false;
   /** Remembered open/closed choice for Transaction log > On-chain details (re-renders rebuild the DOM). */
@@ -1631,6 +1633,102 @@ export class DriveApp {
     await this.downloads.idle;
   }
 
+  /**
+   * The link Details and the Share dialog both show. Public items use the share page.
+   * Private files use a fragment link. Private folders stay unlinked so the folder key is not handed out.
+   */
+  private async sharePresentation(
+    path: string,
+    stat?: Stat,
+    pieceHint?: string,
+  ): Promise<{ name: string; url: string; note: string; directUrl?: string; qr?: string }> {
+    const volume = this.viewVolume();
+    const unnamed = baseName(path) || DEFAULT_VOLUME_LABEL;
+    if (!volume) return { name: unnamed, url: "", note: "Open your folders to share." };
+    let file = stat;
+    if (!file) {
+      try {
+        file = await volume.stat(path);
+      } catch {
+        return { name: unnamed, url: "", note: "This item doesn't have a link yet." };
+      }
+    }
+    const catalog = loadCopyCatalog(this.scopeKey())[file.located || ""] ?? [];
+    const serviceURLs = catalog.map((copy) => copy.serviceURL).filter(Boolean);
+    const shareUrl = fileShareLink({
+      name: file.name,
+      cid: file.ipfs,
+      pieceCid: file.located || file.pieceCid,
+      importedCar: file.importedCar,
+      serviceURLs,
+      removalScheduled: this.removalScheduled(file),
+      uploadComplete: true,
+      encrypted: this.encrypted,
+    });
+    const pageUrl = shareUrl
+      ? sharePageUrl(location.href, {
+          name: file.name,
+          ...(file.importedCar ? { direct: shareUrl } : { cid: file.ipfs }),
+          ...(typeof file.size === "number" ? { size: file.size } : {}),
+          owner: this.owner,
+          chain: this.chain,
+        })
+      : undefined;
+    const privateDir = file.type === "dir" && Boolean(privateFolderShareMaker());
+    const privateUrl =
+      file.type === "file" && privateShareMaker()
+        ? await privateShareMaker()!(path, location.href).catch(() => undefined)
+        : undefined;
+    const publicFolderUrl =
+      !privateUrl && !privateDir && file.type === "dir"
+        ? folderShareLink({
+            name: file.name,
+            cid: file.ipfs,
+            pieceCid: file.located || pieceHint || file.pieceCid,
+            serviceURLs,
+            removalScheduled: this.removalScheduled(file),
+            uploadComplete: true,
+            encrypted: this.encrypted,
+          })
+        : undefined;
+    const folderPageUrl = publicFolderUrl
+      ? sharePageUrl(location.href, {
+          name: file.name,
+          ...(file.ipfs ? { cid: file.ipfs } : { direct: publicFolderUrl }),
+          owner: this.owner,
+          chain: this.chain,
+        })
+      : undefined;
+    const name = file.name || unnamed;
+    if (privateUrl) return { name, url: privateUrl, note: "Only someone with this link can open it.", qr: qrSvg(privateUrl) };
+    if (privateDir) return { name, url: "", note: "Share a file inside this folder. A folder link would include the whole folder's key." };
+    if (folderPageUrl) return { name, url: folderPageUrl, ...(publicFolderUrl ? { directUrl: publicFolderUrl } : {}), note: "Anyone with the link can open it.", qr: qrSvg(folderPageUrl) };
+    if (pageUrl && shareUrl) return { name, url: pageUrl, directUrl: shareUrl, note: "Anyone with the link can open it.", qr: qrSvg(pageUrl) };
+    return { name, url: "", note: "This item doesn't have a link yet." };
+  }
+
+  private async openShare(path: string): Promise<void> {
+    const shared = await this.sharePresentation(path);
+    this.fileMenu = false;
+    this.context = null;
+    this.share = { name: shared.name, url: shared.url, note: shared.note };
+    this.render();
+    this.root?.querySelector<HTMLElement>("[data-testid=copy-share], [data-action=close-share]")?.focus();
+  }
+
+  private fileActions(): NonNullable<ViewModel["fileActions"]> {
+    const trashNav = this.nav === "trash" || this.selected.some((path) => isTrashPath(path));
+    const one = this.selected.length === 1 ? this.entries.find((entry) => entry.path === this.selected[0]) : undefined;
+    const folderShare = this.selected.length === 0 && this.nav === "drive" && !isTrashPath(this.cwd);
+    return {
+      trash: trashNav,
+      directory: one ? one.type === "dir" : true,
+      starred: this.selected.length > 0 && this.selected.every((path) => this.stars.has(path)),
+      canShare: !trashNav && (this.selected.length === 1 || folderShare),
+      count: this.selected.length,
+    };
+  }
+
   private async showDetails(path: string): Promise<void> {
     const volume = this.viewVolume();
     const real = this.volume;
@@ -1644,68 +1742,14 @@ export class DriveApp {
       pieceCid = commits.at(-1)?.pieceCid ?? "";
     }
     const catalog = loadCopyCatalog(this.scopeKey())[stat.located || ""] ?? [];
-    const serviceURLs = catalog.map((copy) => copy.serviceURL).filter(Boolean);
-    const shareUrl = fileShareLink({
-      name: stat.name,
-      cid: stat.ipfs,
-      pieceCid: stat.located || stat.pieceCid,
-      importedCar: stat.importedCar,
-      serviceURLs,
-      removalScheduled: this.removalScheduled(stat),
-      uploadComplete: true,
-      encrypted: this.encrypted,
-    });
-    // Guests get the ProvenStorage share page (name, who shared it, Open/Download), not a raw storage URL.
-    const pageUrl = shareUrl
-      ? sharePageUrl(location.href, {
-          name: stat.name,
-          ...(stat.importedCar ? { direct: shareUrl } : { cid: stat.ipfs }),
-          ...(typeof stat.size === "number" ? { size: stat.size } : {}),
-          owner: this.owner,
-          chain: this.chain,
-        })
-      : undefined;
-    // Private files: a link whose key lives only in the URL fragment (no wallet prompt).
-    // Private folders get no link yet: /share/ opens file links only, so a folder (group) link would be a dead
-    // link that still carries the whole folder's read key. Share the files inside instead.
-    const privateDir = stat.type === "dir" && Boolean(privateFolderShareMaker());
-    const privateUrl =
-      stat.type === "file" && privateShareMaker()
-        ? await privateShareMaker()!(path, location.href).catch(() => undefined)
-        : undefined;
-    const publicFolderUrl =
-      !privateUrl && !privateDir && stat.type === "dir"
-        ? folderShareLink({
-            name: stat.name,
-            cid: stat.ipfs,
-            pieceCid: stat.located || pieceCid || stat.pieceCid,
-            serviceURLs,
-            removalScheduled: this.removalScheduled(stat),
-            uploadComplete: true,
-            encrypted: this.encrypted,
-          })
-        : undefined;
-    const folderPageUrl = publicFolderUrl
-      ? sharePageUrl(location.href, {
-          name: stat.name,
-          ...(stat.ipfs ? { cid: stat.ipfs } : { direct: publicFolderUrl }),
-          owner: this.owner,
-          chain: this.chain,
-        })
-      : undefined;
+    const shared = await this.sharePresentation(path, stat, pieceCid);
     const indexing = stat.ipfs ? indexingLabel(localIndexStore(this.scopeKey()).read()[stat.ipfs]) : undefined;
     this.details = {
       stat,
       history,
       version: head.version,
       pieceCid,
-      ...(privateUrl
-        ? { shareUrl: privateUrl, qr: qrSvg(privateUrl) }
-        : folderPageUrl && publicFolderUrl
-          ? { shareUrl: folderPageUrl, directUrl: publicFolderUrl, qr: qrSvg(folderPageUrl) }
-          : pageUrl && shareUrl
-            ? { shareUrl: pageUrl, directUrl: shareUrl, qr: qrSvg(pageUrl) }
-            : {}),
+      ...(shared.url ? { shareUrl: shared.url, ...(shared.directUrl ? { directUrl: shared.directUrl } : {}), ...(shared.qr ? { qr: shared.qr } : {}) } : {}),
       copies: catalog.length || (stat.type === "file" ? DEFAULT_STORAGE_COPIES : 0),
       providers: catalog.map((copy) => copy.providerId),
       ...(indexing ? { indexing } : {}),
@@ -1879,6 +1923,16 @@ export class DriveApp {
     if (this.drawerOpen && (action === "nav" || action === "toggle-txlog" || action === "show-costs" || action === "new-toggle" || action === "account")) this.drawerOpen = false;
     if (action === "new-toggle") {
       this.newMenu = !this.newMenu;
+      this.fileMenu = false;
+      this.context = null;
+      this.accountMenu = false;
+      this.toolsMenu = false;
+      this.render();
+      return;
+    }
+    if (action === "file-toggle") {
+      this.fileMenu = !this.fileMenu;
+      this.newMenu = false;
       this.context = null;
       this.accountMenu = false;
       this.toolsMenu = false;
@@ -2107,6 +2161,11 @@ export class DriveApp {
       this.render();
       return;
     }
+    if (action === "close-share" || (this.share && target.closest("[data-testid=share-dialog]") && !target.closest(".dialog"))) {
+      this.share = null;
+      this.render();
+      return;
+    }
     if (action === "toggle-uploads") {
       const open = this.root?.querySelector("[data-testid=toggle-uploads]")?.getAttribute("aria-expanded") === "true";
       this.uploadsOpen = !open;
@@ -2188,8 +2247,13 @@ export class DriveApp {
       void this.enqueue(() => this.copyText(this.details!.pieceCid));
       return;
     }
-    if (action === "copy-share" && this.details?.shareUrl) {
-      void this.enqueue(() => this.copyText(this.details!.shareUrl!));
+    if ((action === "copy-share" && this.details?.shareUrl) || (action === "copy-share-dialog" && this.share?.url)) {
+      const url = action === "copy-share" ? this.details!.shareUrl! : this.share!.url;
+      void this.copyText(url, "Link copied");
+      return;
+    }
+    if (this.fileMenu && target.closest("[data-menu=file]") && action) {
+      this.runFileAction(action);
       return;
     }
     if (this.context && action) {
@@ -2203,7 +2267,7 @@ export class DriveApp {
         return;
       }
       // Reads never wait behind the write queue (a pending wallet setup or save can hold it for minutes).
-      if (action === "versions" || action === "details" || action === "download") this.runRead(() => this.runContext(action, paths, targetPath));
+      if (action === "versions" || action === "details" || action === "download" || action === "share") this.runRead(() => this.runContext(action, paths, targetPath));
       else void this.enqueue(() => this.runContext(action, paths, targetPath));
       return;
     }
@@ -2265,8 +2329,32 @@ export class DriveApp {
     }
   }
 
+  private runFileAction(action: string): void {
+    const actions = this.fileActions();
+    const shareFolder = action === "share" && this.selected.length === 0 && actions.canShare;
+    const paths = shareFolder ? [this.cwd || "/"] : [...this.selected];
+    const target = paths[0] ?? "";
+    this.fileMenu = false;
+    if (!target) {
+      this.render();
+      return;
+    }
+    const entry = this.entries.find((item) => item.path === target);
+    if (action === "open" && entry && felKind(entry.name)) {
+      this.openFel(entry);
+      this.render();
+      return;
+    }
+    if (action === "versions" || action === "details" || action === "download" || action === "share") {
+      this.runRead(() => this.runContext(action, paths, target));
+      return;
+    }
+    void this.enqueue(() => this.runContext(action, paths, target));
+  }
+
   private async runContext(action: string, paths: string[], target: string): Promise<void> {
     if (action === "open") return this.openPath(target);
+    if (action === "share") return this.openShare(target);
     if (action === "download") return this.downloadPath(target);
     if (action === "rename") {
       this.dialog = { mode: "rename", title: "Rename", submit: "Rename", value: baseName(target), path: target };
@@ -2356,6 +2444,7 @@ export class DriveApp {
       this.anchor = path;
     }
     this.newMenu = false;
+    this.fileMenu = false;
     this.accountMenu = false;
       this.toolsMenu = false;
     this.context = { x, y, paths: [...this.selected], target: path };
@@ -2478,6 +2567,8 @@ export class DriveApp {
   private onKey(event: KeyboardEvent): void {
     if (event.key === "Escape") {
       this.newMenu = false;
+      this.fileMenu = false;
+      this.share = null;
       this.context = null;
       this.accountMenu = false;
       this.toolsMenu = false;
@@ -2605,7 +2696,7 @@ export class DriveApp {
     }
   }
 
-  private async copyText(value: string): Promise<void> {
+  private async copyText(value: string, message = "Copied Piece CID"): Promise<void> {
     try {
       await navigator.clipboard.writeText(value);
     } catch {
@@ -2616,7 +2707,7 @@ export class DriveApp {
       document.execCommand("copy");
       area.remove();
     }
-    this.toast("Copied Piece CID");
+    this.toast(message);
     this.render();
   }
 
@@ -2928,9 +3019,10 @@ export class DriveApp {
     });
     document.addEventListener("pointerdown", (event) => {
       const target = event.target as HTMLElement | null;
-      if (target?.closest("[data-menu], [data-action=account], [data-action=new-toggle], [data-action=open-datasets]")) return;
-      if (!this.newMenu && !this.accountMenu && !this.context) return;
+      if (target?.closest("[data-menu], [data-action=account], [data-action=new-toggle], [data-action=file-toggle], [data-action=open-datasets]")) return;
+      if (!this.newMenu && !this.fileMenu && !this.accountMenu && !this.context) return;
       this.newMenu = false;
+      this.fileMenu = false;
       this.accountMenu = false;
       this.toolsMenu = false;
       this.context = null;
@@ -2960,10 +3052,12 @@ export class DriveApp {
     document.addEventListener("keydown", (event) => {
       if (event.key !== "Escape") return;
       if (this.controllerExport && !this.controllerExport.busy) this.controllerExport = null;
-      else if (!this.newMenu && !this.accountMenu && !this.context && !this.dialog && !this.preview && !this.costsOpen && !this.drawerOpen) return;
+      else if (!this.newMenu && !this.fileMenu && !this.share && !this.accountMenu && !this.context && !this.dialog && !this.preview && !this.costsOpen && !this.drawerOpen) return;
       this.drawerOpen = false;
       this.costsOpen = false;
       this.newMenu = false;
+      this.fileMenu = false;
+      this.share = null;
       this.accountMenu = false;
       this.toolsMenu = false;
       this.context = null;
@@ -3450,6 +3544,9 @@ export class DriveApp {
       stars: this.stars,
       storageUsed: this.storageUsed,
       newMenu: this.newMenu,
+      fileMenu: this.fileMenu,
+      fileActions: this.fileActions(),
+      share: this.share,
       accountMenu: this.accountMenu,
       toolsMenu: this.toolsMenu,
       controllerExportAvailable: Boolean(this.onExportController),

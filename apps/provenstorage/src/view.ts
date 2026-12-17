@@ -69,6 +69,15 @@ export interface ContextItem {
   path?: string;
 }
 
+export interface FileActions {
+  trash: boolean;
+  directory: boolean;
+  starred: boolean;
+  /** One item, or the open folder when nothing is selected. */
+  canShare: boolean;
+  count: number;
+}
+
 export interface ContextState {
   x: number;
   y: number;
@@ -156,6 +165,12 @@ export interface ViewModel {
   stars: Set<string>;
   storageUsed: number;
   newMenu: boolean;
+  /** File menu in the list toolbar (Share and the other file actions). */
+  fileMenu?: boolean;
+  /** What the File menu acts on. Missing in older callers: the menu stays closed. */
+  fileActions?: FileActions;
+  /** Share dialog. A link anyone can copy. No per-person roles. */
+  share?: { name: string; url: string; note: string } | null;
   accountMenu: boolean;
   toolsMenu?: boolean;
   /** Export LimitedController confirm dialog (null = closed). */
@@ -275,7 +290,7 @@ function renderScreen(model: ViewModel): string {
       ${model.details ? renderDetails(model.details) : ""}
     </main>
     <button class="fab" data-testid="new-fab" data-action="new-toggle" type="button" aria-label="New: folder, upload, ProvenPen or ProvenGrid" ${model.mainnetBlocked ? "disabled" : ""}><span class="material-symbols-outlined" aria-hidden="true">add</span></button>
-    ${model.newMenu || model.context || model.accountMenu ? `<div class="sheet-scrim" data-testid="sheet-scrim" aria-hidden="true"></div>` : ""}
+    ${model.newMenu || model.context || model.accountMenu || model.fileMenu ? `<div class="sheet-scrim" data-testid="sheet-scrim" aria-hidden="true"></div>` : ""}
     ${model.newMenu ? renderNewMenu() : ""}
     ${model.costsOpen ? renderCosts() : ""}
     ${renderToolsModal(model)}
@@ -283,6 +298,7 @@ function renderScreen(model: ViewModel): string {
     ${model.txlogOpen ? renderTxlog(model) : ""}
     ${model.accountMenu ? renderAccount(model) : ""}
     ${model.context ? renderContext(model.context) : ""}
+    ${model.share ? renderShare(model.share) : ""}
     ${model.dialog ? renderDialog(model.dialog) : ""}
     ${model.preview ? renderPreview(model.preview) : ""}
     ${renderToasts(model.toasts)}
@@ -702,6 +718,48 @@ function renderNewMenu(): string {
   </div>`;
 }
 
+/** Toolbar File menu. Share is here, not only in Details. Phone layout turns this into a bottom sheet. */
+function renderFileMenu(actions: FileActions | undefined): string {
+  const item = (action: string, icon: string, label: string, disabled = false) =>
+    `<button type="button" data-action="${action}" ${disabled ? "disabled" : ""}><span class="material-symbols-outlined" aria-hidden="true">${icon}</span> ${label}</button>`;
+  const a = actions ?? { trash: false, directory: true, starred: false, canShare: false, count: 0 };
+  const none = a.count === 0;
+  const body = a.trash
+    ? `${item("restore", "restore_from_trash", "Restore", none)}
+    ${item("delete-forever", "delete_forever", "Delete forever", none)}
+    ${item("details", "info", "Details", none)}`
+    : `${item("share", "share", "Share", !a.canShare)}
+    ${item("download", "download", "Download", none || a.directory)}
+    ${item("rename", "edit", "Rename", none)}
+    ${item("move", "drive_file_move", "Move to", none)}
+    ${item("copy", "content_copy", "Make a copy", none)}
+    ${item("star", "star", a.starred ? "Unstar" : "Star", none)}
+    ${item("trash", "delete", "Move to trash", none)}
+    ${a.directory ? "" : item("versions", "history", "Manage versions", none)}
+    ${item("details", "info", "Details", none)}`;
+  return `<div class="menu file-menu" data-menu="file" data-testid="file-menu-panel" role="menu">${body}</div>`;
+}
+
+/** Copy-link dialog. General access is the link itself; there is no Viewer / Commenter / Editor list. */
+function renderShare(share: { name: string; url: string; note: string }): string {
+  const link = share.url
+    ? `<div class="cid-row">
+        <a data-testid="share-link" href="${escapeHtml(share.url)}">${escapeHtml(share.url)}</a>
+        <button type="button" data-testid="copy-share" data-action="copy-share-dialog">Copy link</button>
+      </div>`
+    : `<p data-testid="share-unavailable">No link for this item yet.</p>`;
+  return `<div class="backdrop" data-testid="share-dialog">
+    <div class="dialog share-dialog" role="dialog" aria-modal="true" aria-label="Share ${escapeHtml(share.name)}">
+      <h2>Share “${escapeHtml(share.name)}”</h2>
+      <p class="note" data-testid="share-note">${escapeHtml(share.note)}</p>
+      ${link}
+      <div class="dialog-actions">
+        <button type="button" class="primary" data-action="close-share">Close</button>
+      </div>
+    </div>
+  </div>`;
+}
+
 function renderBrowser(model: ViewModel): string {
   const crumbs = model.crumbs
     .map(
@@ -736,6 +794,12 @@ function renderBrowser(model: ViewModel): string {
     <div class="toolbar">
       <nav class="crumbs" data-testid="breadcrumbs">${crumbs}</nav>
       <div class="tools">
+        <div class="file-slot">
+          <button type="button" class="file-menu-button" data-testid="file-menu" data-action="file-toggle" aria-haspopup="menu" aria-expanded="${model.fileMenu ? "true" : "false"}" aria-label="File">
+            <span class="material-symbols-outlined" aria-hidden="true">draft</span><span class="file-menu-label">File</span>
+          </button>
+          ${model.fileMenu ? renderFileMenu(model.fileActions) : ""}
+        </div>
         <label class="sort-label">Sort
           <select data-testid="sort-select" data-action="sort-select">
             ${sortOption("name", "Name", model.sortKey)}
@@ -935,6 +999,7 @@ function renderContext(context: ContextState): string {
   }
   return `<div class="menu floating" data-menu="context" data-testid="context-menu" style="left:${context.x}px;top:${context.y}px">
     ${title}${item("open", "open_in_new", "Open")}
+    ${item("share", "share", "Share")}
     ${item("download", "download", "Download", context.directory)}
     ${item("rename", "edit", "Rename")}
     ${item("move", "drive_file_move", "Move to")}
@@ -977,7 +1042,7 @@ function renderDetails(details: ViewModel["details"] & object): string {
         ? `<label>${details.stat.type === "dir" || (details.previewable && !details.stat.importedCar) ? "Share" : "Piece link"}</label>
       <div class="cid-row">
         <a data-testid="share-link" href="${escapeHtml(details.shareUrl)}">${escapeHtml(details.shareUrl)}</a>
-        <button type="button" data-testid="copy-share" data-action="copy-share">Copy</button>
+        <button type="button" data-testid="copy-share" data-action="copy-share">Copy link</button>
       </div>
       ${details.previewable && !details.stat.importedCar ? `<a data-testid="gateway-preview" href="${escapeHtml(details.directUrl ?? details.shareUrl)}" target="_blank" rel="noreferrer">Gateway preview</a>` : ""}
       <div class="qr" data-testid="share-qr">${details.qr ?? ""}</div>`

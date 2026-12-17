@@ -158,6 +158,22 @@ button:disabled { cursor: default; opacity: 0.45; }
 .crumb-sep { color: var(--muted); }
 .tools { display: flex; align-items: center; gap: 4px; }
 .tools button { width: 40px; height: 40px; border-radius: 50%; }
+.file-slot { position: relative; }
+.tools button.file-menu-button {
+  width: auto;
+  min-height: 40px;
+  border-radius: 999px;
+  padding: 0 12px 0 8px;
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  font-weight: 500;
+}
+.file-menu-button .material-symbols-outlined { font-size: 20px; }
+.menu.file-menu { position: absolute; top: 44px; right: 0; z-index: 60; }
+.share-dialog { width: min(480px, 100%); }
+.share-dialog .cid-row { flex-wrap: wrap; }
+.share-dialog a { overflow-wrap: anywhere; word-break: break-word; }
 .tools button[aria-pressed="true"] { background: var(--select); color: var(--accent-dark); }
 .tools button:hover { background: var(--hover); }
 .sort-label { color: var(--muted); display: flex; align-items: center; gap: 6px; }
@@ -401,12 +417,14 @@ button:disabled { cursor: default; opacity: 0.45; }
   .workspace { flex-direction: column; }
   /* Menus become bottom sheets with large rows. */
   .sheet-scrim { position: fixed; inset: 0; background: rgba(32, 33, 36, 0.32); z-index: 59; }
-  .menu.floating[data-menu="context"], .menu.anchored[data-menu="new"] {
+  .menu.floating[data-menu="context"], .menu.anchored[data-menu="new"], .menu.file-menu {
     position: fixed; left: 0 !important; right: 0; top: auto !important; bottom: 0; width: 100%; min-width: 0;
     max-height: 75vh; overflow-y: auto; border-radius: 16px 16px 0 0; padding: 8px 0 calc(8px + env(safe-area-inset-bottom, 0px));
     z-index: 61; animation: sheet-up 0.16s ease-out;
   }
-  .menu.floating[data-menu="context"] button, .menu.anchored[data-menu="new"] button { min-height: 52px; padding: 0 24px; font-size: 15px; gap: 20px; }
+  .menu.floating[data-menu="context"] button, .menu.anchored[data-menu="new"] button, .menu.file-menu button { min-height: 52px; padding: 0 24px; font-size: 15px; gap: 20px; }
+  .tools button.file-menu-button { width: 44px; height: 44px; padding: 0; justify-content: center; }
+  .file-menu-label { position: absolute; width: 1px; height: 1px; padding: 0; margin: -1px; overflow: hidden; clip: rect(0, 0, 0, 0); white-space: nowrap; border: 0; }
   .sheet-title { display: block; padding: 12px 24px 10px; font-weight: 500; color: var(--muted); border-bottom: 1px solid var(--line); margin-bottom: 4px; white-space: normal; overflow-wrap: anywhere; }
   .account-menu { position: fixed; top: 8px; left: 8px; right: 8px; width: auto; max-height: calc(100vh - 16px); }
   .account-menu button { min-height: 44px; }
