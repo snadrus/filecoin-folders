@@ -234,6 +234,7 @@ button.where:hover, .where-link:hover { text-decoration: underline; }
 .entry.list .name, .entry.grid .name { white-space: normal; overflow-wrap: anywhere; min-width: 0; }
 .entry.list .file-icon, .entry.list .fel-icon { margin-right: 8px; }
 .entry[data-selected="true"] { background: var(--select); }
+.entry[data-cut="true"] { opacity: 0.45; }
 .entry:hover { background: var(--hover); }
 .entry[data-selected="true"]:hover { background: var(--select); }
 .entry[data-drop="true"], [data-testid=breadcrumb][data-drop="true"], [data-testid=nav-drive][data-drop="true"], [data-testid=nav-starred][data-drop="true"], [data-testid=nav-trash][data-drop="true"] { outline: 2px solid var(--accent); }

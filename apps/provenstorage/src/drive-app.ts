@@ -1628,6 +1628,8 @@ export class DriveApp {
   }
 
   #clip: string[] = [];
+  /** Ctrl+X. The next paste moves these paths instead of copying them. */
+  #clipCut = false;
   #past: { nav: NavId; cwd: string }[] = [];
   #future: { nav: NavId; cwd: string }[] = [];
   /** Place to record if the view already changed before the listing caught up. */
@@ -1652,7 +1654,16 @@ export class DriveApp {
     if (!this.#clip.length) return;
     event.preventDefault();
     const paths = [...this.#clip];
-    void this.enqueue(() => this.pasteCopies(paths, dest));
+    const cut = this.#clipCut;
+    void this.enqueue(() => (cut ? this.pasteCut(paths, dest) : this.pasteCopies(paths, dest)));
+  }
+
+  /** Ctrl+X then Ctrl+V. Moves the cut files, then clears the cut. */
+  private async pasteCut(paths: string[], dest: string): Promise<void> {
+    await this.movePaths(paths, dest);
+    this.#clip = [];
+    this.#clipCut = false;
+    this.render();
   }
 
   private async pasteCopies(paths: string[], dest: string): Promise<void> {
@@ -3633,6 +3644,16 @@ if (action === "empty-trash") {
     if (cmd && key === "c" && !event.altKey && !event.shiftKey && this.selected.length) {
       event.preventDefault();
       this.#clip = [...this.selected];
+      const wasCut = this.#clipCut;
+      this.#clipCut = false;
+      if (wasCut) this.render();
+      return true;
+    }
+    if (cmd && key === "x" && !event.altKey && !event.shiftKey && this.selected.length && this.nav !== "trash" && !this.mainnetBlocked) {
+      event.preventDefault();
+      this.#clip = [...this.selected];
+      this.#clipCut = true;
+      this.render();
       return true;
     }
     if (cmd && event.altKey && event.code === "KeyA") {
@@ -5063,6 +5084,7 @@ if (action === "empty-trash") {
       foldersFirst: this.foldersFirst,
       entries: this.entries,
       selected: this.selected,
+      cut: this.#clipCut ? this.#clip : [],
       stars: this.stars,
       folderColors: this.folderColors,
       storageUsed: this.storageUsed,

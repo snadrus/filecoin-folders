@@ -196,6 +196,8 @@ export interface ViewModel {
   foldersFirst?: boolean;
   entries: Stat[];
   selected: string[];
+  /** Paths dimmed after Ctrl+X, until they are pasted or copied over. */
+  cut?: string[];
   stars: Set<string>;
   folderColors?: Record<string, string>;
   storageUsed: number;
@@ -824,6 +826,7 @@ const SHORTCUTS: [string, string][] = [
   ["Toggle selection", "Space"],
   ["Select all", "Ctrl+A"],
   ["Copy", "Ctrl+C"],
+  ["Cut", "Ctrl+X"],
   ["Paste", "Ctrl+V"],
   ["Open", "Enter"],
   ["Open in a new tab", "Ctrl+Enter"],
@@ -1027,6 +1030,7 @@ function renderEntry(entry: Stat, model: ViewModel, index = 0): string {
   const focusTarget = model.selected.length ? model.selected.at(-1) === entry.path : index === 0;
   const kind = felKind(entry.name) ?? "";
   const drop = model.dropPath === entry.path ? "true" : "false";
+  const cut = model.cut?.includes(entry.path) ? "true" : "false";
   const icon = entryIcon(entry, kind as FelKind | "", entry.type === "dir" ? folderColorHex(model.folderColors?.[entry.path] ?? "") : "");
   const starred = model.stars.has(entry.path);
   const star = `<button type="button" class="row-star" data-action="row-star" data-testid="row-star" aria-pressed="${starred ? "true" : "false"}" aria-label="${starred ? "Remove from Starred" : "Add to Starred"}"><span class="material-symbols-outlined${starred ? " filled" : ""} star" aria-hidden="true">star</span></button>`;
@@ -1046,7 +1050,7 @@ function renderEntry(entry: Stat, model: ViewModel, index = 0): string {
       : `<span class="cell name-cell">${name}</span><span class="cell meta-line">${escapeHtml(formatWhen(entry.mtime))}${entry.type === "dir" ? "" : ` · ${escapeHtml(formatBytes(entry.size))}`}${located}</span><span class="cell mtime">${escapeHtml(formatWhen(entry.mtime))}</span><span class="cell size">${entry.type === "dir" ? "—" : escapeHtml(formatBytes(entry.size))}</span>`;
   const more = `<button type="button" class="row-more" data-action="row-more" data-testid="row-more" aria-label="More actions for ${escapeHtml(entry.name)}"><span class="material-symbols-outlined" aria-hidden="true">more_vert</span></button>`;
   const inner = model.view === "grid" ? `<div class="grid-cell" role="gridcell">${body}${more}</div>` : `${body}${more}`;
-  return `<div class="entry ${model.view}" role="row" data-testid="entry" tabindex="${focusTarget ? 0 : -1}" aria-selected="${selected ? "true" : "false"}" aria-label="${escapeHtml(entry.name)}" data-path="${encodeURIComponent(entry.path)}" data-type="${entry.type}" data-kind="${kind}" data-selected="${selected ? "true" : "false"}" data-drop="${drop}" data-saving="${badge ? "true" : "false"}" draggable="true">${inner}</div>`;
+  return `<div class="entry ${model.view}" role="row" data-testid="entry" tabindex="${focusTarget ? 0 : -1}" aria-selected="${selected ? "true" : "false"}" aria-label="${escapeHtml(entry.name)}" data-path="${encodeURIComponent(entry.path)}" data-type="${entry.type}" data-kind="${kind}" data-selected="${selected ? "true" : "false"}" data-drop="${drop}" data-cut="${cut}" data-saving="${badge ? "true" : "false"}" draggable="true">${inner}</div>`;
 }
 
 /** Filecoin Drive pieces group under their folder path; other loose pieces list flat after them. */
