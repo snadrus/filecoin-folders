@@ -959,7 +959,7 @@ function renderBrowser(model: ViewModel): string {
         <button type="button" data-testid="back" data-action="back" aria-label="Back" title="Back" ${model.canBack ? "" : "disabled"}><span class="material-symbols-outlined" aria-hidden="true">arrow_back</span></button>
         <button type="button" data-testid="forward" data-action="forward" aria-label="Forward" title="Forward" ${model.canForward ? "" : "disabled"}><span class="material-symbols-outlined" aria-hidden="true">arrow_forward</span></button>
       </div>
-      <nav class="crumbs" data-testid="breadcrumbs">${crumbs}</nav>
+      <nav class="crumbs" data-testid="breadcrumbs" aria-label="${model.query.trim() ? "Search results" : "Folder path"}">${crumbs}</nav>
       <div class="tools">
         <div class="file-slot">
           <button type="button" class="file-menu-button" data-testid="file-menu" data-action="file-toggle" aria-haspopup="menu" aria-expanded="${model.fileMenu ? "true" : "false"}" aria-label="File">
