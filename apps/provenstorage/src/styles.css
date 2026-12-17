@@ -266,8 +266,8 @@ button:disabled { cursor: default; opacity: 0.45; }
 .detail-facts dd { margin: 0; overflow-wrap: anywhere; }
 .cid-row { display: flex; gap: 8px; align-items: flex-start; }
 .cid-row code { flex: 1; word-break: break-all; font-size: 12px; }
-.history { list-style: none; padding: 0; margin: 8px 0; }
-.history li { margin: 4px 0; }
+.history, .activity-log { list-style: none; padding: 0; margin: 8px 0; }
+.history li, .activity-log li { margin: 4px 0; overflow-wrap: anywhere; }
 .meta { color: var(--muted); }
 
 .menu {

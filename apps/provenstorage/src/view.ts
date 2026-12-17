@@ -1137,6 +1137,11 @@ function renderDetails(details: ViewModel["details"] & object, owner: string): s
       <dt>Modified</dt><dd data-testid="detail-modified">${escapeHtml(modified)}</dd>
       <dt>Location</dt><dd data-testid="detail-location">${escapeHtml(locationOf(details.stat.path))}</dd>
     </dl>
+    <label>Activity</label>
+    <ul class="activity-log" data-testid="activity">
+      <li data-testid="activity-modified">You modified this · ${escapeHtml(modified)}</li>
+      <li data-testid="activity-created">You created this · ${escapeHtml(created)}</li>
+    </ul>
     <label>Piece CID</label>
     <div class="cid-row">
       <code data-testid="piece-cid">${escapeHtml(details.pieceCid || "—")}</code>
