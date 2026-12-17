@@ -155,6 +155,9 @@ button:disabled { cursor: default; opacity: 0.45; }
 .browser { flex: 1; min-width: 0; display: flex; flex-direction: column; padding: 8px 16px 24px; position: relative; }
 .browser.dragover { outline: 2px dashed var(--accent); outline-offset: -8px; }
 .toolbar { display: flex; align-items: center; justify-content: space-between; gap: 12px; min-height: 48px; }
+.history { display: flex; flex: none; }
+.history button { display: grid; place-items: center; width: 36px; height: 36px; border-radius: 50%; color: var(--muted); }
+.history button:disabled { opacity: 0.38; }
 .folder-colors { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; padding: 8px 12px 4px; }
 .menu .folder-colors button { width: 28px; height: 28px; min-height: 28px; padding: 0; border-radius: 50%; border: 2px solid #fff; box-shadow: inset 0 0 0 1px var(--line); }
 .menu .folder-colors .color-clear { width: auto; height: 28px; min-height: 28px; padding: 0 8px; border-radius: 999px; box-shadow: none; font-size: 12px; }
@@ -426,6 +429,7 @@ button:disabled { cursor: default; opacity: 0.45; }
   .browser { padding: 4px 8px 96px; } /* room under the last row for the FAB */
   .marquee { position: fixed; z-index: 40; border: 1px solid #1a73e8; background: rgba(26, 115, 232, 0.15); pointer-events: none; }
   .toolbar { flex-wrap: wrap; gap: 4px 8px; }
+  .history button { width: 44px; height: 44px; }
   .crumbs button { min-height: 40px; padding: 4px 8px; }
   .toolbar .tools { margin-left: auto; min-width: 0; }
   .tools button { width: 44px; height: 44px; }
