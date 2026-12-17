@@ -3864,8 +3864,28 @@ if (action === "empty-trash") {
 
   readonly #enhancer = new PreviewEnhancer();
 
+  /** Drive puts the open place in the tab: "Docs - Filecoin Drive". */
+  private pageTitle(): string {
+    const query = this.query.trim();
+    const place = query
+      ? "Search"
+      : this.nav === "recent"
+        ? "Recent"
+        : this.nav === "starred"
+          ? "Starred"
+          : this.nav === "trash"
+            ? "Trash"
+            : this.nav === "loose"
+              ? "Loose pieces"
+              : this.cwd && this.cwd !== "/"
+                ? baseName(this.cwd)
+                : "My Folders";
+    return `${place} - Filecoin Drive`;
+  }
+
   private render(): void {
     if (!this.root) return;
+    document.title = this.pageTitle();
     this.captureTransient();
     const focus = captureFocus(this.root);
     let html: string;
