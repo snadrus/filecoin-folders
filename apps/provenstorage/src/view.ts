@@ -756,7 +756,7 @@ function renderDrawerScrim(model: ViewModel): string {
 }
 
 function renderNewMenu(): string {
-  return `<div class="menu anchored" data-menu="new" data-testid="new-menu">
+  return `<div class="menu anchored" data-menu="new" data-testid="new-menu" role="menu" aria-label="Create new">
     <div class="sheet-title">Create new</div>
     <button type="button" data-action="new-folder"><span class="material-symbols-outlined" aria-hidden="true">create_new_folder</span> New folder</button>
     <button type="button" data-action="upload-file"><span class="material-symbols-outlined" aria-hidden="true">upload_file</span> File upload</button>
@@ -791,7 +791,7 @@ function renderFileMenu(actions: FileActions | undefined): string {
     ${item("trash", "delete", "Move to trash", none && !nested)}
     ${a.directory ? "" : item("versions", "history", "Manage versions", none)}
     ${item("details", "info", "Details", none && !place)}`;
-  return `<div class="menu file-menu" data-menu="file" data-testid="file-menu-panel" role="menu">${body}</div>`;
+  return `<div class="menu file-menu" data-menu="file" data-testid="file-menu-panel" role="menu" aria-label="File">${body}</div>`;
 }
 
 /** Copy-link dialog. General access is the link itself; there is no Viewer / Commenter / Editor list. */
@@ -1217,19 +1217,19 @@ function renderContext(context: ContextState): string {
         ? `<a class="menu-link" href="${escapeHtml(it.href)}" target="_blank" rel="noreferrer"${attrs}><span class="material-symbols-outlined" aria-hidden="true">${it.icon}</span> ${escapeHtml(it.label)}</a>`
         : `<button type="button" data-action="${it.action ?? ""}"${attrs}><span class="material-symbols-outlined" aria-hidden="true">${it.icon}</span> ${escapeHtml(it.label)}</button>`;
     }).join("");
-    return `<div class="menu floating" data-menu="context" data-testid="context-menu" style="left:${context.x}px;top:${context.y}px">${title}${body}</div>`;
+    return `<div class="menu floating" data-menu="context" data-testid="context-menu" role="menu" aria-label="Actions" style="left:${context.x}px;top:${context.y}px">${title}${body}</div>`;
   }
   const trashItems = context.trash
     ? `${item("restore", "restore_from_trash", "Restore")}${item("delete-forever", "delete_forever", "Delete forever")}${item("copy-name", "content_copy", "Copy name")}${item("copy-path", "folder", "Copy path")}`
     : `${item("trash", "delete", "Move to trash")}`;
   if (context.trash) {
     // Like Drive's Trash: only restore, delete forever, or look at it.
-    return `<div class="menu floating" data-menu="context" data-testid="context-menu" style="left:${context.x}px;top:${context.y}px">
+    return `<div class="menu floating" data-menu="context" data-testid="context-menu" role="menu" aria-label="Actions" style="left:${context.x}px;top:${context.y}px">
     ${title}${trashItems}
     ${item("details", "info", "Details")}
   </div>`;
   }
-  return `<div class="menu floating" data-menu="context" data-testid="context-menu" style="left:${context.x}px;top:${context.y}px">
+  return `<div class="menu floating" data-menu="context" data-testid="context-menu" role="menu" aria-label="Actions" style="left:${context.x}px;top:${context.y}px">
     ${title}${item("open", "open_in_new", "Open")}
     ${item("open-tab", "tab", "Open in new tab")}
     ${item("share", "share", "Share")}
