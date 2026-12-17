@@ -885,10 +885,16 @@ function renderRows(model: ViewModel): string {
 
 function renderBrowser(model: ViewModel): string {
   const crumbs = model.crumbs
-    .map(
-      (crumb, index) =>
-        `${index ? `<span class="crumb-sep">/</span>` : ""}<button type="button" data-testid="breadcrumb" data-action="crumb" data-path="${encodeURIComponent(crumb.path)}">${escapeHtml(crumb.label)}</button>`,
-    )
+    .map((crumb, index) => {
+      const sep = index ? `<span class="crumb-sep">/</span>` : "";
+      const path = encodeURIComponent(crumb.path);
+      const label = escapeHtml(crumb.label);
+      const here = index === model.crumbs.length - 1;
+      const item = here
+        ? `<span data-testid="breadcrumb" data-current="true" aria-current="page" data-path="${path}">${label}</span>`
+        : `<button type="button" data-testid="breadcrumb" data-action="crumb" data-path="${path}">${label}</button>`;
+      return sep + item;
+    })
     .join("");
   const rows = renderRows(model);
   const filled = model.nav === "loose" ? model.loose.length : model.entries.length;
