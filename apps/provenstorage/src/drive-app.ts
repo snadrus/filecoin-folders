@@ -2117,13 +2117,16 @@ export class DriveApp {
   private fileActions(): NonNullable<ViewModel["fileActions"]> {
     const trashNav = this.nav === "trash" || this.selected.some((path) => isTrashPath(path));
     const one = this.selected.length === 1 ? this.entries.find((entry) => entry.path === this.selected[0]) : undefined;
-    const folderShare = this.selected.length === 0 && this.nav === "drive" && !isTrashPath(this.cwd);
+    const place = this.selected.length === 0 && this.nav === "drive" && !isTrashPath(this.cwd);
+    const nested = place && this.cwd !== "/";
     return {
       trash: trashNav,
       directory: one ? one.type === "dir" : true,
-      starred: this.selected.length > 0 && this.selected.every((path) => this.stars.has(path)),
-      canShare: !trashNav && (this.selected.length === 1 || folderShare),
+      starred: this.selected.length > 0 ? this.selected.every((path) => this.stars.has(path)) : nested && this.stars.has(this.cwd),
+      canShare: !trashNav && (this.selected.length === 1 || place),
       count: this.selected.length,
+      place,
+      nested,
     };
   }
 
@@ -3025,8 +3028,9 @@ if (action === "empty-trash") {
 
   private runFileAction(action: string): void {
     const actions = this.fileActions();
-    const shareFolder = action === "share" && this.selected.length === 0 && actions.canShare;
-    const paths = shareFolder ? [this.cwd || "/"] : [...this.selected];
+    const nestedOnly = action === "rename" || action === "move" || action === "copy" || action === "star" || action === "trash";
+    const onFolder = this.selected.length === 0 && actions.place && (!nestedOnly || actions.nested);
+    const paths = onFolder ? [this.cwd || "/"] : [...this.selected];
     const target = paths[0] ?? "";
     this.fileMenu = false;
     if (!target) {
