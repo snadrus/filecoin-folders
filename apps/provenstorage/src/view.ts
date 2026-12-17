@@ -27,6 +27,7 @@ import {
   TYPE_FILTERS,
   locationFilterLabel,
   parentPath,
+  recentGroup,
   isTrashPath,
   modifiedFilterLabel,
   typeFilterLabel,
@@ -855,6 +856,20 @@ function renderShortcuts(): string {
   </div>`;
 }
 
+function renderRows(model: ViewModel): string {
+  if (model.nav === "loose") return renderLooseList(model.loose);
+  if (model.nav !== "recent") return model.entries.map((entry, index) => renderEntry(entry, model, index)).join("");
+  let last = "";
+  return model.entries
+    .map((entry, index) => {
+      const group = recentGroup(entry.mtime);
+      const head = group === last ? "" : `<div class="recent-group" data-testid="recent-group">${escapeHtml(group)}</div>`;
+      last = group;
+      return head + renderEntry(entry, model, index);
+    })
+    .join("");
+}
+
 function renderBrowser(model: ViewModel): string {
   const crumbs = model.crumbs
     .map(
@@ -862,7 +877,7 @@ function renderBrowser(model: ViewModel): string {
         `${index ? `<span class="crumb-sep">/</span>` : ""}<button type="button" data-testid="breadcrumb" data-action="crumb" data-path="${encodeURIComponent(crumb.path)}">${escapeHtml(crumb.label)}</button>`,
     )
     .join("");
-  const rows = model.nav === "loose" ? renderLooseList(model.loose) : model.entries.map((entry, index) => renderEntry(entry, model, index)).join("");
+  const rows = renderRows(model);
   const filled = model.nav === "loose" ? model.loose.length : model.entries.length;
   const empty =
     model.loadState === "error"

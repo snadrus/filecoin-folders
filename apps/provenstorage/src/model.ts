@@ -15,6 +15,19 @@ export function parentPath(path: string): string {
   return index <= 0 ? "/" : trimmed.slice(0, index);
 }
 
+/** Drive's Recent view groups files by when they changed. */
+export function recentGroup(mtime: number, now = Date.now()): string {
+  const start = new Date(now);
+  start.setHours(0, 0, 0, 0);
+  const today = start.getTime();
+  const day = 24 * 60 * 60 * 1000;
+  if (mtime >= today) return "Today";
+  if (mtime >= today - day) return "Yesterday";
+  if (mtime >= today - 6 * day) return "Earlier this week";
+  if (mtime >= today - 30 * day) return "Earlier this month";
+  return "Older";
+}
+
 export function baseName(path: string): string {
   if (path === "/" || path === "") return "";
   const trimmed = path.endsWith("/") ? path.slice(0, -1) : path;
