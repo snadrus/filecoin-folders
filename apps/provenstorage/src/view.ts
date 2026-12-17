@@ -865,6 +865,7 @@ const SHORTCUTS: [string, string][] = [
   ["Forward", "Alt+Right"],
   ["Parent folder", "Alt+Up"],
   ["Undo trash, a move, or a rename", "Ctrl+Z"],
+  ["Redo a move or a rename", "Ctrl+Y"],
   ["Jump to a name", "Type the name"],
 ];
 
