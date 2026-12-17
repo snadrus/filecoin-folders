@@ -717,4 +717,14 @@ button.text { color: var(--accent-dark); text-decoration: underline; padding: 0 
 .controller-modal .check { display: flex; gap: 8px; align-items: center; margin: 10px 0; }
 .controller-modal .actions { display: flex; gap: 8px; justify-content: flex-end; margin-top: 12px; }
 .controller-modal .danger-note { color: #b91c1c; }
+
+@media print {
+  body * { visibility: hidden; }
+  [data-testid="preview"],
+  [data-testid="preview"] * { visibility: visible; }
+  [data-testid="preview"] { position: absolute; inset: 0; background: #fff; }
+  .preview-step,
+  .preview header,
+  .preview-note { display: none !important; }
+}
 .controller-modal .error { color: #b91c1c; }

@@ -3644,6 +3644,27 @@ if (action === "empty-trash") {
     el.focus({ preventScroll: true });
   }
 
+  /** Ctrl+P prints the open preview. A PDF prints from its frame; everything else uses the page. */
+  private printPreview(): void {
+    const preview = this.preview;
+    if (!preview || preview.loading || preview.unavailable || preview.kind === "none") {
+      this.toast("Open a file to print it.");
+      this.render();
+      return;
+    }
+    const pdf = this.root?.querySelector<HTMLIFrameElement>("[data-testid=preview-pdf]");
+    try {
+      if (pdf?.contentWindow) {
+        pdf.contentWindow.focus();
+        pdf.contentWindow.print();
+        return;
+      }
+    } catch {
+      /* The frame blocked printing, so the page prints instead. */
+    }
+    window.print();
+  }
+
   /** Google Drive shortcuts. Returns true when the key was used. */
   private handleShortcut(event: KeyboardEvent): boolean {
     if (this.#chord && Date.now() - this.#chordAt > 1500) this.#chord = "";
@@ -3760,6 +3781,11 @@ if (action === "empty-trash") {
     if (!typing && event.key === "/" && !cmd && !event.altKey) {
       event.preventDefault();
       this.focusSearch();
+      return true;
+    }
+    if (cmd && !event.altKey && !event.shiftKey && key === "p") {
+      event.preventDefault();
+      this.printPreview();
       return true;
     }
     if (typing || this.dialog || this.preview) return false;
