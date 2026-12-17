@@ -248,6 +248,8 @@ export class DriveApp {
   /** Path to the time it was last opened in this browser. New key `fifolders:opened`. */
   #opened = new Map<string, number>();
   sortDir: 1 | -1 = 1;
+  /** Drive's "Folders on top". Off lets a folder sort in with the files. */
+  foldersFirst = true;
   query = "";
   typeFilter: TypeFilter = "";
   locationFilter: LocationFilter = "";
@@ -391,6 +393,7 @@ export class DriveApp {
       this.sortKey = savedKey;
       this.sortDir = savedDir === "-1" ? -1 : 1;
     }
+    this.foldersFirst = readNamespacedStorage("fifolders:folders-top") !== "0";
     this.autoSaveUploads = autoSaveUploads();
     this.mainnetBlocked = options.chain === "mainnet" && !registryReady("mainnet");
     this.downloads.onChange = () => this.render();
@@ -1039,7 +1042,7 @@ export class DriveApp {
   /** Folders stay above files. Last opened uses the times recorded in this browser. */
   private order(items: readonly Stat[]): Stat[] {
     if (!this.#openedLoaded) this.loadOpened();
-    return sortStats(items, this.sortKey, this.sortDir, true, (path) => this.#opened.get(path) ?? 0);
+    return sortStats(items, this.sortKey, this.sortDir, this.foldersFirst, (path) => this.#opened.get(path) ?? 0);
   }
 
   private filterQuery(entries: Stat[]): Stat[] {
@@ -2512,6 +2515,12 @@ if (action === "empty-trash") {
       this.view = action === "view-grid" ? "grid" : "list";
       writeNamespacedStorage("fifolders:view", this.view);
       this.render();
+      return;
+    }
+    if (action === "folders-on-top") {
+      this.foldersFirst = !this.foldersFirst;
+      writeNamespacedStorage("fifolders:folders-top", this.foldersFirst ? "1" : "0");
+      void this.queueRefresh();
       return;
     }
     if (action === "sort") {
@@ -4696,6 +4705,7 @@ if (action === "empty-trash") {
       view: this.view,
       sortKey: this.sortKey,
       sortDir: this.sortDir,
+      foldersFirst: this.foldersFirst,
       entries: this.entries,
       selected: this.selected,
       stars: this.stars,
