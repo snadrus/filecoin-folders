@@ -227,6 +227,9 @@ export interface ViewModel {
     finished: string[];
   };
   preview: PreviewState | null;
+  /** Another file sits before or after the one in the preview. */
+  previewPrev?: boolean;
+  previewNext?: boolean;
   uploads: UploadRow[];
   /** null = automatic (open while uploading or on errors, collapsed once all are done, like Drive). */
   uploadsOpen?: boolean | null;
@@ -327,7 +330,7 @@ function renderScreen(model: ViewModel): string {
     ${model.share ? renderShare(model.share) : ""}
     ${model.shortcutsOpen ? renderShortcuts() : ""}
     ${model.dialog ? renderDialog(model.dialog) : ""}
-    ${model.preview ? renderPreview(model.preview) : ""}
+    ${model.preview ? renderPreview(model.preview, Boolean(model.previewPrev), Boolean(model.previewNext)) : ""}
     ${renderToasts(model.toasts)}
     ${renderUploads(model.uploads, model.uploadsOpen ?? null)}
     ${model.offline ? `<div class="offline-chip" data-testid="offline-chip" role="status">You're offline. You can browse what's loaded; reconnect to upload or save changes.</div>` : ""}
@@ -806,6 +809,7 @@ const SHORTCUTS: [string, string][] = [
   ["Open", "Enter"],
   ["Open in a new tab", "Ctrl+Enter"],
   ["Preview", "P"],
+  ["Previous or next file", "← → while previewing"],
   ["Rename", "F2"],
   ["Star", "S"],
   ["Move to", "Ctrl+Alt+M"],
@@ -1266,16 +1270,20 @@ function renderDialog(dialog: DialogState): string {
   </div>`;
 }
 
-function renderPreview(preview: PreviewState): string {
+function renderPreview(preview: PreviewState, prev: boolean, next: boolean): string {
   let body = `<p>No preview for this file.</p>`;
   if (preview.loading) body = `<p class="preview-loading" data-testid="preview-loading" role="status"><span class="spinner" aria-hidden="true"></span> Opening…</p>`;
   else if (preview.unavailable) body = `<div class="unavailable" data-testid="preview-unavailable" role="alert"><p><strong>This file is unavailable right now.</strong> Its storage providers didn't answer. Your file is still recorded on chain.</p><button type="button" class="primary" data-action="retry-open" data-path="${escapeHtml(preview.unavailable)}" data-testid="retry-open">Retry</button></div>`;
   else body = previewBodyHtml(preview);
-  return `<div class="backdrop" data-testid="preview">
+  const step = (action: string, testid: string, label: string, icon: string, enabled: boolean) =>
+    `<button type="button" class="preview-step" data-action="${action}" data-testid="${testid}" aria-label="${label}" ${enabled ? "" : "disabled"}><span class="material-symbols-outlined" aria-hidden="true">${icon}</span></button>`;
+  return `<div class="backdrop preview-backdrop" data-testid="preview">
+    ${step("preview-prev", "preview-prev", "Previous", "chevron_left", prev)}
     <div class="preview" role="dialog" aria-label="${escapeHtml(preview.name)}">
       <header><h2>${escapeHtml(preview.name)}</h2><span class="preview-actions">${previewActionsHtml(preview)}<button type="button" data-action="close-preview" aria-label="Close preview"><span class="material-symbols-outlined" aria-hidden="true">close</span></button></span></header>
       <div class="preview-body${preview.kind === "image" && !preview.loading && !preview.unavailable ? " preview-body-image" : ""}">${body}</div>
     </div>
+    ${step("preview-next", "preview-next", "Next", "chevron_right", next)}
   </div>`;
 }
 
