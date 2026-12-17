@@ -720,11 +720,13 @@ export class DriveApp {
     win?.addEventListener("online", syncOnline);
     win?.addEventListener("offline", syncOnline);
     this.offline = win?.navigator.onLine === false;
-    void listOffline().then((files) => {
-      if (this.root !== root) return;
-      this.offlinePaths = new Set(files.map((file) => file.path));
-      this.render();
-    });
+    void listOffline()
+      .then((files) => {
+        if (this.root !== root) return;
+        this.offlinePaths = new Set(files.map((file) => file.path));
+        this.render();
+      })
+      .catch(() => undefined);
     root.addEventListener("click", (event) => this.onClick(event));
     root.addEventListener("dblclick", (event) => this.onDblClick(event));
     root.addEventListener("contextmenu", (event) => this.onContextMenu(event));
