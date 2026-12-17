@@ -52,6 +52,7 @@ import {
   guessMime,
   isTrashPath,
   joinPath,
+  defaultSortDir,
   matchesModified,
   matchesQuery,
   matchesType,
@@ -371,6 +372,12 @@ export class DriveApp {
     this.removalAdapters = options.removalAdapters;
     this.panel = options.panel ?? null;
     this.view = (readNamespacedStorage("fifolders:view") ?? localStorage.getItem("fifolders:view")) === "grid" ? "grid" : "list";
+    const savedSort = readNamespacedStorage("fifolders:sort") ?? "";
+    const [savedKey, savedDir] = savedSort.split(":");
+    if (savedKey === "name" || savedKey === "mtime" || savedKey === "size" || savedKey === "owner") {
+      this.sortKey = savedKey;
+      this.sortDir = savedDir === "-1" ? -1 : 1;
+    }
     this.autoSaveUploads = autoSaveUploads();
     this.mainnetBlocked = options.chain === "mainnet" && !registryReady("mainnet");
     this.downloads.onChange = () => this.render();
@@ -2485,6 +2492,11 @@ if (action === "empty-trash") {
       this.sortKey = key;
       this.sortDir = defaultSortDir(key);
     }
+    this.rememberSort();
+  }
+
+  private rememberSort(): void {
+    writeNamespacedStorage("fifolders:sort", `${this.sortKey}:${this.sortDir}`);
   }
 
   private runFileAction(action: string): void {
@@ -2681,6 +2693,7 @@ if (action === "empty-trash") {
     if (target instanceof HTMLSelectElement && target.dataset.testid === "sort-select") {
       this.sortKey = target.value as SortKey;
       this.sortDir = defaultSortDir(this.sortKey);
+      this.rememberSort();
       void this.queueRefresh();
       return;
     }
