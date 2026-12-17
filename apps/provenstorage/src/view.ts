@@ -29,6 +29,7 @@ import {
   locationFilterLabel,
   parentPath,
   statusCount,
+  type FolderBranch,
   recentGroup,
   isTrashPath,
   modifiedFilterLabel,
@@ -201,6 +202,8 @@ export interface ViewModel {
   stars: Set<string>;
   folderColors?: Record<string, string>;
   storageUsed: number;
+  /** Sidebar folder tree. Missing means the caller has no tree yet. */
+  folderTree?: FolderBranch[];
   newMenu: boolean;
   /** File menu in the list toolbar (Share and the other file actions). */
   fileMenu?: boolean;
@@ -681,6 +684,7 @@ function renderNav(model: ViewModel): string {
     </button>
     <nav class="places" aria-label="Folders">
       ${navItem("drive", "folder", "My Folders", model.nav)}
+      ${renderFolderTree(model)}
       ${navItem("recent", "schedule", "Recent", model.nav)}
       ${navItem("starred", "star", "Starred", model.nav)}
       ${navItem("loose", "inventory_2", "Loose pieces", model.nav)}
@@ -743,6 +747,27 @@ function runwayHtml(text: string, datasetLabel: string): string {
   if (!text.includes(phrase) || datasetLabel === "0 B") return escapeHtml(text);
   const [before, after] = text.split(phrase);
   return `${escapeHtml(before ?? "")}<span data-testid="dataset-total">${escapeHtml(phrase)}</span>${escapeHtml(after ?? "")}`;
+}
+
+function renderFolderTree(model: ViewModel): string {
+  const nodes = model.folderTree ?? [];
+  if (!nodes.length) return "";
+  const rows = nodes
+    .map((node) => {
+      const twist = node.childCount
+        ? `<button type="button" class="tree-twist" data-action="tree-toggle" data-path="${encodeURIComponent(node.path)}" data-testid="tree-toggle" aria-expanded="${node.expanded ? "true" : "false"}" aria-label="${node.expanded ? "Collapse" : "Expand"} ${escapeHtml(node.name)}"><span class="material-symbols-outlined" aria-hidden="true">${node.expanded ? "expand_more" : "chevron_right"}</span></button>`
+        : `<span class="tree-twist" aria-hidden="true"></span>`;
+      const current = model.cwdLabel === node.path ? " current" : "";
+      const color = folderColorHex(model.folderColors?.[node.path] ?? "");
+      const tint = color ? ` style="color:${color}"` : "";
+      const expanded = node.childCount ? ` aria-expanded="${node.expanded ? "true" : "false"}"` : "";
+      return `<div class="tree-row${current}" role="treeitem"${expanded} data-testid="tree-node" data-path="${encodeURIComponent(node.path)}" data-type="dir" style="padding-left:${8 + node.depth * 16}px">
+        ${twist}
+        <button type="button" class="tree-open" data-action="tree-open" data-path="${encodeURIComponent(node.path)}" data-testid="tree-open"><span class="material-symbols-outlined"${tint} aria-hidden="true">folder</span><span class="tree-name">${escapeHtml(node.name)}</span></button>
+      </div>`;
+    })
+    .join("");
+  return `<div class="folder-tree" data-testid="folder-tree" role="tree" aria-label="Folder tree">${rows}</div>`;
 }
 
 function navItem(id: NavId, icon: string, label: string, current: NavId): string {

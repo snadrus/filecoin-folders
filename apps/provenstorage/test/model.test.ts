@@ -9,6 +9,7 @@ import {
   formatBytes,
   isTrashPath,
   meterPercent,
+  folderBranches,
   itemCountLabel,
   statusCount,
   recentGroup,
@@ -97,6 +98,22 @@ describe("model", () => {
     expect(statusCount([{ type: "file" }, { type: "dir" }], "note")).toBe("2 results");
     expect(statusCount([], "note")).toBe("");
     expect(statusCount([{ type: "file" }], "  ")).toBe("1 file");
+  });
+
+  it("lists sidebar folders and hides a collapsed parent's children", () => {
+    const entries = [
+      { path: "/Docs", name: "Docs", type: "dir" },
+      { path: "/Docs/Plans", name: "Plans", type: "dir" },
+      { path: "/Zoo", name: "Zoo", type: "dir" },
+      { path: "/notes.txt", name: "notes.txt", type: "file" },
+      { path: "/.trash/Old", name: "Old", type: "dir" },
+    ];
+    const closed = folderBranches(entries, new Set());
+    expect(closed.map((node) => node.name)).toEqual(["Docs", "Zoo"]);
+    expect(closed[0]?.childCount).toBe(1);
+    expect(closed[0]?.expanded).toBe(false);
+    const open = folderBranches(entries, new Set(["/Docs"]));
+    expect(open.map((node) => `${node.depth}:${node.name}`)).toEqual(["0:Docs", "1:Plans", "0:Zoo"]);
   });
 
   it("groups recent files the way Drive does", () => {
