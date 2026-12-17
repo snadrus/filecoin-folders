@@ -330,7 +330,7 @@ function renderScreen(model: ViewModel): string {
     ${privateFallbackBanner(model)}
     ${renderNav(model)}
     ${renderDrawerScrim(model)}
-    <main class="workspace">
+    <main class="workspace" aria-label="Files">
       ${renderBrowser(model)}
       ${model.details ? renderDetails(model.details, model.owner, model.stars.has(model.details.stat.path), model.query) : ""}
     </main>
