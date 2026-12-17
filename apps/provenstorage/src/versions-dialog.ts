@@ -12,7 +12,7 @@ export function showVersions(
   doc: Document,
   name: string,
   rows: VersionRow[] | null,
-  actions: { download(index: number): Promise<void>; restore(index: number): Promise<void>; preview(index: number): Promise<void> },
+  actions: { download(index: number): Promise<void>; restore(index: number): Promise<void>; preview(index: number): Promise<void>; compare(index: number): Promise<void> },
   loadError = "",
 ): void {
   doc.querySelector("[data-testid=versions-dialog]")?.remove();
@@ -31,7 +31,7 @@ export function showVersions(
         <span class="version-actions">
           <button type="button" data-v="preview" data-i="${index}" data-testid="version-preview">Preview</button>
           <button type="button" data-v="download" data-i="${index}">Download</button>
-          ${row.current ? "" : `<button type="button" data-v="restore" data-i="${index}">Restore</button>`}
+          ${row.current ? "" : `<button type="button" data-v="compare" data-i="${index}" data-testid="version-compare">Compare</button><button type="button" data-v="restore" data-i="${index}">Restore</button>`}
         </span></li>`,
         )
         .join("")
@@ -64,7 +64,9 @@ export function showVersions(
       ? actions.restore(index).then(close)
       : button.dataset.v === "preview"
         ? actions.preview(index).then(close)
-        : actions.download(index);
+        : button.dataset.v === "compare"
+          ? actions.compare(index).then(close)
+          : actions.download(index);
     void run
       .catch((error: unknown) => {
         err.hidden = false;

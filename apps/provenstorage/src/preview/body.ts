@@ -11,6 +11,15 @@ const VIEWER_LABEL: Record<string, string> = { stl: "3D viewer", obj: "3D viewer
 export function previewBodyHtml(p: PreviewData): string {
   const name = esc(p.name);
   const note = p.note ? `<p class="preview-note" data-testid="preview-note">${esc(p.note)}</p>` : "";
+  if (p.diff?.length) {
+    const rows = p.diff
+      .map((line) => {
+        const mark = line.kind === "add" ? "+" : line.kind === "del" ? "−" : " ";
+        return `<div class="diff-line diff-${line.kind}" data-testid="diff-${line.kind}">${mark} ${esc(line.text)}</div>`;
+      })
+      .join("");
+    return `<div class="diff" data-testid="preview-diff">${rows}</div>`;
+  }
   if (p.kind === "image" && p.url) return `<img alt="${name}" data-testid="preview-image" src="${p.url}" />`;
   if (p.kind === "pdf" && p.url) {
     const pages = p.pdfPages ?? 0;
