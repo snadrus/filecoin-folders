@@ -3652,6 +3652,17 @@ if (action === "empty-trash") {
       return true;
     }
     if (typing || this.dialog || this.preview) return false;
+    if (cmd && event.shiftKey && !event.altKey && key === "c" && this.volume && !this.mainnetBlocked) {
+      const paths = this.selected.length
+        ? [...this.selected]
+        : this.nav === "drive" && this.cwd !== "/" && !isTrashPath(this.cwd)
+          ? [this.cwd]
+          : [];
+      if (!paths.length) return false;
+      event.preventDefault();
+      void this.enqueue(() => this.runContext("copy-name", paths, paths[0]!));
+      return true;
+    }
     if (cmd && key === "c" && !event.altKey && !event.shiftKey && this.selected.length) {
       event.preventDefault();
       this.#clip = [...this.selected];
