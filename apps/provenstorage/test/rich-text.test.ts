@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { prettyJson, renderMarkdown } from "../src/preview/rich-text.js";
+import { highlightCode, prettyJson, renderMarkdown } from "../src/preview/rich-text.js";
 
 describe("rich text preview", () => {
   it("renders markdown headings and lists and escapes html", () => {
@@ -7,6 +7,14 @@ describe("rich text preview", () => {
     expect(html).toContain("<h1>Hello</h1>");
     expect(html).toContain("<li>one</li>");
     expect(html).toContain("<strong>two</strong>");
+    expect(html).toContain("&lt;script&gt;");
+    expect(html).not.toContain("<script>");
+  });
+
+  it("colors code keywords and escapes html", () => {
+    const html = highlightCode('const name = "hi"\n// <script>', "app.js");
+    expect(html).toContain('<span class="tok-kw">const</span>');
+    expect(html).toContain('<span class="tok-lit">&quot;hi&quot;</span>');
     expect(html).toContain("&lt;script&gt;");
     expect(html).not.toContain("<script>");
   });
