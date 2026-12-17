@@ -1561,7 +1561,7 @@ function renderCosts(): string {
 function renderToasts(toasts: ToastRow[]): string {
   if (!toasts.length) return "";
   return `<div class="toasts" data-testid="toasts" aria-live="polite">${toasts
-    .map((toast) => `<div class="toast" data-testid="toast">${escapeHtml(toast.text)}${toast.action ? `<button type="button" class="toast-action" data-action="${escapeHtml(toast.action)}" data-testid="toast-action">${escapeHtml(toast.actionLabel ?? "Open")}</button>` : ""}<button type="button" data-action="dismiss-toast" data-id="${toast.id}" aria-label="Dismiss">×</button></div>`)
+    .map((toast) => `<div class="toast" data-testid="toast" role="status">${escapeHtml(toast.text)}${toast.action ? `<button type="button" class="toast-action" data-action="${escapeHtml(toast.action)}" data-testid="toast-action">${escapeHtml(toast.actionLabel ?? "Open")}</button>` : ""}<button type="button" data-action="dismiss-toast" data-id="${toast.id}" aria-label="Dismiss">×</button></div>`)
     .join("")}</div>`;
 }
 
