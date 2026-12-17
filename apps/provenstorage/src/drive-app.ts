@@ -3389,14 +3389,29 @@ if (action === "empty-trash") {
 
   dragPaths: string[] = [];
 
+  /** A folder row, or a breadcrumb, is a move/upload destination. */
+  private dropTarget(event: DragEvent): string | null {
+    const target = event.target as HTMLElement | null;
+    const entry = target?.closest<HTMLElement>("[data-testid=entry]");
+    if (entry?.dataset.type === "dir" && entry.dataset.path) return decodeURIComponent(entry.dataset.path);
+    const crumb = target?.closest<HTMLElement>("[data-testid=breadcrumb]");
+    if (!crumb?.dataset.path) return null;
+    const path = decodeURIComponent(crumb.dataset.path);
+    if (!path || isTrashPath(path)) return null;
+    return path;
+  }
+
   private onDragOver(event: DragEvent): void {
     if (!event.dataTransfer) return;
     event.preventDefault();
     event.dataTransfer.dropEffect = event.dataTransfer.types.includes("Files") ? "copy" : "move";
     this.root?.querySelector("[data-testid=browser]")?.classList.add("dragover");
-    const entry = (event.target as HTMLElement | null)?.closest<HTMLElement>("[data-testid=entry]");
+    const target = event.target as HTMLElement | null;
+    const entry = target?.closest<HTMLElement>("[data-testid=entry]");
+    const crumb = target?.closest<HTMLElement>("[data-testid=breadcrumb]");
     this.root?.querySelectorAll("[data-drop=true]").forEach((node) => node.setAttribute("data-drop", "false"));
     if (entry?.dataset.type === "dir" && entry.dataset.path) entry.setAttribute("data-drop", "true");
+    else if (crumb?.dataset.path && !isTrashPath(decodeURIComponent(crumb.dataset.path))) crumb.setAttribute("data-drop", "true");
   }
 
   private onDragLeave(event: DragEvent): void {
@@ -3408,9 +3423,8 @@ if (action === "empty-trash") {
   private onDrop(event: DragEvent): void {
     event.preventDefault();
     this.root?.querySelector("[data-testid=browser]")?.classList.remove("dragover");
-    const entry = (event.target as HTMLElement | null)?.closest<HTMLElement>("[data-testid=entry]");
-    const droppedOnDir = entry?.dataset.type === "dir" && entry.dataset.path ? decodeURIComponent(entry.dataset.path) : null;
     this.root?.querySelectorAll("[data-drop=true]").forEach((node) => node.setAttribute("data-drop", "false"));
+    const droppedOnDir = this.dropTarget(event);
     const raw = event.dataTransfer?.getData("application/x-fifolders-paths");
     const internal = raw || this.dragPaths.length ? raw || JSON.stringify(this.dragPaths) : "";
     this.dragPaths = [];
