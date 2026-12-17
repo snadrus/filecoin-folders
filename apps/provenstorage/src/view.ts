@@ -22,10 +22,13 @@ import {
   formatWhen,
   materialIcon,
   shortAddress,
+  LOCATION_FILTERS,
   MODIFIED_FILTERS,
   TYPE_FILTERS,
+  locationFilterLabel,
   modifiedFilterLabel,
   typeFilterLabel,
+  type LocationFilter,
   type ModifiedFilter,
   type TypeFilter,
 } from "./model.js";
@@ -171,6 +174,8 @@ export interface ViewModel {
   typeFilter?: TypeFilter;
   /** Search modified chip. Ignored until there is a query. */
   modifiedFilter?: ModifiedFilter;
+  /** Search location chip. Ignored until there is a query. */
+  locationFilter?: LocationFilter;
   view: ViewMode;
   sortKey: SortKey;
   sortDir: 1 | -1;
@@ -906,7 +911,11 @@ function renderSearchChips(model: ViewModel): string {
     const on = filter === (model.modifiedFilter ?? "");
     return `<button type="button" data-action="modified-filter" data-modified="${filter}" data-testid="modified-${filter || "any"}" aria-pressed="${on ? "true" : "false"}">${escapeHtml(modifiedFilterLabel(filter))}</button>`;
   }).join("");
-  return `<div class="type-chips" data-testid="type-chips" role="toolbar" aria-label="Search filters">${types}${modified}</div>`;
+  const locations = LOCATION_FILTERS.map((filter) => {
+    const on = filter === (model.locationFilter ?? "");
+    return `<button type="button" data-action="location-filter" data-location="${filter}" data-testid="location-${filter || "any"}" aria-pressed="${on ? "true" : "false"}">${escapeHtml(locationFilterLabel(filter))}</button>`;
+  }).join("");
+  return `<div class="type-chips" data-testid="type-chips" role="toolbar" aria-label="Search filters">${types}${modified}${locations}</div>`;
 }
 
 function sortOption(key: SortKey, label: string, current: SortKey): string {

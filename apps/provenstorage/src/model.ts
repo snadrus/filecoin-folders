@@ -72,6 +72,27 @@ export function modifiedFilterLabel(filter: ModifiedFilter): string {
   return MODIFIED_LABEL[filter];
 }
 
+/** Search location chips. Empty is the whole set of folders. */
+export const LOCATION_FILTERS = ["", "folder"] as const;
+export type LocationFilter = (typeof LOCATION_FILTERS)[number];
+
+const LOCATION_LABEL: Record<LocationFilter, string> = {
+  "": "Anywhere",
+  folder: "This folder",
+};
+
+export function locationFilterLabel(filter: LocationFilter): string {
+  return LOCATION_LABEL[filter];
+}
+
+/** "This folder" keeps the open folder and what is inside it. */
+export function matchesLocation(path: string, cwd: string, filter: LocationFilter): boolean {
+  if (filter !== "folder") return true;
+  const base = !cwd || cwd === "/" ? "" : cwd.replace(/\/$/, "");
+  if (!base) return true;
+  return path === base || path.startsWith(`${base}/`);
+}
+
 export function matchesModified(mtime: number, filter: ModifiedFilter, now = Date.now()): boolean {
   if (!filter) return true;
   const when = mtime < 10_000_000_000 ? mtime * 1000 : mtime;
