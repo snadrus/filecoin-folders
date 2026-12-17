@@ -27,6 +27,7 @@ import {
   TYPE_FILTERS,
   locationFilterLabel,
   parentPath,
+  isTrashPath,
   modifiedFilterLabel,
   typeFilterLabel,
   type LocationFilter,
@@ -1173,7 +1174,7 @@ function renderDetails(details: ViewModel["details"] & object, owner: string): s
         .join("")
     : `<li>No commits for this item yet</li>`;
   return `<aside class="details" data-testid="details">
-    <header><h2>${escapeHtml(details.stat.name)}</h2><button type="button" data-action="close-details" aria-label="Close details"><span class="material-symbols-outlined" aria-hidden="true">close</span></button></header>
+    <header><h2>${escapeHtml(details.stat.name)}</h2><span class="detail-actions">${isTrashPath(details.stat.path) ? "" : `<button type="button" data-action="rename-details" data-testid="rename-details" aria-label="Rename"><span class="material-symbols-outlined" aria-hidden="true">edit</span></button>`}<button type="button" data-action="close-details" aria-label="Close details"><span class="material-symbols-outlined" aria-hidden="true">close</span></button></span></header>
     <p class="meta">${details.stat.type === "dir" ? "Folder" : escapeHtml(details.stat.mime || "File")} · ${details.stat.type === "dir" ? "—" : escapeHtml(formatBytes(details.stat.size))}</p>
     <dl class="detail-facts" data-testid="detail-facts">
       <dt>Owner</dt><dd data-testid="detail-owner">${escapeHtml(ownerLabel)}</dd>

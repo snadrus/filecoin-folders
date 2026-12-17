@@ -279,6 +279,7 @@ button.where:hover, .where-link:hover { text-decoration: underline; }
 
 .details { width: 320px; border-left: 1px solid var(--line); padding: 16px; overflow: auto; }
 .details header, .preview header, .uploads header { display: flex; justify-content: space-between; align-items: center; gap: 8px; }
+.detail-actions { display: flex; align-items: center; flex: none; }
 .details h2, .preview h2 { font-size: 16px; margin: 0; word-break: break-word; }
 .details label { display: block; margin-top: 14px; color: var(--muted); font-size: 12px; }
 .detail-facts { display: grid; grid-template-columns: 88px 1fr; gap: 6px 8px; margin: 14px 0 0; font-size: 13px; }
