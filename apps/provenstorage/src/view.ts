@@ -1,4 +1,5 @@
 import { CONTROLLER_EXPIRY_CHOICES } from "./limited-controller.js";
+import { fileEventLabel, type FileEvent } from "./file-activity.js";
 import { visibilityBadge } from "./private/visibility.js";
 import { isDriveSource } from "./drive-pieces.js";
 import { LEGACY_NAME_KEY, SESSION_NAME_KEYS, WALLET_KEY, avatarHtml, cachedIdentity, isAddress, pickDisplayName, type ResolvedIdentity } from "provenperson/view";
@@ -242,6 +243,7 @@ export interface ViewModel {
     contains?: string;
     openedAt?: number;
     description?: string;
+    events?: FileEvent[];
   } | null;
   downloads: {
     active: { id: string; name: string; stage: string } | null;
@@ -1383,6 +1385,12 @@ function renderDetails(details: ViewModel["details"] & object, owner: string, st
     </dl>
     <label>Activity</label>
     <ul class="activity-log" data-testid="activity">
+      ${(details.events ?? [])
+        .map(
+          (event) =>
+            `<li data-testid="activity-${event.kind}">${escapeHtml(fileEventLabel(event))} · ${escapeHtml(formatWhen(event.when))}</li>`,
+        )
+        .join("")}
       <li data-testid="activity-modified">You modified this · ${escapeHtml(modified)}</li>
       <li data-testid="activity-created">You created this · ${escapeHtml(created)}</li>
     </ul>

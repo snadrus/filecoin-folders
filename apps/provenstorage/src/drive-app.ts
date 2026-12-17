@@ -9,6 +9,7 @@ import { intentionallyLeaving } from "./intentional-nav.js";
 import { DEFAULT_VOLUME_LABEL } from "./volume-names.js";
 import { PieceUnavailableError } from "./piece-fallback.js";
 import { askUploadConflict } from "./upload-conflict.js";
+import { appendFileEvent, eventsForPath, remapFileEvents, type FileEvent, type FileEventKind } from "./file-activity.js";
 import { showVersions } from "./versions-dialog.js";
 import { felFileName } from "./blank.js";
 import {
@@ -269,6 +270,7 @@ export class DriveApp {
   anchor: string | null = null;
   stars = new Set<string>();
   origins: Record<string, string> = {};
+  fileEvents: FileEvent[] = [];
   storageUsed = 0;
   busy = false;
   newMenu = false;
@@ -304,6 +306,7 @@ export class DriveApp {
     providers: string[];
     indexing?: string;
     previewable: boolean;
+    events?: FileEvent[];
     /** Direct children, for a folder. Files leave this unset. */
     contains?: string;
     /** Last time this browser opened the item, if it has. */
@@ -967,6 +970,7 @@ export class DriveApp {
     this.stars = new Set(readJson<string[]>(this.starKey()) ?? []);
     this.folderColors = readJson<Record<string, string>>(this.colorKey()) ?? {};
     this.origins = readJson<Record<string, string>>(this.originKey()) ?? {};
+    this.fileEvents = readJson<FileEvent[]>(this.activityKey()) ?? [];
     if (this.owner) {
       const saved = loadSavedView(this.owner, this.volumeName);
       if (saved) {
@@ -1006,6 +1010,10 @@ export class DriveApp {
     return namespacedStorageKey(`fifolders:trash-origins:${this.owner.toLowerCase()}:${this.volumeName}`);
   }
 
+  private activityKey(): string {
+    return namespacedStorageKey(`fifolders:file-activity:${this.owner.toLowerCase()}:${this.volumeName}`);
+  }
+
   private writeStars(): void {
     localStorage.setItem(this.starKey(), JSON.stringify([...this.stars]));
   }
@@ -1023,6 +1031,16 @@ export class DriveApp {
 
   private writeOrigins(): void {
     localStorage.setItem(this.originKey(), JSON.stringify(this.origins));
+  }
+
+  private writeFileEvents(): void {
+    localStorage.setItem(this.activityKey(), JSON.stringify(this.fileEvents));
+  }
+
+  private noteFileEvent(path: string, kind: FileEventKind, detail?: string): void {
+    this.fileEvents = appendFileEvent(this.fileEvents, { path, kind, when: Date.now(), ...(detail ? { detail } : {}) });
+    this.writeFileEvents();
+    if (this.details?.stat.path === path) this.details = { ...this.details, events: eventsForPath(this.fileEvents, path) };
   }
 
   private destDir(): string {
@@ -1593,6 +1611,11 @@ export class DriveApp {
     this.render();
     try {
       await this.stage(ops, { autosave: true });
+      for (const op of ops) {
+        if (op.op !== "put" || !op.path) continue;
+        const replaced = replace && existingFiles.get(parentPath(op.path))?.has(baseName(op.path));
+        this.noteFileEvent(op.path, replaced ? "version" : "uploaded");
+      }
       const left = this.autoSaveUploads && ops.some((op) => op.op === "put" && this.staged.some((item) => item.op === "put" && item.path === op.path && !this.#savingOps.has(item)));
       // Saved later: lazy session setup is running (or just finished and the save is queued next).
       const waiting = left && (this.readOnly || this.sessionPending || this.#saveWanted);
@@ -1730,6 +1753,7 @@ export class DriveApp {
       this.details.stat.path = next;
       this.details.stat.name = trimmed;
     }
+    this.noteFileEvent(next, "renamed", baseName(path));
     this.#lastMoved = [{ from: path, to: next }];
     this.#redo = [];
     this.toasts = this.toasts.filter((toast) => toast.action !== "undo-move");
@@ -1846,6 +1870,7 @@ export class DriveApp {
       this.mapOpened(move.from, move.to);
       this.mapDesc(move.from, move.to);
       this.selected = this.selected.map((item) => remap(item, move.from, move.to));
+      this.noteFileEvent(move.to, "moved", placeLabel(parentPath(move.from)));
     }
     if (moves.length) {
       this.#lastMoved = moves;
@@ -1958,6 +1983,7 @@ export class DriveApp {
       this.moveStarPrefix(move.from, move.to);
       this.mapOpened(move.from, move.to);
       this.mapDesc(move.from, move.to);
+      this.noteFileEvent(move.to, "moved", placeLabel(parentPath(move.from)));
     }
     this.writeOrigins();
     this.selected = follow && this.entries.some((entry) => entry.path === follow) ? [follow] : [];
@@ -1996,6 +2022,7 @@ export class DriveApp {
       this.moveStarPrefix(move.from, move.to);
       this.mapOpened(move.from, move.to);
       this.mapDesc(move.from, move.to);
+      this.noteFileEvent(move.to, "moved", "Trash");
     }
     this.writeOrigins();
     this.render();
@@ -2046,6 +2073,8 @@ export class DriveApp {
     this.stars = next;
     this.writeStars();
     this.moveColorPrefix(from, to);
+    this.fileEvents = remapFileEvents(this.fileEvents, from, to);
+    this.writeFileEvents();
   }
 
   private moveColorPrefix(from: string, to: string): void {
@@ -2373,6 +2402,7 @@ export class DriveApp {
       ...(contains ? { contains } : {}),
       ...(openedAt ? { openedAt } : {}),
       ...(this.descriptionOf(stat.path) ? { description: this.descriptionOf(stat.path) } : {}),
+      ...(eventsForPath(this.fileEvents, stat.path).length ? { events: eventsForPath(this.fileEvents, stat.path) } : {}),
       ...(shared.url ? { shareUrl: shared.url, ...(shared.directUrl ? { directUrl: shared.directUrl } : {}), ...(shared.qr ? { qr: shared.qr } : {}) } : {}),
       copies: catalog.length || (stat.type === "file" ? DEFAULT_STORAGE_COPIES : 0),
       providers: catalog.map((copy) => copy.providerId),
@@ -3533,6 +3563,7 @@ if (action === "empty-trash") {
         restore: async (index) => {
           const bytes = await real.getAt(history[index]!.pieceCid, path);
           await this.enqueue(() => this.stage([{ op: "put", path, bytes: bytesToB64(bytes), mime: guessMime(name, "") }], { autosave: true }));
+          this.noteFileEvent(path, "version");
           this.toast(`Restored version ${history.length - index} of “${name}”`);
           this.render();
         },
