@@ -332,7 +332,7 @@ function renderScreen(model: ViewModel): string {
     ${renderDrawerScrim(model)}
     <main class="workspace">
       ${renderBrowser(model)}
-      ${model.details ? renderDetails(model.details, model.owner, model.stars.has(model.details.stat.path)) : ""}
+      ${model.details ? renderDetails(model.details, model.owner, model.stars.has(model.details.stat.path), model.query) : ""}
     </main>
     <button class="fab" data-testid="new-fab" data-action="new-toggle" type="button" aria-label="New: folder, upload, ProvenPen or ProvenGrid" ${model.mainnetBlocked ? "disabled" : ""}><span class="material-symbols-outlined" aria-hidden="true">add</span></button>
     ${model.newMenu || model.context || model.accountMenu || model.fileMenu ? `<div class="sheet-scrim" data-testid="sheet-scrim" aria-hidden="true"></div>` : ""}
@@ -1279,7 +1279,7 @@ function fileKind(stat: { type: string; name: string; mime?: string }): string {
   return "File";
 }
 
-function renderDetails(details: ViewModel["details"] & object, owner: string, starred: boolean): string {
+function renderDetails(details: ViewModel["details"] & object, owner: string, starred: boolean, query: string): string {
   const isWallet = /^0x[0-9a-fA-F]{40}$/.test(owner);
   const who = isWallet ? personOf(owner) : null;
   const ownerLabel = who?.displayName || (owner ? shortAddress(owner) : "You");
@@ -1296,7 +1296,7 @@ function renderDetails(details: ViewModel["details"] & object, owner: string, st
         .join("")
     : `<li>No commits for this item yet</li>`;
   return `<aside class="details" data-testid="details">
-    <header><h2>${escapeHtml(details.stat.name)}</h2><span class="detail-actions">${isTrashPath(details.stat.path) || details.stat.path === "/" ? "" : `<button type="button" class="detail-star" data-action="star-details" data-testid="star-details" aria-pressed="${starred ? "true" : "false"}" aria-label="${starred ? "Remove from Starred" : "Add to Starred"}"><span class="material-symbols-outlined${starred ? " filled" : ""}" aria-hidden="true">star</span></button>`}<button type="button" data-action="download-details" data-testid="download-details" aria-label="Download"><span class="material-symbols-outlined" aria-hidden="true">download</span></button>${isTrashPath(details.stat.path) ? "" : `<button type="button" data-action="rename-details" data-testid="rename-details" aria-label="Rename"><span class="material-symbols-outlined" aria-hidden="true">edit</span></button>`}<button type="button" data-action="close-details" aria-label="Close details"><span class="material-symbols-outlined" aria-hidden="true">close</span></button></span></header>
+    <header><h2>${highlightName(details.stat.name, query)}</h2><span class="detail-actions">${isTrashPath(details.stat.path) || details.stat.path === "/" ? "" : `<button type="button" class="detail-star" data-action="star-details" data-testid="star-details" aria-pressed="${starred ? "true" : "false"}" aria-label="${starred ? "Remove from Starred" : "Add to Starred"}"><span class="material-symbols-outlined${starred ? " filled" : ""}" aria-hidden="true">star</span></button>`}<button type="button" data-action="download-details" data-testid="download-details" aria-label="Download"><span class="material-symbols-outlined" aria-hidden="true">download</span></button>${isTrashPath(details.stat.path) ? "" : `<button type="button" data-action="rename-details" data-testid="rename-details" aria-label="Rename"><span class="material-symbols-outlined" aria-hidden="true">edit</span></button>`}<button type="button" data-action="close-details" aria-label="Close details"><span class="material-symbols-outlined" aria-hidden="true">close</span></button></span></header>
     <p class="meta">${escapeHtml(fileKind(details.stat))} · ${details.stat.type === "dir" ? "—" : escapeHtml(formatBytes(details.stat.size))}</p>
     <dl class="detail-facts" data-testid="detail-facts">
       <dt>Type</dt><dd data-testid="detail-type">${escapeHtml(fileKind(details.stat))}</dd>
@@ -1304,7 +1304,7 @@ function renderDetails(details: ViewModel["details"] & object, owner: string, st
       <dt>Created</dt><dd data-testid="detail-created">${escapeHtml(created)}</dd>
       <dt>Modified</dt><dd data-testid="detail-modified">${escapeHtml(modified)}</dd>
       <dt>Opened</dt><dd data-testid="detail-opened">${escapeHtml(details.openedAt ? formatWhen(details.openedAt) : "—")}</dd>
-      <dt>Location</dt><dd data-testid="detail-location"><button type="button" class="where-link" data-action="open-location" data-path="${encodeURIComponent(parentPath(details.stat.path))}" data-select="${encodeURIComponent(details.stat.path)}">${escapeHtml(locationOf(details.stat.path))}</button></dd>
+      <dt>Location</dt><dd data-testid="detail-location"><button type="button" class="where-link" data-action="open-location" data-path="${encodeURIComponent(parentPath(details.stat.path))}" data-select="${encodeURIComponent(details.stat.path)}">${highlightName(locationOf(details.stat.path), query)}</button></dd>
       <dt>Description</dt><dd><textarea class="detail-description" data-testid="detail-description" rows="3" maxlength="2000" placeholder="Add a description">${escapeHtml(details.description ?? "")}</textarea></dd>
       ${details.contains ? `<dt>Contains</dt><dd data-testid="detail-contains">${escapeHtml(details.contains)}</dd>` : ""}
     </dl>
