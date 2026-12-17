@@ -2900,6 +2900,11 @@ if (action === "empty-trash") {
       this.printPreview();
       return;
     }
+    if (action === "preview-copy") {
+      const text = this.preview?.text;
+      if (text !== undefined) void this.copyText(text, "Text copied");
+      return;
+    }
     if (action === "preview-tab") {
       const path = this.#previewPath;
       if (path) void this.openInNewTab(path);
