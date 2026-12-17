@@ -26,6 +26,7 @@ import {
   MODIFIED_FILTERS,
   TYPE_FILTERS,
   locationFilterLabel,
+  parentPath,
   modifiedFilterLabel,
   typeFilterLabel,
   type LocationFilter,
@@ -962,9 +963,11 @@ function renderEntry(entry: Stat, model: ViewModel, index = 0): string {
     ? `<span class="badge fcdrive-badge" data-testid="adopted-badge" title="Referenced from a Filecoin Drive piece; stored unencrypted">Filecoin Drive · plaintext</span>`
     : "";
   const where = model.nav === "recent" || model.nav === "starred" || model.query.trim() ? locationOf(entry.path) : "";
-  const whereHtml = where ? `<span class="where" data-testid="entry-where">${escapeHtml(where)}</span>` : "";
+  const whereButton = (className: string, testid: boolean) =>
+    `<button type="button" class="${className}" ${testid ? `data-testid="entry-where"` : ""} data-action="open-where" data-path="${encodeURIComponent(parentPath(entry.path))}" aria-label="Show this folder">${escapeHtml(where)}</button>`;
+  const whereHtml = where ? whereButton("where", true) : "";
   const name = `${icon}<span class="name">${escapeHtml(entry.name)}</span>${whereHtml}${adopted}${badge}${star}`;
-  const located = where ? ` · ${escapeHtml(where)}` : "";
+  const located = where ? ` · ${whereButton("where-link", false)}` : "";
   const body =
     model.view === "grid"
       ? name
