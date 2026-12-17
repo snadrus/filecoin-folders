@@ -265,6 +265,8 @@ export class DriveApp {
   #chordAt = 0;
   #pressTimer = 0;
   #suppressClick = false;
+  /** A second click on a selected name starts rename, after a double-click would have opened it. */
+  #renameTimer = 0;
   #band: { x: number; y: number; pointerId: number; dragged: boolean } | null = null;
   accountMenu = false;
   toolsMenu = false;
@@ -2678,6 +2680,7 @@ if (action === "empty-trash") {
         this.paintSelection();
         return;
       }
+      const wasOnly = this.selected.length === 1 && this.selected[0] === path;
       const next = applySelection({
         ordered: this.entries.map((item) => item.path),
         selected: this.selected,
@@ -2689,6 +2692,18 @@ if (action === "empty-trash") {
       this.selected = next.selected;
       this.anchor = next.anchor;
       this.paintSelection();
+      const nameHit = Boolean(target.closest(".name")) && !target.closest("button, a");
+      if (
+        wasOnly &&
+        nameHit &&
+        event.detail === 1 &&
+        !event.shiftKey &&
+        !event.ctrlKey &&
+        !event.metaKey &&
+        !isTrashPath(path) &&
+        !this.mainnetBlocked
+      ) this.armRename(path);
+      else this.clearRename();
       return;
     }
     if (
@@ -2867,7 +2882,26 @@ if (action === "empty-trash") {
     );
   }
 
+  /** Drive: click a selected name again to rename. A double-click opens instead. */
+  private armRename(path: string): void {
+    this.clearRename();
+    this.#renameTimer = window.setTimeout(() => {
+      this.#renameTimer = 0;
+      if (this.selected.length !== 1 || this.selected[0] !== path) return;
+      if (this.dialog || this.context || this.preview || this.mainnetBlocked || isTrashPath(path)) return;
+      this.dialog = { mode: "rename", title: "Rename", submit: "Rename", value: baseName(path), path };
+      this.render();
+    }, 500);
+  }
+
+  private clearRename(): void {
+    if (!this.#renameTimer) return;
+    window.clearTimeout(this.#renameTimer);
+    this.#renameTimer = 0;
+  }
+
   private onDblClick(event: MouseEvent): void {
+    this.clearRename();
     const entry = (event.target as HTMLElement | null)?.closest<HTMLElement>("[data-testid=entry]");
     if (!entry?.dataset.path) return;
     const path = decodeURIComponent(entry.dataset.path);
