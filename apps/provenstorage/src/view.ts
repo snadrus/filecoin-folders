@@ -827,6 +827,7 @@ const SHORTCUTS: [string, string][] = [
   ["Back", "Alt+Left"],
   ["Forward", "Alt+Right"],
   ["Undo trash, a move, or a rename", "Ctrl+Z"],
+  ["Jump to a name", "Type the name"],
 ];
 
 function renderShortcuts(): string {

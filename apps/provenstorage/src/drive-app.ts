@@ -267,6 +267,9 @@ export class DriveApp {
   #suppressClick = false;
   /** A second click on a selected name starts rename, after a double-click would have opened it. */
   #renameTimer = 0;
+  /** Letters typed in a short burst jump to a file whose name starts with them. */
+  #typed = "";
+  #typedAt = 0;
   #band: { x: number; y: number; pointerId: number; dragged: boolean } | null = null;
   accountMenu = false;
   toolsMenu = false;
@@ -3437,6 +3440,22 @@ if (action === "empty-trash") {
     if (!typing && !this.dialog && event.key === "F2" && this.selected.length === 1 && this.volume && !this.mainnetBlocked) {
       event.preventDefault();
       void this.runContext("rename", [...this.selected], this.selected[0]!);
+      return;
+    }
+    if (!typing && !this.dialog && !this.preview && this.root && !event.ctrlKey && !event.metaKey && !event.altKey && !event.shiftKey && event.key.length === 1 && /[a-z0-9]/i.test(event.key)) {
+      const now = Date.now();
+      this.#typed = now - this.#typedAt < 800 ? this.#typed + event.key.toLowerCase() : event.key.toLowerCase();
+      this.#typedAt = now;
+      const rows = [...this.root.querySelectorAll<HTMLElement>("[data-testid=entry]")];
+      const match = rows.find((row) => decodeURIComponent(row.dataset.path || "").split("/").pop()?.toLowerCase().startsWith(this.#typed));
+      const path = match?.dataset.path ? decodeURIComponent(match.dataset.path) : "";
+      if (!path) return;
+      event.preventDefault();
+      this.selected = [path];
+      this.anchor = path;
+      this.patchSelection();
+      match?.scrollIntoView({ block: "nearest" });
+      match?.focus({ preventScroll: true });
       return;
     }
     if (event.key === "Delete" && !typing && this.selected.length && this.volume && !this.mainnetBlocked) {
