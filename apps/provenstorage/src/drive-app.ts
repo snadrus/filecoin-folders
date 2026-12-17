@@ -2776,6 +2776,14 @@ if (action === "empty-trash") {
       this.zoomPreview(actionEl?.dataset.dir === "out" ? -1 : 1);
       return;
     }
+    if (action === "preview-fullscreen") {
+      const panel = this.root?.querySelector<HTMLElement>(".preview");
+      if (!panel) return;
+      const doc = panel.ownerDocument;
+      if (doc.fullscreenElement) void doc.exitFullscreen();
+      else void panel.requestFullscreen();
+      return;
+    }
     if (action === "details-toggle") {
       const path = this.selected.length === 1 ? this.selected[0]! : this.selected.length === 0 && this.nav === "drive" && !isTrashPath(this.cwd) ? this.cwd || "/" : "";
       if (this.details && (!path || this.details.stat.path === path)) {
