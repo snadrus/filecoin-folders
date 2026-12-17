@@ -1076,11 +1076,11 @@ function renderEntry(entry: Stat, model: ViewModel, index = 0): string {
     ? `<span class="badge fcdrive-badge" data-testid="adopted-badge" title="Referenced from a Filecoin Drive piece; stored unencrypted">Filecoin Drive · plaintext</span>`
     : "";
   const where = model.nav === "recent" || model.nav === "starred" || model.query.trim() ? locationOf(entry.path) : "";
-  const whereButton = (className: string, testid: boolean) =>
-    `<button type="button" class="${className}" ${testid ? `data-testid="entry-where"` : ""} data-action="open-where" data-path="${encodeURIComponent(parentPath(entry.path))}" aria-label="Show this folder">${escapeHtml(where)}</button>`;
-  const whereHtml = where ? whereButton("where", true) : "";
+  const whereButton = (className: string, testid: string) =>
+    `<button type="button" class="${className}" data-testid="${testid}" data-action="open-where" data-path="${encodeURIComponent(parentPath(entry.path))}" aria-label="Show this folder">${highlightName(where, model.query)}</button>`;
+  const whereHtml = where ? whereButton("where", "entry-where") : "";
   const name = `${icon}<span class="name">${highlightName(entry.name, model.query)}</span>${whereHtml}${adopted}${badge}${star}`;
-  const located = where ? ` · ${whereButton("where-link", false)}` : "";
+  const located = where ? ` · ${whereButton("where-link", "entry-where-line")}` : "";
   const body =
     model.view === "grid"
       ? name
