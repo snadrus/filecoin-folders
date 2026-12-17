@@ -1602,6 +1602,7 @@ export class DriveApp {
       this.details.stat.name = trimmed;
     }
     this.#lastMoved = [{ from: path, to: next }];
+    this.#redo = [];
     this.toasts = this.toasts.filter((toast) => toast.action !== "undo-move");
     this.toastAction(`“${baseName(path)}” renamed to “${trimmed}”`, "undo-move", "Undo");
     this.render();
@@ -1719,6 +1720,7 @@ export class DriveApp {
     }
     if (moves.length) {
       this.#lastMoved = moves;
+      this.#redo = [];
       this.toasts = this.toasts.filter((toast) => toast.action !== "undo-move");
       const where = dest === "/" ? DEFAULT_VOLUME_LABEL : baseName(dest);
       const text = moves.length === 1 ? `“${baseName(moves[0]!.from)}” moved to ${where}` : `${moves.length} items moved to ${where}`;
@@ -1728,13 +1730,21 @@ export class DriveApp {
   }
 
   #lastMoved: { from: string; to: string }[] = [];
+  /** The inverse of the last undone move or rename, so Ctrl+Y can put it back. */
+  #redo: { from: string; to: string }[] = [];
 
   private undoMove(): void {
     const planned = this.#lastMoved;
     this.#lastMoved = [];
     this.toasts = this.toasts.filter((toast) => toast.action !== "undo-move");
     this.render();
-    if (planned.length) void this.enqueue(() => this.reverseMoves(planned));
+    if (planned.length) void this.enqueue(() => this.reverseMoves(planned, "redo"));
+  }
+
+  private redoMove(): void {
+    const planned = this.#redo;
+    this.#redo = [];
+    if (planned.length) void this.enqueue(() => this.reverseMoves(planned, "undo"));
   }
 
   /** Keeps the open folder and Back/Forward pointed at a path after it is renamed or moved. */
@@ -1747,7 +1757,7 @@ export class DriveApp {
   }
 
   /** Puts a move back where it came from. A name that is taken again gets a unique name. */
-  private async reverseMoves(planned: { from: string; to: string }[]): Promise<void> {
+  private async reverseMoves(planned: { from: string; to: string }[], follow: "redo" | "undo"): Promise<void> {
     const view = await this.editingVolume();
     const ops: StagedOp[] = [];
     const done: { from: string; to: string }[] = [];
@@ -1773,6 +1783,14 @@ export class DriveApp {
       this.mapOpened(move.from, move.to);
       this.mapDesc(move.from, move.to);
       this.selected = this.selected.map((item) => remap(item, move.from, move.to));
+    }
+    if (follow === "redo") this.#redo = done;
+    else if (done.length) {
+      this.#redo = [];
+      this.#lastMoved = done;
+      this.toasts = this.toasts.filter((toast) => toast.action !== "undo-move");
+      const text = done.length === 1 ? `“${baseName(done[0]!.to)}” redone` : `${done.length} changes redone`;
+      this.toastAction(text, "undo-move", "Undo");
     }
     this.render();
   }
@@ -3789,6 +3807,11 @@ if (action === "empty-trash") {
         else this.undoTrash();
         return true;
       }
+    }
+    if (cmd && key === "y" && !event.shiftKey && !event.altKey && this.#redo.length && !this.mainnetBlocked) {
+      event.preventDefault();
+      this.redoMove();
+      return true;
     }
     if (cmd || event.altKey) return false;
     if (event.key === "#" && this.selected.length && this.volume && !this.mainnetBlocked) {
