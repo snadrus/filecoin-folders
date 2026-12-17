@@ -3598,9 +3598,11 @@ if (action === "empty-trash") {
     const target = event.target as HTMLElement | null;
     const entry = target?.closest<HTMLElement>("[data-testid=entry]");
     const crumb = target?.closest<HTMLElement>("[data-testid=breadcrumb]");
+    const star = target?.closest<HTMLElement>("[data-testid=nav-starred]");
     this.root?.querySelectorAll("[data-drop=true]").forEach((node) => node.setAttribute("data-drop", "false"));
     if (entry?.dataset.type === "dir" && entry.dataset.path) entry.setAttribute("data-drop", "true");
     else if (crumb?.dataset.path && !isTrashPath(decodeURIComponent(crumb.dataset.path))) crumb.setAttribute("data-drop", "true");
+    else if (star && !event.dataTransfer.types.includes("Files")) star.setAttribute("data-drop", "true");
   }
 
   private onDragLeave(event: DragEvent): void {
@@ -3614,9 +3616,26 @@ if (action === "empty-trash") {
     this.root?.querySelector("[data-testid=browser]")?.classList.remove("dragover");
     this.root?.querySelectorAll("[data-drop=true]").forEach((node) => node.setAttribute("data-drop", "false"));
     const droppedOnDir = this.dropTarget(event);
+    const star = (event.target as HTMLElement | null)?.closest("[data-testid=nav-starred]");
     const raw = event.dataTransfer?.getData("application/x-fifolders-paths");
     const internal = raw || this.dragPaths.length ? raw || JSON.stringify(this.dragPaths) : "";
     this.dragPaths = [];
+    if (star && internal) {
+      let paths: string[] = [];
+      try {
+        paths = JSON.parse(internal) as string[];
+      } catch {
+        paths = [];
+      }
+      const adding = paths.filter((path) => path && !isTrashPath(path) && !this.stars.has(path));
+      if (adding.length) {
+        for (const path of adding) this.stars.add(path);
+        this.writeStars();
+        this.toast(adding.length === 1 ? "Added to Starred" : `Added ${adding.length} to Starred`);
+      }
+      this.render();
+      return;
+    }
     if (internal) {
       let paths: string[] = [];
       try {
