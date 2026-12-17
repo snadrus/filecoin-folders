@@ -742,6 +742,16 @@ export class DriveApp {
         refocusing = false;
       }
     });
+    root.addEventListener("mousedown", (event) => {
+      if (event.button === 1 && (event.target as HTMLElement | null)?.closest("[data-testid=entry]")) event.preventDefault();
+    });
+    root.addEventListener("auxclick", (event) => {
+      if (event.button !== 1 || this.root !== root) return;
+      const entry = (event.target as HTMLElement | null)?.closest<HTMLElement>("[data-testid=entry]");
+      if (!entry?.dataset.path) return;
+      event.preventDefault();
+      void this.openInNewTab(decodeURIComponent(entry.dataset.path));
+    });
     root.addEventListener("dragstart", (event) => this.onDragStart(event));
     root.addEventListener("dragend", () => this.clearDragCount());
     root.addEventListener("dragover", (event) => this.onDragOver(event));
