@@ -130,6 +130,7 @@ describe("table", () => {
     mountTable(host, new TextEncoder().encode("h\n<img src=x onerror=1>"), ",");
     expect(host.querySelector("img")).toBeNull();
     expect(host.querySelector("td")?.textContent).toBe("<img src=x onerror=1>");
+    expect(host.querySelector("[data-testid=table-size]")?.textContent).toBe("1 row · 1 column");
   });
   it("sorts a column numerically and by name", () => {
     expect(columnSort([["b", "10"], ["a", "2"]], 1, 1)).toEqual([["a", "2"], ["b", "10"]]);

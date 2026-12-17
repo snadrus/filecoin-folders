@@ -99,6 +99,13 @@ export function mountTable(host: HTMLElement, bytes: Uint8Array, delimiter: stri
   paint();
   scroll.append(table);
   host.append(scroll);
+  const dataRows = Math.max(0, rows.length - (header.length ? 1 : 0));
+  const columns = Math.max(header.length, ...rows.map((row) => row.length), 0);
+  const summary = document.createElement("p");
+  summary.className = "preview-note";
+  summary.dataset.testid = "table-size";
+  summary.textContent = `${dataRows === 1 ? "1 row" : `${dataRows} rows`} · ${columns === 1 ? "1 column" : `${columns} columns`}`;
+  host.append(summary);
   if (cut || rows.length >= MAX_ROWS) {
     const note = document.createElement("p");
     note.className = "preview-note";
