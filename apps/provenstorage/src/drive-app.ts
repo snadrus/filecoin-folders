@@ -245,6 +245,8 @@ export class DriveApp {
   cwd = "/";
   view: ViewMode = "list";
   sortKey: SortKey = "name";
+  /** Path to the time it was last opened in this browser. New key `fifolders:opened`. */
+  #opened = new Map<string, number>();
   sortDir: 1 | -1 = 1;
   query = "";
   typeFilter: TypeFilter = "";
@@ -385,7 +387,7 @@ export class DriveApp {
     this.view = (readNamespacedStorage("fifolders:view") ?? localStorage.getItem("fifolders:view")) === "grid" ? "grid" : "list";
     const savedSort = readNamespacedStorage("fifolders:sort") ?? "";
     const [savedKey, savedDir] = savedSort.split(":");
-    if (savedKey === "name" || savedKey === "mtime" || savedKey === "size" || savedKey === "owner") {
+    if (savedKey === "name" || savedKey === "mtime" || savedKey === "size" || savedKey === "owner" || savedKey === "opened") {
       this.sortKey = savedKey;
       this.sortDir = savedDir === "-1" ? -1 : 1;
     }
@@ -1007,7 +1009,7 @@ export class DriveApp {
     }
     if (this.nav === "starred") {
       const items = (await this.walk("/")).filter((entry) => this.stars.has(entry.path) && !isTrashPath(entry.path));
-      return this.filterQuery(sortStats(items, this.sortKey, this.sortDir, true));
+      return this.filterQuery(this.order(items));
     }
     if (this.nav === "trash") {
       const dir = this.cwd.startsWith(TRASH_PATH) ? this.cwd : TRASH_PATH;
@@ -1017,11 +1019,11 @@ export class DriveApp {
       } catch (error) {
         if (!(error instanceof NotFoundError)) throw error;
       }
-      return this.filterQuery(sortStats(items, this.sortKey, this.sortDir, true));
+      return this.filterQuery(this.order(items));
     }
     if (this.query.trim()) {
       const items = (await this.walk("/")).filter((entry) => !isTrashPath(entry.path));
-      return this.filterQuery(sortStats(items, this.sortKey, this.sortDir, true));
+      return this.filterQuery(this.order(items));
     }
     let items: Stat[] = [];
     try {
@@ -1031,7 +1033,13 @@ export class DriveApp {
       if ((this.cwd || "/") !== "/") throw error;
     }
     if ((this.cwd || "/") === "/") items = items.filter((entry) => entry.name !== ".trash");
-    return sortStats(this.mergePending(items), this.sortKey, this.sortDir, true);
+    return this.order(this.mergePending(items));
+  }
+
+  /** Folders stay above files. Last opened uses the times recorded in this browser. */
+  private order(items: readonly Stat[]): Stat[] {
+    if (!this.#openedLoaded) this.loadOpened();
+    return sortStats(items, this.sortKey, this.sortDir, true, (path) => this.#opened.get(path) ?? 0);
   }
 
   private filterQuery(entries: Stat[]): Stat[] {
@@ -1522,12 +1530,7 @@ export class DriveApp {
     }
     const cwd = this.destDir();
     if (this.nav === "drive" && (this.cwd || "/") === cwd && !this.entries.some((entry) => entry.path === path)) {
-      this.entries = sortStats(
-        [...this.entries, { name: trimmed, path, type: "dir", size: 0, mtime: Date.now() }],
-        this.sortKey,
-        this.sortDir,
-        true,
-      );
+      this.entries = this.order([...this.entries, { name: trimmed, path, type: "dir", size: 0, mtime: Date.now() }]);
     }
     if (this.entries.some((entry) => entry.path === path)) {
       this.selected = [path];
@@ -1554,6 +1557,7 @@ export class DriveApp {
     remapFelTargets(path, next);
     this.moveStarPrefix(path, next);
     this.mapOrigins(path, next);
+    this.mapOpened(path, next);
     this.selected = this.selected.map((item) => remap(item, path, next));
     if (this.details?.stat.path === path) {
       this.details.stat.path = next;
@@ -1657,6 +1661,7 @@ export class DriveApp {
     for (const move of moves) {
       this.moveStarPrefix(move.from, move.to);
       this.mapOrigins(move.from, move.to);
+      this.mapOpened(move.from, move.to);
       this.selected = this.selected.map((item) => remap(item, move.from, move.to));
     }
     if (moves.length) {
@@ -1702,6 +1707,7 @@ export class DriveApp {
     for (const move of done) {
       this.moveStarPrefix(move.from, move.to);
       this.mapOrigins(move.from, move.to);
+      this.mapOpened(move.from, move.to);
       this.selected = this.selected.map((item) => remap(item, move.from, move.to));
     }
     this.render();
@@ -1739,6 +1745,7 @@ export class DriveApp {
     for (const move of moves) {
       this.origins[move.to] = move.from;
       this.moveStarPrefix(move.from, move.to);
+      this.mapOpened(move.from, move.to);
     }
     this.writeOrigins();
     this.selected = follow && this.entries.some((entry) => entry.path === follow) ? [follow] : [];
@@ -1775,6 +1782,7 @@ export class DriveApp {
     for (const move of moves) {
       delete this.origins[move.from];
       this.moveStarPrefix(move.from, move.to);
+      this.mapOpened(move.from, move.to);
     }
     this.writeOrigins();
     this.render();
@@ -1882,6 +1890,7 @@ export class DriveApp {
     const volume = this.viewVolume();
     if (!volume) return;
     const stat = await volume.stat(path);
+    this.noteOpened(stat.path);
     if (stat.type === "dir") {
       await this.showPlace({ nav: isTrashPath(stat.path) ? "trash" : "drive", cwd: stat.path });
       return;
@@ -2856,6 +2865,47 @@ if (action === "empty-trash") {
 
   private rememberSort(): void {
     writeNamespacedStorage("fifolders:sort", `${this.sortKey}:${this.sortDir}`);
+  }
+
+  private noteOpened(path: string): void {
+    if (!this.#openedLoaded) this.loadOpened();
+    this.#opened.set(path, Date.now());
+    const saved: Record<string, number> = {};
+    for (const [key, at] of this.#opened) saved[key] = at;
+    writeNamespacedStorage("fifolders:opened", JSON.stringify(saved));
+    if (this.sortKey === "opened") this.entries = this.order(this.entries);
+  }
+
+  private mapOpened(from: string, to: string): void {
+    if (!this.#openedLoaded) this.loadOpened();
+    let changed = false;
+    const next = new Map<string, number>();
+    for (const [path, at] of this.#opened) {
+      const mapped = remap(path, from, to);
+      if (mapped !== path) changed = true;
+      next.set(mapped, at);
+    }
+    if (!changed) return;
+    this.#opened = next;
+    const saved: Record<string, number> = {};
+    for (const [path, at] of next) saved[path] = at;
+    writeNamespacedStorage("fifolders:opened", JSON.stringify(saved));
+  }
+
+  #openedLoaded = false;
+
+  private loadOpened(): void {
+    this.#openedLoaded = true;
+    const raw = readNamespacedStorage("fifolders:opened");
+    if (!raw) return;
+    try {
+      const parsed = JSON.parse(raw) as Record<string, unknown>;
+      for (const [path, at] of Object.entries(parsed)) {
+        if (typeof at === "number" && Number.isFinite(at)) this.#opened.set(path, at);
+      }
+    } catch {
+      /* a bad value just means nothing has been opened */
+    }
   }
 
   private runFileAction(action: string): void {

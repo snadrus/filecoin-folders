@@ -902,6 +902,7 @@ function renderBrowser(model: ViewModel): string {
           <select data-testid="sort-select" data-action="sort-select">
             ${sortOption("name", "Name", model.sortKey)}
             ${sortOption("mtime", "Last modified", model.sortKey)}
+            ${sortOption("opened", "Last opened", model.sortKey)}
             ${sortOption("size", "File size", model.sortKey)}
           </select>
         </label>

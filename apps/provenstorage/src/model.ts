@@ -2,7 +2,7 @@ import type { Stat } from "fil-folders";
 
 export type NavId = "drive" | "recent" | "starred" | "trash" | "loose";
 export type ViewMode = "list" | "grid";
-export type SortKey = "name" | "owner" | "mtime" | "size";
+export type SortKey = "name" | "owner" | "mtime" | "size" | "opened";
 export type FelKind = "felarumi" | "felanumio";
 
 export const TRASH_PATH = "/.trash";
@@ -251,13 +251,20 @@ export function applySelection(options: {
   return { selected: [path], anchor: path };
 }
 
-export function sortStats(entries: readonly Stat[], key: SortKey, dir: 1 | -1, foldersFirst: boolean): Stat[] {
+export function sortStats(
+  entries: readonly Stat[],
+  key: SortKey,
+  dir: 1 | -1,
+  foldersFirst: boolean,
+  openedAt: (path: string) => number = () => 0,
+): Stat[] {
   return [...entries].sort((a, b) => {
     if (foldersFirst && a.type !== b.type) return a.type === "dir" ? -1 : 1;
     let cmp = 0;
     if (key === "name") cmp = a.name.localeCompare(b.name, undefined, { sensitivity: "base" });
     else if (key === "size") cmp = toNumber(a.size) - toNumber(b.size);
     else if (key === "mtime") cmp = toNumber(a.mtime) - toNumber(b.mtime);
+    else if (key === "opened") cmp = openedAt(a.path) - openedAt(b.path);
     if (cmp === 0) cmp = a.name.localeCompare(b.name, undefined, { sensitivity: "base" });
     return cmp * dir;
   });
