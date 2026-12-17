@@ -2784,6 +2784,11 @@ if (action === "empty-trash") {
       else void panel.requestFullscreen();
       return;
     }
+    if (action === "preview-tab") {
+      const path = this.#previewPath;
+      if (path) void this.openInNewTab(path);
+      return;
+    }
     if (action === "details-toggle") {
       const path = this.selected.length === 1 ? this.selected[0]! : this.selected.length === 0 && this.nav === "drive" && !isTrashPath(this.cwd) ? this.cwd || "/" : "";
       if (this.details && (!path || this.details.stat.path === path)) {
