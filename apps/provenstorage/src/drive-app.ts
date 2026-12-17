@@ -2784,6 +2784,10 @@ if (action === "empty-trash") {
       else void panel.requestFullscreen();
       return;
     }
+    if (action === "preview-print") {
+      this.printPreview();
+      return;
+    }
     if (action === "preview-tab") {
       const path = this.#previewPath;
       if (path) void this.openInNewTab(path);
