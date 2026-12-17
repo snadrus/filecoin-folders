@@ -3561,6 +3561,12 @@ if (action === "empty-trash") {
       void this.setNav(nav);
       return true;
     }
+    if (chord === "v" && key === "l") {
+      this.view = this.view === "list" ? "grid" : "list";
+      writeNamespacedStorage("fifolders:view", this.view);
+      this.render();
+      return true;
+    }
     if (chord === "v" && key === "d" && this.selected.length === 1) {
       this.runRead(() => this.showDetails(this.selected[0]!));
       return true;
