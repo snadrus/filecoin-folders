@@ -13,6 +13,12 @@ function rateButtons(): string {
     .join("")}</div>`;
 }
 
+function wordCount(text: string): string {
+  const words = text.trim() ? text.trim().split(/\s+/).length : 0;
+  const label = words === 1 ? "1 word" : `${words} words`;
+  return `<p class="preview-note" data-testid="preview-words">${label}</p>`;
+}
+
 /** Body of the preview dialog for a loaded file. Plain strings; lazy viewers fill `[data-viewer-slot]` afterwards. */
 export function previewBodyHtml(p: PreviewData): string {
   const name = esc(p.name);
@@ -43,10 +49,10 @@ export function previewBodyHtml(p: PreviewData): string {
   if (p.kind === "audio" && p.url) {
     return `<div class="audio-preview"><span class="material-symbols-outlined audio-art" aria-hidden="true">music_note</span><audio controls preload="metadata" data-testid="preview-audio" aria-label="${name}" src="${p.url}"></audio>${rateButtons()}</div>`;
   }
-  if (p.kind === "text" && isMarkdownName(p.name)) return `${note}<div class="markdown" data-testid="preview-markdown">${renderMarkdown(p.text ?? "")}</div>`;
+  if (p.kind === "text" && isMarkdownName(p.name)) return `${note}<div class="markdown" data-testid="preview-markdown">${renderMarkdown(p.text ?? "")}</div>${wordCount(p.text ?? "")}`;
   if (p.kind === "text" && isJsonName(p.name)) return `${note}<pre data-testid="preview-json">${esc(prettyJson(p.text ?? ""))}</pre>`;
   if (p.kind === "text" && isCodeName(p.name)) return `${note}<pre data-testid="preview-code">${numberedCode(p.text ?? "", p.name)}</pre>`;
-  if (p.kind === "text") return `${note}<pre data-testid="preview-text">${esc(p.text ?? "")}</pre>`;
+  if (p.kind === "text") return `${note}<pre data-testid="preview-text">${esc(p.text ?? "")}</pre>${wordCount(p.text ?? "")}`;
   if (p.kind === "html") {
     if (p.renderUrl) {
       return `<p class="preview-note">Shown without scripts or network access. <button type="button" data-action="preview-html-source" data-testid="preview-html-source">Show source</button></p><iframe sandbox="" referrerpolicy="no-referrer" title="${name}" data-testid="preview-html-frame" src="${p.renderUrl}"></iframe>`;
