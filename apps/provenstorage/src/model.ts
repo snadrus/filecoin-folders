@@ -111,7 +111,7 @@ export function modifiedFilterLabel(filter: ModifiedFilter): string {
 
 /** Search location chips. Empty is the whole set of folders. */
 export const LOCATION_FILTERS = ["", "folder"] as const;
-export type LocationFilter = (typeof LOCATION_FILTERS)[number];
+export type LocationFilter = (typeof LOCATION_FILTERS)[number] | "starred" | "trash";
 
 const LOCATION_LABEL: Record<LocationFilter, string> = {
   "": "Anywhere",
@@ -124,10 +124,39 @@ export function locationFilterLabel(filter: LocationFilter): string {
 
 /** "This folder" keeps the open folder and what is inside it. */
 export function matchesLocation(path: string, cwd: string, filter: LocationFilter): boolean {
+  if (filter === "trash") return isTrashPath(path);
   if (filter !== "folder") return true;
   const base = !cwd || cwd === "/" ? "" : cwd.replace(/\/$/, "");
   if (!base) return true;
   return path === base || path.startsWith(`${base}/`);
+}
+
+export type SizeFilter = "" | "small" | "medium" | "large";
+
+const MB = 1024 * 1024;
+
+/** Size bands for advanced search. Folders have no byte size, so a band keeps files only. */
+export function matchesSize(type: string, size: number, filter: SizeFilter): boolean {
+  if (!filter) return true;
+  if (type !== "file") return false;
+  if (filter === "small") return size < MB;
+  if (filter === "medium") return size >= MB && size < 10 * MB;
+  return size >= 10 * MB;
+}
+
+/** Inclusive calendar dates (yyyy-mm-dd). An empty bound is open. */
+export function matchesDateRange(mtime: number, from: string, to: string, now = Date.now()): boolean {
+  if (!from && !to) return true;
+  const when = mtime > 0 && mtime < 10_000_000_000 ? mtime * 1000 : mtime || now;
+  if (from) {
+    const start = Date.parse(`${from}T00:00:00`);
+    if (!Number.isNaN(start) && when < start) return false;
+  }
+  if (to) {
+    const end = Date.parse(`${to}T23:59:59.999`);
+    if (!Number.isNaN(end) && when > end) return false;
+  }
+  return true;
 }
 
 export function matchesModified(mtime: number, filter: ModifiedFilter, now = Date.now()): boolean {

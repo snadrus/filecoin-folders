@@ -54,13 +54,16 @@ import {
   isTrashPath,
   joinPath,
   defaultSortDir,
+  matchesDateRange,
   matchesLocation,
   matchesModified,
   matchesQuery,
+  matchesSize,
   matchesType,
   TYPE_FILTERS,
   type LocationFilter,
   type ModifiedFilter,
+  type SizeFilter,
   type TypeFilter,
   folderBranches,
   formatBytes,
@@ -265,6 +268,12 @@ export class DriveApp {
   typeFilter: TypeFilter = "";
   locationFilter: LocationFilter = "";
   modifiedFilter: ModifiedFilter = "";
+  nameFilter = "";
+  contentQuery = "";
+  sizeFilter: SizeFilter = "";
+  modifiedFrom = "";
+  modifiedTo = "";
+  advancedOpen = false;
   entries: Stat[] = [];
   selected: string[] = [];
   anchor: string | null = null;
@@ -779,6 +788,10 @@ export class DriveApp {
     root.addEventListener("submit", (event) => {
       event.preventDefault();
       const form = event.target as HTMLFormElement | null;
+      if (form?.dataset.testid === "advanced-form") {
+        this.applyAdvanced(form);
+        return;
+      }
       if (form && (this.dialog?.mode === "new-felarumi" || this.dialog?.mode === "new-felanumio")) {
         const name = form.querySelector<HTMLInputElement>("[data-testid=dialog-input]")?.value ?? this.dialog.value;
         const kind: FelKind = this.dialog.mode === "new-felarumi" ? "felarumi" : "felanumio";
@@ -1138,9 +1151,10 @@ export class DriveApp {
       }
       return this.filterQuery(this.order(items));
     }
-    if (this.query.trim()) {
-      const items = (await this.walk("/")).filter((entry) => !isTrashPath(entry.path));
-      return this.filterQuery(this.order(items));
+    if (this.query.trim() || this.hasAdvanced()) {
+      const items = (await this.walk("/")).filter((entry) => (this.locationFilter === "trash" ? isTrashPath(entry.path) : !isTrashPath(entry.path)));
+      const starred = this.locationFilter === "starred" ? items.filter((entry) => this.stars.has(entry.path)) : items;
+      return this.filterQuery(this.order(starred));
     }
     let items: Stat[] = [];
     try {
@@ -1159,14 +1173,56 @@ export class DriveApp {
     return sortStats(items, this.sortKey, this.sortDir, this.foldersFirst, (path) => this.#opened.get(path) ?? 0);
   }
 
+  private applyAdvanced(form: HTMLFormElement): void {
+    const value = (id: string) => form.querySelector<HTMLInputElement | HTMLSelectElement>(`[data-testid=${id}]`)?.value ?? "";
+    const type = value("advanced-type");
+    this.typeFilter = (TYPE_FILTERS as readonly string[]).includes(type) ? (type as TypeFilter) : "";
+    const modified = value("advanced-modified");
+    this.modifiedFilter = modified === "today" || modified === "week" || modified === "month" ? modified : "";
+    const location = value("advanced-location");
+    this.locationFilter = location === "folder" || location === "starred" || location === "trash" ? location : "";
+    const size = value("advanced-size");
+    this.sizeFilter = size === "small" || size === "medium" || size === "large" ? size : "";
+    this.nameFilter = value("advanced-name");
+    this.contentQuery = value("advanced-words");
+    this.modifiedFrom = value("advanced-from");
+    this.modifiedTo = value("advanced-to");
+    this.advancedOpen = false;
+    this.clearContentSearch();
+    void this.queueRefresh().then(() => this.scanContent());
+  }
+
+  private hasAdvanced(): boolean {
+    return Boolean(this.nameFilter.trim() || this.contentQuery.trim() || this.typeFilter || this.modifiedFilter || this.locationFilter || this.sizeFilter || this.modifiedFrom || this.modifiedTo);
+  }
+
+  private clearAdvancedFilters(): void {
+    this.query = "";
+    this.nameFilter = "";
+    this.contentQuery = "";
+    this.typeFilter = "";
+    this.modifiedFilter = "";
+    this.locationFilter = "";
+    this.sizeFilter = "";
+    this.modifiedFrom = "";
+    this.modifiedTo = "";
+    this.clearContentSearch();
+  }
+
   private filterQuery(entries: Stat[]): Stat[] {
     const query = this.query.trim().toLowerCase();
-    if (!query && this.nav !== "storage") return entries;
-    const typed = this.typeFilter ? entries.filter((entry) => matchesType(entry, this.typeFilter)) : entries;
-    const recent = this.modifiedFilter ? typed.filter((entry) => matchesModified(entry.mtime, this.modifiedFilter)) : typed;
-    const placed = this.locationFilter ? recent.filter((entry) => matchesLocation(entry.path, this.cwd, this.locationFilter)) : recent;
-    if (!query) return placed;
-    return placed.filter((entry) => matchesQuery(entry, query) || this.#contentHits.has(entry.path));
+    const name = this.nameFilter.trim().toLowerCase();
+    if (!query && !this.hasAdvanced() && this.nav !== "storage") return entries;
+    let out = this.typeFilter ? entries.filter((entry) => matchesType(entry, this.typeFilter)) : [...entries];
+    if (this.modifiedFilter) out = out.filter((entry) => matchesModified(entry.mtime, this.modifiedFilter));
+    if (this.modifiedFrom || this.modifiedTo) out = out.filter((entry) => matchesDateRange(entry.mtime, this.modifiedFrom, this.modifiedTo));
+    if (this.locationFilter) out = out.filter((entry) => matchesLocation(entry.path, this.cwd, this.locationFilter));
+    if (this.locationFilter === "starred") out = out.filter((entry) => this.stars.has(entry.path));
+    if (this.sizeFilter) out = out.filter((entry) => matchesSize(entry.type, entry.size, this.sizeFilter));
+    if (name) out = out.filter((entry) => entry.name.toLowerCase().includes(name));
+    if (this.contentQuery.trim()) out = out.filter((entry) => this.#contentHits.has(entry.path));
+    if (!query) return out;
+    return out.filter((entry) => matchesQuery(entry, query) || this.#contentHits.has(entry.path));
   }
 
   private clearContentSearch(): void {
@@ -1176,12 +1232,13 @@ export class DriveApp {
 
   /** Name matches stay instant. Text files are then opened and matched by their contents. */
   private async scanContent(): Promise<void> {
-    const query = this.query.trim();
+    const query = this.contentQuery.trim() || this.query.trim();
     const token = ++this.#contentToken;
     if (!query) return;
     const volume = this.viewVolume();
     if (!volume) return;
-    const files = (await this.walk("/")).filter((entry) => entry.type === "file" && !isTrashPath(entry.path) && searchableFile(entry.name, entry.size) && !matchesQuery(entry, query));
+    const inTrash = this.locationFilter === "trash";
+    const files = (await this.walk("/")).filter((entry) => entry.type === "file" && (inTrash ? isTrashPath(entry.path) : !isTrashPath(entry.path)) && searchableFile(entry.name, entry.size) && (this.contentQuery.trim() || !matchesQuery(entry, query)));
     const hits = new Map<string, string>();
     let read = 0;
     for (const file of files) {
@@ -2806,11 +2863,20 @@ export class DriveApp {
       return;
     }
     if (action === "clear-search") {
-      this.query = "";
-      this.clearContentSearch();
+      this.clearAdvancedFilters();
       const search = this.root?.querySelector<HTMLInputElement>("input[data-testid=search]");
       if (search) search.value = "";
       void this.queueRefresh();
+      return;
+    }
+    if (action === "advanced-open") {
+      this.advancedOpen = true;
+      this.render();
+      return;
+    }
+    if (action === "advanced-close") {
+      this.advancedOpen = false;
+      this.render();
       return;
     }
     if (action === "back" || action === "forward") {
@@ -4326,11 +4392,10 @@ if (action === "empty-trash") {
 
   private onKey(event: KeyboardEvent): void {
     if (event.key === "Escape") {
-      const busy = this.dialog || this.preview || this.details || this.context || this.newMenu || this.fileMenu || this.share || this.shortcutsOpen || this.accountMenu || this.toolsMenu;
-      if (!busy && this.query.trim()) {
+      const busy = this.dialog || this.preview || this.details || this.context || this.newMenu || this.fileMenu || this.share || this.shortcutsOpen || this.accountMenu || this.toolsMenu || this.advancedOpen;
+      if (!busy && (this.query.trim() || this.hasAdvanced())) {
         event.preventDefault();
-        this.query = "";
-        this.clearContentSearch();
+        this.clearAdvancedFilters();
         const search = this.root?.querySelector<HTMLInputElement>("input[data-testid=search]");
         if (search) search.value = "";
         void this.queueRefresh();
@@ -4347,6 +4412,7 @@ if (action === "empty-trash") {
       this.fileMenu = false;
       this.share = null;
       this.shortcutsOpen = false;
+      this.advancedOpen = false;
       this.#chord = "";
       this.context = null;
       this.accountMenu = false;
@@ -5712,6 +5778,13 @@ if (action === "empty-trash") {
       cwdLabel: this.cwd,
       crumbs: breadcrumbs(this.nav, this.nav === "trash" ? this.cwd : this.nav === "drive" ? this.cwd : "/", DEFAULT_VOLUME_LABEL),
       query: this.query,
+      filtering: this.hasAdvanced(),
+      advancedOpen: this.advancedOpen,
+      nameFilter: this.nameFilter,
+      contentQuery: this.contentQuery,
+      sizeFilter: this.sizeFilter,
+      modifiedFrom: this.modifiedFrom,
+      modifiedTo: this.modifiedTo,
       contentSnippets: Object.fromEntries(this.#contentHits),
       typeFilter: this.typeFilter,
       modifiedFilter: this.modifiedFilter,

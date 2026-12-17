@@ -187,6 +187,13 @@ export interface ViewModel {
   cwdLabel: string;
   crumbs: { label: string; path: string }[];
   query: string;
+  filtering?: boolean;
+  advancedOpen?: boolean;
+  nameFilter?: string;
+  contentQuery?: string;
+  sizeFilter?: string;
+  modifiedFrom?: string;
+  modifiedTo?: string;
   /** Path to a snippet from inside the file, for the current search. */
   contentSnippets?: Record<string, string>;
   /** Search type chip. Ignored until there is a query. */
@@ -354,6 +361,7 @@ function renderScreen(model: ViewModel): string {
     ${model.context ? renderContext(model.context) : ""}
     ${model.share ? renderShare(model.share) : ""}
     ${model.shortcutsOpen ? renderShortcuts() : ""}
+    ${model.advancedOpen ? renderAdvancedSearch(model) : ""}
     ${model.dialog ? renderDialog(model.dialog) : ""}
     ${model.preview ? renderPreview(model.preview, Boolean(model.previewPrev), Boolean(model.previewNext)) : ""}
     ${renderToasts(model.toasts)}
@@ -643,8 +651,9 @@ function renderTop(model: ViewModel): string {
     <label class="search${model.query.trim() ? " has-query" : ""}" data-testid="search-box">
       <span class="material-symbols-outlined" aria-hidden="true">search</span>
       <input data-testid="search" type="search" placeholder="Search in ProvenStorage" aria-label="Search in ProvenStorage" value="${escapeHtml(model.query)}" />
-      ${model.query.trim() ? `<button type="button" class="clear-search" data-action="clear-search" data-testid="clear-search" aria-label="Clear search"><span class="material-symbols-outlined" aria-hidden="true">close</span></button>` : ""}
+      ${model.query.trim() || model.filtering ? `<button type="button" class="clear-search" data-action="clear-search" data-testid="clear-search" aria-label="Clear search"><span class="material-symbols-outlined" aria-hidden="true">close</span></button>` : ""}
     </label>
+    <button type="button" class="search-filter" data-action="advanced-open" data-testid="search-filter" aria-label="Advanced search" title="Advanced search"><span class="material-symbols-outlined" aria-hidden="true">tune</span></button>
     ${model.activityPending ? `<span class="activity-dot" data-testid="activity-indicator" title="Saving"></span>` : ""}
     ${renderStaged(model)}
     <button class="account" data-action="account" data-testid="account" type="button" title="${escapeHtml(isWallet ? model.owner : "")}">${who ? avatarHtml(who, 28) : identiconSvg(model.owner)}<span class="account-text"><span data-testid="account-label">${escapeHtml(label)}</span>${secondary ? `<small data-testid="account-address">${escapeHtml(secondary)}</small>` : ""}</span></button>
@@ -960,8 +969,29 @@ function renderRows(model: ViewModel): string {
     .join("");
 }
 
+function renderAdvancedSearch(model: ViewModel): string {
+  const typeOptions = TYPE_FILTERS.map((filter) => `<option value="${filter}" ${filter === (model.typeFilter ?? "") ? "selected" : ""}>${escapeHtml(typeFilterLabel(filter))}</option>`).join("");
+  const modifiedOptions = MODIFIED_FILTERS.map((filter) => `<option value="${filter}" ${filter === (model.modifiedFilter ?? "") ? "selected" : ""}>${escapeHtml(modifiedFilterLabel(filter))}</option>`).join("");
+  const location = model.locationFilter ?? "";
+  const loc = (value: string, label: string) => `<option value="${value}" ${location === value ? "selected" : ""}>${label}</option>`;
+  const size = model.sizeFilter ?? "";
+  const sized = (value: string, label: string) => `<option value="${value}" ${size === value ? "selected" : ""}>${label}</option>`;
+  return `<div class="backdrop" data-testid="advanced-search"><form class="dialog advanced-search" data-testid="advanced-form" role="dialog" aria-modal="true" aria-label="Advanced search">
+    <h2>Advanced search</h2>
+    <label class="field">File type<select data-testid="advanced-type">${typeOptions}</select></label>
+    <label class="field">Item name<input data-testid="advanced-name" value="${escapeHtml(model.nameFilter ?? "")}" /></label>
+    <label class="field">Words inside text files<input data-testid="advanced-words" value="${escapeHtml(model.contentQuery ?? "")}" /></label>
+    <label class="field">Date modified<select data-testid="advanced-modified">${modifiedOptions}</select></label>
+    <label class="field">From<input type="date" data-testid="advanced-from" value="${escapeHtml(model.modifiedFrom ?? "")}" /></label>
+    <label class="field">To<input type="date" data-testid="advanced-to" value="${escapeHtml(model.modifiedTo ?? "")}" /></label>
+    <label class="field">Location<select data-testid="advanced-location">${loc("", "Anywhere")}${loc("folder", "This folder")}${loc("starred", "Starred")}${loc("trash", "Trash")}</select></label>
+    <label class="field">Size<select data-testid="advanced-size">${sized("", "Any size")}${sized("small", "Under 1 MB")}${sized("medium", "1–10 MB")}${sized("large", "Over 10 MB")}</select></label>
+    <div class="dialog-actions"><button type="button" data-action="advanced-close">Cancel</button><button type="submit" class="primary" data-testid="advanced-apply">Search</button></div>
+  </form></div>`;
+}
+
 function renderBrowser(model: ViewModel): string {
-  const crumbs = model.query.trim()
+  const crumbs = model.query.trim() || model.filtering
     ? `<span data-testid="search-crumb" aria-current="page">Search results</span>`
     : model.crumbs
     .map((crumb, index) => {
@@ -1032,7 +1062,7 @@ function renderBrowser(model: ViewModel): string {
       </div>
     </div>
     ${renderSelectionBar(model)}
-    ${model.query.trim() || model.nav === "storage" ? renderSearchChips(model) : ""}
+    ${model.query.trim() || model.filtering || model.nav === "storage" ? renderSearchChips(model) : ""}
     ${blocked}
     ${renderParticipantCopies(model)}
     ${
@@ -1152,8 +1182,9 @@ function renderEntry(entry: Stat, model: ViewModel, index = 0): string {
   const whereButton = (className: string, testid: string) =>
     `<button type="button" class="${className}" data-testid="${testid}" data-action="open-where" data-path="${encodeURIComponent(parentPath(entry.path))}" aria-label="Show this folder">${highlightName(where, model.query)}</button>`;
   const whereHtml = where ? whereButton("where", "entry-where") : "";
-  const snippet = model.query.trim() ? model.contentSnippets?.[entry.path] : "";
-  const snippetHtml = snippet ? `<span class="content-hit" data-testid="content-hit">${highlightName(snippet, model.query)}</span>` : "";
+  const needle = model.contentQuery?.trim() || model.query.trim();
+  const snippet = needle ? model.contentSnippets?.[entry.path] : "";
+  const snippetHtml = snippet ? `<span class="content-hit" data-testid="content-hit">${highlightName(snippet, needle)}</span>` : "";
   const name = `${icon}<span class="name">${highlightName(entry.name, model.query)}</span>${snippetHtml}${whereHtml}${adopted}${badge}${star}`;
   const located = where ? ` · ${whereButton("where-link", "entry-where-line")}` : "";
   const body =
