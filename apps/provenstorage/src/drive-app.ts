@@ -3997,6 +3997,15 @@ if (action === "empty-trash") {
       this.zoomPreview(event.key === "-" || event.key === "_" ? -1 : 1);
       return;
     }
+    if (this.preview && (this.preview.kind === "audio" || this.preview.kind === "video") && !typing && !event.altKey && !event.ctrlKey && !event.metaKey && !event.shiftKey && event.key === " ") {
+      const media = this.root?.querySelector<HTMLMediaElement>("[data-testid=preview-video], [data-testid=preview-audio]");
+      if (media) {
+        event.preventDefault();
+        if (media.paused) void media.play();
+        else media.pause();
+        return;
+      }
+    }
     if (this.preview && !typing && !event.altKey && !event.ctrlKey && !event.metaKey && (event.key === "ArrowLeft" || event.key === "ArrowRight")) {
       event.preventDefault();
       this.stepPreview(event.key === "ArrowRight" ? 1 : -1);
