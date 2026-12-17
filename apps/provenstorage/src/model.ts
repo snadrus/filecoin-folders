@@ -40,6 +40,14 @@ export function itemCountLabel(entries: readonly { type: string }[]): string {
   return parts.join(", ");
 }
 
+/** A search says "2 results". An ordinary folder still counts folders and files. */
+export function statusCount(entries: readonly { type: string }[], query = ""): string {
+  if (!query.trim()) return itemCountLabel(entries);
+  if (entries.length === 1) return "1 result";
+  if (entries.length) return `${entries.length} results`;
+  return "";
+}
+
 export function baseName(path: string): string {
   if (path === "/" || path === "") return "";
   const trimmed = path.endsWith("/") ? path.slice(0, -1) : path;

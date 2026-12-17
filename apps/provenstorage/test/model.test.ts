@@ -10,6 +10,7 @@ import {
   isTrashPath,
   meterPercent,
   itemCountLabel,
+  statusCount,
   recentGroup,
   sortStats,
   uniqueName,
@@ -92,6 +93,10 @@ describe("model", () => {
     expect(itemCountLabel([])).toBe("");
     expect(itemCountLabel([{ type: "file" }])).toBe("1 file");
     expect(itemCountLabel([{ type: "dir" }, { type: "file" }, { type: "file" }])).toBe("1 folder, 2 files");
+    expect(statusCount([{ type: "file" }], "note")).toBe("1 result");
+    expect(statusCount([{ type: "file" }, { type: "dir" }], "note")).toBe("2 results");
+    expect(statusCount([], "note")).toBe("");
+    expect(statusCount([{ type: "file" }], "  ")).toBe("1 file");
   });
 
   it("groups recent files the way Drive does", () => {

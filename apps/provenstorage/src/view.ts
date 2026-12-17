@@ -28,7 +28,7 @@ import {
   TYPE_FILTERS,
   locationFilterLabel,
   parentPath,
-  itemCountLabel,
+  statusCount,
   recentGroup,
   isTrashPath,
   modifiedFilterLabel,
@@ -896,7 +896,7 @@ function countLabel(model: ViewModel): string {
     const text = model.selected.length === 1 ? "1 selected" : `${model.selected.length} selected`;
     return `<span class="selection-count" data-testid="selection-count">${text}</span>`;
   }
-  const text = itemCountLabel(model.entries);
+  const text = statusCount(model.entries, model.query);
   return text ? `<span class="selection-count" data-testid="item-count">${escapeHtml(text)}</span>` : "";
 }
 
