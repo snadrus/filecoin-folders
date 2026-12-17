@@ -274,11 +274,11 @@ export function sortStats(
   return [...entries].sort((a, b) => {
     if (foldersFirst && a.type !== b.type) return a.type === "dir" ? -1 : 1;
     let cmp = 0;
-    if (key === "name") cmp = a.name.localeCompare(b.name, undefined, { sensitivity: "base" });
+    if (key === "name") cmp = a.name.localeCompare(b.name, undefined, { sensitivity: "base", numeric: true });
     else if (key === "size") cmp = toNumber(a.size) - toNumber(b.size);
     else if (key === "mtime") cmp = toNumber(a.mtime) - toNumber(b.mtime);
     else if (key === "opened") cmp = openedAt(a.path) - openedAt(b.path);
-    if (cmp === 0) cmp = a.name.localeCompare(b.name, undefined, { sensitivity: "base" });
+    if (cmp === 0) cmp = a.name.localeCompare(b.name, undefined, { sensitivity: "base", numeric: true });
     return cmp * dir;
   });
 }
