@@ -288,6 +288,7 @@ button.where:hover, .where-link:hover { text-decoration: underline; }
 .details h2, .preview h2 { font-size: 16px; margin: 0; word-break: break-word; }
 .details label { display: block; margin-top: 14px; color: var(--muted); font-size: 12px; }
 .detail-facts { display: grid; grid-template-columns: 88px 1fr; gap: 6px 8px; margin: 14px 0 0; font-size: 13px; }
+.detail-facts button.where-link { background: none; border: 0; padding: 0; color: var(--accent); text-align: left; cursor: pointer; }
 .detail-facts dt { color: var(--muted); }
 .detail-facts dd { margin: 0; overflow-wrap: anywhere; }
 .cid-row { display: flex; gap: 8px; align-items: flex-start; }
@@ -503,6 +504,7 @@ button.where:hover, .where-link:hover { text-decoration: underline; }
   .details header { position: sticky; top: 0; background: var(--surface); padding: 8px 0; z-index: 1; border-bottom: 1px solid var(--line); margin: 0 -16px 0; padding-left: 16px; padding-right: 4px; }
   .details header button, .preview header button, .preview-actions .icon-link { min-width: 44px; min-height: 44px; display: inline-grid; place-items: center; }
   .details button { min-height: 40px; }
+  .detail-facts button.where-link { min-height: 44px; }
   .details p, .details code, .details a { overflow-wrap: anywhere; }
   .backdrop { align-items: flex-start; padding: max(12px, 8vh) 12px 12px; z-index: 63; } /* top half: the keyboard never covers the field or buttons */
   .dialog .field input, .dialog .field select { font-size: 16px; min-height: 44px; }

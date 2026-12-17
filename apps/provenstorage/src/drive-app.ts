@@ -2343,6 +2343,13 @@ export class DriveApp {
       this.render();
       return;
     }
+    if (action === "open-location") {
+      const path = decodeURIComponent(actionEl?.dataset.path ?? "/");
+      this.details = null;
+      const nav = isTrashPath(path) ? "trash" : "drive";
+      void this.enqueue(() => this.showPlace({ nav, cwd: path || "/" }));
+      return;
+    }
     if (action === "open-where") {
       const path = decodeURIComponent(actionEl?.dataset.path ?? "");
       if (!path) return;
