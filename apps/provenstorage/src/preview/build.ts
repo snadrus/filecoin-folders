@@ -1,5 +1,6 @@
 import { classifyFile, downloadType, safeFileName, TEXT_PREVIEW_LIMIT, type PreviewKind, type ViewerKind } from "./classify.js";
 import type { DiffLine } from "./diff.js";
+import { imageSize } from "./image-size.js";
 import { pdfPageCount } from "./pdf-pages.js";
 
 export interface PreviewData {
@@ -21,6 +22,9 @@ export interface PreviewData {
   pdfPages?: number;
   /** 1-based page shown in the PDF preview. */
   pdfPage?: number;
+  /** Pixel size of a PNG, GIF, or JPEG, when the header could be read. */
+  width?: number;
+  height?: number;
   /** Line comparison of an older version against the current one. */
   diff?: DiffLine[];
   /** Every Blob URL to revoke when the preview closes. */
@@ -59,6 +63,13 @@ export function buildPreview(name: string, declaredMime: string | undefined, byt
     if (c.kind === "pdf") {
       const pages = pdfPageCount(bytes);
       if (pages > 1) out.pdfPages = pages;
+    }
+    if (c.kind === "image") {
+      const size = imageSize(bytes);
+      if (size) {
+        out.width = size.width;
+        out.height = size.height;
+      }
     }
   } else if (c.kind === "text" || c.kind === "html") {
     const cut = bytes.byteLength > TEXT_PREVIEW_LIMIT;
