@@ -174,6 +174,14 @@ button:disabled { cursor: default; opacity: 0.45; }
 .share-dialog { width: min(480px, 100%); }
 .share-dialog .cid-row { flex-wrap: wrap; }
 .share-dialog a { overflow-wrap: anywhere; word-break: break-word; }
+.shortcuts-dialog { width: min(520px, 100%); max-height: min(80vh, 640px); overflow: auto; }
+.shortcut-list { display: grid; grid-template-columns: 1fr auto; gap: 6px 16px; align-items: center; margin: 8px 0 4px; }
+.shortcut-list kbd { font-family: ui-monospace, monospace; font-size: 12px; color: var(--muted); white-space: nowrap; }
+@media (max-width: 720px) {
+  .shortcuts-dialog { padding: 12px; }
+  .shortcut-list { gap: 4px 8px; font-size: 14px; }
+  .share-dialog { padding: 12px; }
+}
 .tools button[aria-pressed="true"] { background: var(--select); color: var(--accent-dark); }
 .tools button:hover { background: var(--hover); }
 .sort-label { color: var(--muted); display: flex; align-items: center; gap: 6px; }

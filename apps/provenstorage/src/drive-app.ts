@@ -247,6 +247,9 @@ export class DriveApp {
   newMenu = false;
   fileMenu = false;
   share: { name: string; url: string; note: string } | null = null;
+  shortcutsOpen = false;
+  #chord = "";
+  #chordAt = 0;
   accountMenu = false;
   toolsMenu = false;
   /** Remembered open/closed choice for Transaction log > On-chain details (re-renders rebuild the DOM). */
@@ -790,13 +793,31 @@ export class DriveApp {
     readNamespacedStorage(originBase);
     this.stars = new Set(readJson<string[]>(this.starKey()) ?? []);
     this.origins = readJson<Record<string, string>>(this.originKey()) ?? {};
-    if (!this.owner) return;
-    const saved = loadSavedView(this.owner, this.volumeName);
-    if (!saved) return;
-    if (saved.nav === "drive" || saved.nav === "recent" || saved.nav === "starred" || saved.nav === "trash" || saved.nav === "loose") {
-      this.nav = saved.nav;
+    if (this.owner) {
+      const saved = loadSavedView(this.owner, this.volumeName);
+      if (saved) {
+        if (saved.nav === "drive" || saved.nav === "recent" || saved.nav === "starred" || saved.nav === "trash" || saved.nav === "loose") {
+          this.nav = saved.nav;
+        }
+        if (saved.cwd) this.cwd = saved.cwd;
+      }
     }
-    if (saved.cwd) this.cwd = saved.cwd;
+    this.applyLocationHash();
+  }
+
+  /** A new tab opened on a folder uses the URL hash, not a new path. */
+  private applyLocationHash(): void {
+    if (typeof location === "undefined" || location.hash.length < 2) return;
+    let hashed = "";
+    try {
+      hashed = decodeURIComponent(location.hash.slice(1));
+    } catch {
+      return;
+    }
+    if (!hashed.startsWith("/")) return;
+    this.nav = "drive";
+    this.cwd = hashed;
+    history.replaceState(null, "", `${location.pathname}${location.search}`);
   }
 
   private starKey(): string {
@@ -2166,6 +2187,11 @@ export class DriveApp {
       this.render();
       return;
     }
+    if (action === "close-shortcuts" || (this.shortcutsOpen && target.closest("[data-testid=shortcuts-dialog]") && !target.closest(".dialog"))) {
+      this.shortcutsOpen = false;
+      this.render();
+      return;
+    }
     if (action === "toggle-uploads") {
       const open = this.root?.querySelector("[data-testid=toggle-uploads]")?.getAttribute("aria-expanded") === "true";
       this.uploadsOpen = !open;
@@ -2210,11 +2236,7 @@ export class DriveApp {
       return;
     }
     if (action === "undo-trash") {
-      const paths = this.#lastTrashed;
-      this.#lastTrashed = [];
-      this.toasts = this.toasts.filter((toast) => toast.action !== "undo-trash");
-      this.render();
-      if (paths.length) void this.enqueue(() => this.restorePaths(paths));
+      this.undoTrash();
       return;
     }
     if (action === "dismiss-toast") {
@@ -2564,11 +2586,233 @@ export class DriveApp {
     }
   }
 
+  private undoTrash(): void {
+    const paths = this.#lastTrashed;
+    this.#lastTrashed = [];
+    this.toasts = this.toasts.filter((toast) => toast.action !== "undo-trash");
+    this.render();
+    if (paths.length) void this.enqueue(() => this.restorePaths(paths));
+  }
+
+  private focusSearch(): void {
+    const input = this.root?.querySelector<HTMLInputElement>("[data-testid=search]");
+    input?.focus();
+    input?.select();
+  }
+
+  /** Ctrl+F again, while search is focused, moves to the next visible row. */
+  private findNext(): void {
+    const paths = [...(this.root?.querySelectorAll<HTMLElement>("[data-testid=entry]") ?? [])].map((el) => decodeURIComponent(el.dataset.path || ""));
+    if (!paths.length) return;
+    const last = this.selected.at(-1);
+    const at = last ? paths.indexOf(last) : -1;
+    const next = paths[(at + 1) % paths.length]!;
+    this.selected = [next];
+    this.patchSelection();
+    const row = this.root?.querySelector<HTMLElement>(`[data-testid=entry][data-path="${encodeURIComponent(next)}"]`);
+    row?.scrollIntoView({ block: "nearest" });
+    row?.focus({ preventScroll: true });
+  }
+
+  private async openInNewTab(path: string): Promise<void> {
+    const stat = this.entries.find((entry) => entry.path === path);
+    if (stat && felKind(stat.name)) {
+      this.openFel(stat);
+      return;
+    }
+    if (!stat || stat.type === "dir") {
+      const url = new URL(location.href);
+      url.hash = encodeURIComponent(path);
+      window.open(url.href, "_blank", "noopener");
+      return;
+    }
+    const shared = await this.sharePresentation(path);
+    if (shared.url) window.open(shared.url, "_blank", "noopener");
+    else {
+      this.toast("This file doesn't have a link to open in a new tab.");
+      this.render();
+    }
+  }
+
+  private focusNav(): void {
+    this.drawerOpen = true;
+    this.newMenu = false;
+    this.fileMenu = false;
+    this.render();
+    this.root?.querySelector<HTMLElement>("[data-testid=nav-drive]")?.focus();
+  }
+
+  private takeChord(key: string): boolean {
+    const chord = this.#chord;
+    this.#chord = "";
+    if (!chord || Date.now() - this.#chordAt > 1500) return false;
+    if (chord === "c") {
+      if (key === "f") this.dialog = { mode: "new-folder", title: "New folder", submit: "Create", value: "" };
+      else if (key === "t") this.openNewFel("felarumi", defaultFelTitle("felarumi"));
+      else if (key === "s") this.openNewFel("felanumio", defaultFelTitle("felanumio"));
+      else if (key === "u") this.pickFiles(false);
+      else if (key === "i") this.pickFiles(true);
+      else return true;
+      this.newMenu = false;
+      this.render();
+      return true;
+    }
+    if (chord === "g" && (key === "n" || key === "f")) {
+      this.focusNav();
+      return true;
+    }
+    if (chord === "v" && key === "d" && this.selected.length === 1) {
+      this.runRead(() => this.showDetails(this.selected[0]!));
+      return true;
+    }
+    return true;
+  }
+
+  /** Google Drive shortcuts. Returns true when the key was used. */
+  private handleShortcut(event: KeyboardEvent): boolean {
+    if (this.#chord && Date.now() - this.#chordAt > 1500) this.#chord = "";
+    if (this.shortcutsOpen) return true;
+    const typing = Boolean((event.target as HTMLElement | null)?.closest("input, textarea, select, [contenteditable=true]"));
+    const key = event.key.length === 1 ? event.key.toLowerCase() : event.key;
+    const cmd = event.ctrlKey || event.metaKey;
+    if (this.#chord && !event.altKey && !cmd && key.length === 1) {
+      event.preventDefault();
+      this.takeChord(key);
+      return true;
+    }
+    if (!typing && event.altKey && !cmd && !event.shiftKey && event.code === "KeyC") {
+      this.#chord = "c";
+      this.#chordAt = Date.now();
+      event.preventDefault();
+      return true;
+    }
+    if (!typing && event.altKey && !cmd && !event.shiftKey && event.code === "KeyG") {
+      this.#chord = "g";
+      this.#chordAt = Date.now();
+      event.preventDefault();
+      return true;
+    }
+    if (!typing && event.altKey && !cmd && !event.shiftKey && event.code === "KeyV") {
+      this.#chord = "v";
+      this.#chordAt = Date.now();
+      event.preventDefault();
+      return true;
+    }
+    if (!typing && event.altKey && !cmd && event.code === "KeyN") {
+      event.preventDefault();
+      this.newMenu = true;
+      this.fileMenu = false;
+      this.context = null;
+      this.render();
+      return true;
+    }
+    if (cmd && key === "f" && !event.altKey) {
+      event.preventDefault();
+      const input = this.root?.querySelector<HTMLInputElement>("[data-testid=search]");
+      if (input && document.activeElement === input) this.findNext();
+      else this.focusSearch();
+      return true;
+    }
+    if (cmd && event.key === "/" && !event.altKey) {
+      event.preventDefault();
+      this.shortcutsOpen = true;
+      this.fileMenu = false;
+      this.newMenu = false;
+      this.context = null;
+      this.render();
+      this.root?.querySelector<HTMLElement>("[data-action=close-shortcuts]")?.focus();
+      return true;
+    }
+    if (!typing && event.key === "?" && !cmd && !event.altKey) {
+      event.preventDefault();
+      this.shortcutsOpen = true;
+      this.render();
+      this.root?.querySelector<HTMLElement>("[data-action=close-shortcuts]")?.focus();
+      return true;
+    }
+    if (!typing && event.key === "/" && !cmd && !event.altKey) {
+      event.preventDefault();
+      this.focusSearch();
+      return true;
+    }
+    if (typing || this.dialog || this.preview) return false;
+    if (cmd && event.altKey && event.code === "KeyA") {
+      event.preventDefault();
+      const path = this.selected.length === 1 ? this.selected[0]! : this.selected.length === 0 && this.nav === "drive" && !isTrashPath(this.cwd) ? this.cwd || "/" : "";
+      if (!path) this.toast("Select one item to share.");
+      else this.runRead(() => this.openShare(path));
+      this.render();
+      return true;
+    }
+    if (cmd && event.altKey && event.code === "KeyM" && this.selected.length && !this.mainnetBlocked) {
+      event.preventDefault();
+      void this.enqueue(() => this.openMove([...this.selected]));
+      return true;
+    }
+    if (cmd && event.altKey && event.code === "KeyS" && this.selected.length) {
+      event.preventDefault();
+      this.toggleStar([...this.selected]);
+      return true;
+    }
+    if (cmd && event.altKey && event.code === "KeyP" && this.selected.length === 1) {
+      event.preventDefault();
+      this.openNow(this.selected[0]!);
+      return true;
+    }
+    if (cmd && event.key === "Enter" && this.selected.length === 1) {
+      event.preventDefault();
+      void this.openInNewTab(this.selected[0]!);
+      return true;
+    }
+    if (cmd && key === "z" && !event.shiftKey && !event.altKey && this.toasts.some((toast) => toast.action === "undo-trash")) {
+      event.preventDefault();
+      this.undoTrash();
+      return true;
+    }
+    if (cmd || event.altKey) return false;
+    if (event.key === "#" && this.selected.length && this.volume && !this.mainnetBlocked) {
+      event.preventDefault();
+      const paths = [...this.selected];
+      void this.enqueue(() => (this.nav === "trash" ? this.deleteForever(paths) : this.trashPaths(paths)));
+      return true;
+    }
+    if (event.key === " ") {
+      const focused = (document.activeElement as HTMLElement | null)?.closest<HTMLElement>("[data-testid=entry]");
+      const path = focused?.dataset.path ? decodeURIComponent(focused.dataset.path) : this.selected.at(-1);
+      if (!path) return false;
+      event.preventDefault();
+      this.selected = this.selected.includes(path) ? this.selected.filter((item) => item !== path) : [...this.selected, path];
+      this.patchSelection();
+      return true;
+    }
+    if (key === "s" && this.selected.length) {
+      event.preventDefault();
+      this.toggleStar([...this.selected]);
+      return true;
+    }
+    if (key === "v") {
+      event.preventDefault();
+      this.view = this.view === "list" ? "grid" : "list";
+      writeNamespacedStorage("fifolders:view", this.view);
+      this.render();
+      return true;
+    }
+    if ((key === "p" || key === "i") && this.selected.length === 1) {
+      event.preventDefault();
+      if (key === "i") this.runRead(() => this.showDetails(this.selected[0]!));
+      else this.openNow(this.selected[0]!);
+      return true;
+    }
+    return false;
+  }
+
   private onKey(event: KeyboardEvent): void {
     if (event.key === "Escape") {
       this.newMenu = false;
       this.fileMenu = false;
       this.share = null;
+      this.shortcutsOpen = false;
+      this.#chord = "";
       this.context = null;
       this.accountMenu = false;
       this.toolsMenu = false;
@@ -2577,15 +2821,18 @@ export class DriveApp {
       this.render();
       return;
     }
+    if (this.handleShortcut(event)) return;
     const typing = (event.target as HTMLElement | null)?.closest("input, textarea, select");
-    // Drive-style keyboard: ↑/↓ move the selection, Shift extends it, Enter opens, F2 renames.
-    if (!typing && !this.dialog && this.root && (event.key === "ArrowDown" || event.key === "ArrowUp")) {
+    // Drive-style keyboard: arrows move the selection, Shift extends it, Enter opens, F2 renames.
+    const gridArrow = this.view === "grid" && (event.key === "ArrowLeft" || event.key === "ArrowRight");
+    if (!typing && !this.dialog && this.root && (event.key === "ArrowDown" || event.key === "ArrowUp" || gridArrow)) {
       const paths = [...this.root.querySelectorAll<HTMLElement>("[data-testid=entry]")].map((el) => decodeURIComponent(el.dataset.path || ""));
       if (paths.length) {
         event.preventDefault();
         const last = this.selected.at(-1);
         const at = last ? paths.indexOf(last) : -1;
-        const next = paths[Math.max(0, Math.min(paths.length - 1, at < 0 ? 0 : at + (event.key === "ArrowDown" ? 1 : -1)))]!;
+        const step = event.key === "ArrowDown" || event.key === "ArrowRight" ? 1 : -1;
+        const next = paths[Math.max(0, Math.min(paths.length - 1, at < 0 ? 0 : at + step))]!;
         this.selected = event.shiftKey ? [...this.selected.filter((p) => p !== next), next] : [next];
         // Only the rows show selection: patch them in place instead of re-rendering every row (250 files: ~250ms → a few ms per key).
         this.patchSelection();
@@ -2595,12 +2842,12 @@ export class DriveApp {
       }
       return;
     }
-    if (!typing && !this.dialog && event.key === "Enter" && this.selected.length === 1 && !(event.target as HTMLElement | null)?.closest("button, a, [role=menu]")) {
+    if (!typing && !this.dialog && !event.ctrlKey && !event.metaKey && event.key === "Enter" && this.selected.length === 1 && !(event.target as HTMLElement | null)?.closest("button, a, [role=menu]")) {
       event.preventDefault();
       this.openNow(this.selected[0]!);
       return;
     }
-    if (!typing && !this.dialog && this.root && (event.ctrlKey || event.metaKey) && event.key.toLowerCase() === "a") {
+    if (!typing && !this.dialog && !event.altKey && this.root && (event.ctrlKey || event.metaKey) && event.key.toLowerCase() === "a") {
       const paths = [...this.root.querySelectorAll<HTMLElement>("[data-testid=entry]")].map((el) => decodeURIComponent(el.dataset.path || ""));
       if (paths.length) {
         event.preventDefault();
@@ -3052,12 +3299,13 @@ export class DriveApp {
     document.addEventListener("keydown", (event) => {
       if (event.key !== "Escape") return;
       if (this.controllerExport && !this.controllerExport.busy) this.controllerExport = null;
-      else if (!this.newMenu && !this.fileMenu && !this.share && !this.accountMenu && !this.context && !this.dialog && !this.preview && !this.costsOpen && !this.drawerOpen) return;
+      else if (!this.newMenu && !this.fileMenu && !this.share && !this.shortcutsOpen && !this.accountMenu && !this.context && !this.dialog && !this.preview && !this.costsOpen && !this.drawerOpen) return;
       this.drawerOpen = false;
       this.costsOpen = false;
       this.newMenu = false;
       this.fileMenu = false;
       this.share = null;
+      this.shortcutsOpen = false;
       this.accountMenu = false;
       this.toolsMenu = false;
       this.context = null;
@@ -3547,6 +3795,7 @@ export class DriveApp {
       fileMenu: this.fileMenu,
       fileActions: this.fileActions(),
       share: this.share,
+      shortcutsOpen: this.shortcutsOpen,
       accountMenu: this.accountMenu,
       toolsMenu: this.toolsMenu,
       controllerExportAvailable: Boolean(this.onExportController),
