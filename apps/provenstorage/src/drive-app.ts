@@ -3013,6 +3013,10 @@ if (action === "empty-trash") {
       this.runFileAction(action);
       return;
     }
+    if (target.closest("[data-testid=selection-bar]") && action) {
+      this.runFileAction(action);
+      return;
+    }
     if (this.context && action === "folder-color") {
       const id = actionEl?.dataset.color ?? "";
       const path = this.context.target;
