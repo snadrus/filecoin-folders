@@ -1448,7 +1448,16 @@ export class DriveApp {
       for (const row of rows) row.status = "error";
       this.toast(errorText(error));
     }
+    this.selectVisible(ops.flatMap((op) => (op.op === "put" ? [op.path] : [])));
     this.render();
+  }
+
+  /** Drive leaves the new files selected when they land in the open folder. */
+  private selectVisible(paths: string[]): void {
+    const visible = paths.filter((path) => this.entries.some((entry) => entry.path === path));
+    if (!visible.length) return;
+    this.selected = visible;
+    this.anchor = visible.at(-1) ?? null;
   }
 
   /** Opens a blank editor tab immediately. The file is stored on the first real save. */
@@ -1519,6 +1528,10 @@ export class DriveApp {
         this.sortDir,
         true,
       );
+    }
+    if (this.entries.some((entry) => entry.path === path)) {
+      this.selected = [path];
+      this.anchor = path;
     }
     this.render();
     return path;
