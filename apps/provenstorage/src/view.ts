@@ -1454,6 +1454,9 @@ function renderPreview(preview: PreviewState, prev: boolean, next: boolean): str
     const turn = rotation ? `transform:rotate(${rotation}deg);` : "";
     body = body.replace("<img ", `<img style="${width}${turn}" `);
   }
+  const copyButton = preview.kind === "text" && preview.text !== undefined
+    ? `<button type="button" data-action="preview-copy" data-testid="preview-copy" aria-label="Copy text"><span class="material-symbols-outlined" aria-hidden="true">content_copy</span></button>`
+    : "";
   const zoomButtons = image
     ? `<button type="button" data-action="preview-zoom" data-dir="out" data-testid="preview-zoom-out" aria-label="Zoom out" ${zoom <= 1 ? "disabled" : ""}><span class="material-symbols-outlined" aria-hidden="true">remove</span></button><button type="button" data-action="preview-zoom" data-dir="in" data-testid="preview-zoom-in" aria-label="Zoom in" ${zoom >= 3 ? "disabled" : ""}><span class="material-symbols-outlined" aria-hidden="true">add</span></button><button type="button" data-action="preview-rotate" data-testid="preview-rotate" aria-label="Rotate"><span class="material-symbols-outlined" aria-hidden="true">rotate_right</span></button>`
     : "";
@@ -1462,7 +1465,7 @@ function renderPreview(preview: PreviewState, prev: boolean, next: boolean): str
   return `<div class="backdrop preview-backdrop" data-testid="preview">
     ${step("preview-prev", "preview-prev", "Previous", "chevron_left", prev)}
     <div class="preview" role="dialog" aria-label="${escapeHtml(preview.name)}">
-      <header><h2>${escapeHtml(preview.name)}</h2><span class="preview-actions">${zoomButtons}${previewActionsHtml(preview)}<button type="button" data-action="preview-print" data-testid="preview-print" aria-label="Print"><span class="material-symbols-outlined" aria-hidden="true">print</span></button><button type="button" data-action="preview-tab" data-testid="preview-tab" aria-label="Open in a new tab"><span class="material-symbols-outlined" aria-hidden="true">open_in_new</span></button><button type="button" data-action="preview-fullscreen" data-testid="preview-fullscreen" aria-label="Full screen"><span class="material-symbols-outlined" aria-hidden="true">fullscreen</span></button><button type="button" data-action="close-preview" aria-label="Close preview"><span class="material-symbols-outlined" aria-hidden="true">close</span></button></span></header>
+      <header><h2>${escapeHtml(preview.name)}</h2><span class="preview-actions">${zoomButtons}${copyButton}${previewActionsHtml(preview)}<button type="button" data-action="preview-print" data-testid="preview-print" aria-label="Print"><span class="material-symbols-outlined" aria-hidden="true">print</span></button><button type="button" data-action="preview-tab" data-testid="preview-tab" aria-label="Open in a new tab"><span class="material-symbols-outlined" aria-hidden="true">open_in_new</span></button><button type="button" data-action="preview-fullscreen" data-testid="preview-fullscreen" aria-label="Full screen"><span class="material-symbols-outlined" aria-hidden="true">fullscreen</span></button><button type="button" data-action="close-preview" aria-label="Close preview"><span class="material-symbols-outlined" aria-hidden="true">close</span></button></span></header>
       <div class="preview-body${image ? " preview-body-image" : ""}${image && zoom > 1 ? " zoomed" : ""}">${body}</div>
     </div>
     ${step("preview-next", "preview-next", "Next", "chevron_right", next)}
