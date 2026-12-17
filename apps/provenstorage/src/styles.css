@@ -207,6 +207,7 @@ button:disabled { cursor: default; opacity: 0.45; }
 .sort-label select { border: 0; background: transparent; }
 
 .list { display: flex; flex-direction: column; }
+.drag-count { position: fixed; z-index: 80; top: 72px; right: 16px; padding: 8px 12px; border-radius: 999px; background: var(--accent); color: #fff; font-size: 13px; font-weight: 600; pointer-events: none; }
 .row, .entry.list {
   display: grid;
   grid-template-columns: minmax(120px, 1.4fr) minmax(210px, 1fr) minmax(100px, 0.8fr) minmax(64px, 0.5fr);
