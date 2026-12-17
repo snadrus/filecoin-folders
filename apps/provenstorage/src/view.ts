@@ -1640,7 +1640,7 @@ function renderUploads(model: ViewModel): string {
     : uploads
         .map(
           (item) => `<div class="upload-row" data-status="${item.status}">
-          <span>${escapeHtml(item.name)}</span>${item.status === "waiting" ? `<span class="note" data-testid="upload-waiting">Waiting for wallet setup</span>` : item.status === "uploading" ? `<span class="note" data-testid="upload-note">Saving to Filecoin, about a minute. Keep this page open.</span>` : ""}
+          ${item.status === "done" ? `<button type="button" data-action="open-upload" data-path="${encodeURIComponent(item.id)}" data-testid="open-upload">${escapeHtml(item.name)}</button>` : `<span>${escapeHtml(item.name)}</span>`}${item.status === "waiting" ? `<span class="note" data-testid="upload-waiting">Waiting for wallet setup</span>` : item.status === "uploading" ? `<span class="note" data-testid="upload-note">Saving to Filecoin, about a minute. Keep this page open.</span>` : ""}
           <progress value="${item.progress}" max="100"></progress>
         </div>`,
         )
