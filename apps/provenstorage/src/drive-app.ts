@@ -2487,10 +2487,16 @@ if (action === "empty-trash") {
 
   private paintSelection(): void {
     const selected = new Set(this.selected);
-    for (const node of this.root?.querySelectorAll<HTMLElement>("[data-testid=entry]") ?? []) {
+    const last = this.selected.at(-1);
+    const rows = [...this.root?.querySelectorAll<HTMLElement>("[data-testid=entry]") ?? []];
+    rows.forEach((node, index) => {
       const path = decodeURIComponent(node.dataset.path ?? "");
-      node.dataset.selected = selected.has(path) ? "true" : "false";
-    }
+      const value = selected.has(path) ? "true" : "false";
+      node.dataset.selected = value;
+      node.setAttribute("aria-selected", value);
+      const tab = (this.selected.length ? last === path : index === 0) ? "0" : "-1";
+      node.setAttribute("tabindex", tab);
+    });
   }
 
   private async setNav(nav: NavId): Promise<void> {
