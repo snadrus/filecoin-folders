@@ -23,4 +23,13 @@ describe("rich text preview", () => {
     expect(prettyJson('{"b":1,"a":2}')).toBe('{\n  "b": 1,\n  "a": 2\n}');
     expect(prettyJson("{nope")).toBe("{nope");
   });
+
+  it("renders https links and tables and drops other urls", () => {
+    const html = renderMarkdown("[Docs](https://example.com/docs)\n\n[bad](javascript:alert(1))\n\n| Name | Size |\n| --- | --- |\n| Ada | 2 |\n");
+    expect(html).toContain('<a href="https://example.com/docs" target="_blank" rel="noopener noreferrer">Docs</a>');
+    expect(html).not.toContain("href=\"javascript:");
+    expect(html).toContain("<th>Name</th>");
+    expect(html).toContain("<td>Ada</td>");
+    expect(html).not.toContain("<td>---</td>");
+  });
 });
