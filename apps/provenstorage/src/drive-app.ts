@@ -2851,6 +2851,16 @@ if (action === "empty-trash") {
       else void panel.requestFullscreen();
       return;
     }
+    if (action === "pdf-prev" || action === "pdf-next") {
+      const preview = this.preview;
+      if (!preview || preview.kind !== "pdf" || !preview.pdfPages) return;
+      const page = preview.pdfPage ?? 1;
+      const next = action === "pdf-prev" ? Math.max(1, page - 1) : Math.min(preview.pdfPages, page + 1);
+      if (next === page) return;
+      this.preview = { ...preview, pdfPage: next };
+      this.render();
+      return;
+    }
     if (action === "preview-print") {
       this.printPreview();
       return;

@@ -1,4 +1,5 @@
 import { classifyFile, downloadType, safeFileName, TEXT_PREVIEW_LIMIT, type PreviewKind, type ViewerKind } from "./classify.js";
+import { pdfPageCount } from "./pdf-pages.js";
 
 export interface PreviewData {
   name: string;
@@ -15,6 +16,10 @@ export interface PreviewData {
   downloadUrl?: string;
   /** Sandboxed, script-less rendering of an HTML file; made on request. */
   renderUrl?: string;
+  /** PDF page count, when more than one page was found. */
+  pdfPages?: number;
+  /** 1-based page shown in the PDF preview. */
+  pdfPage?: number;
   /** Every Blob URL to revoke when the preview closes. */
   urls?: string[];
 }
@@ -48,6 +53,10 @@ export function buildPreview(name: string, declaredMime: string | undefined, byt
   if (c.kind === "image" || c.kind === "pdf" || c.kind === "video" || c.kind === "audio") {
     out.url = blobUrl(bytes, c.mime);
     urls.push(out.url);
+    if (c.kind === "pdf") {
+      const pages = pdfPageCount(bytes);
+      if (pages > 1) out.pdfPages = pages;
+    }
   } else if (c.kind === "text" || c.kind === "html") {
     const cut = bytes.byteLength > TEXT_PREVIEW_LIMIT;
     const text = new TextDecoder().decode(cut ? bytes.subarray(0, TEXT_PREVIEW_LIMIT) : bytes);

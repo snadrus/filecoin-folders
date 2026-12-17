@@ -13,7 +13,13 @@ export function previewBodyHtml(p: PreviewData): string {
   const note = p.note ? `<p class="preview-note" data-testid="preview-note">${esc(p.note)}</p>` : "";
   if (p.kind === "image" && p.url) return `<img alt="${name}" data-testid="preview-image" src="${p.url}" />`;
   if (p.kind === "pdf" && p.url) {
-    return `<iframe title="${name}" data-testid="preview-pdf" src="${p.url}"></iframe><p class="preview-note">Can't see the PDF? <a href="${p.url}" target="_blank" rel="noreferrer" data-testid="preview-pdf-open">Open it in a new tab</a> or download it.</p>`;
+    const pages = p.pdfPages ?? 0;
+    const page = Math.min(pages || 1, Math.max(1, p.pdfPage ?? 1));
+    const src = pages > 1 ? `${p.url}#page=${page}` : p.url;
+    const nav = pages > 1
+      ? `<div class="pdf-pages" data-testid="pdf-pages"><button type="button" data-action="pdf-prev" data-testid="pdf-prev" aria-label="Previous page"${page <= 1 ? " disabled" : ""}>Previous</button><span data-testid="pdf-page">Page ${page} of ${pages}</span><button type="button" data-action="pdf-next" data-testid="pdf-next" aria-label="Next page"${page >= pages ? " disabled" : ""}>Next</button></div>`
+      : "";
+    return `<iframe title="${name}" data-testid="preview-pdf" src="${src}"></iframe>${nav}<p class="preview-note">Can't see the PDF? <a href="${p.url}" target="_blank" rel="noreferrer" data-testid="preview-pdf-open">Open it in a new tab</a> or download it.</p>`;
   }
   if (p.kind === "video" && p.url) return `<video controls playsinline preload="metadata" data-testid="preview-video" src="${p.url}"></video>`;
   if (p.kind === "audio" && p.url) {
