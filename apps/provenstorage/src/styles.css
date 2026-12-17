@@ -152,6 +152,9 @@ button:disabled { cursor: default; opacity: 0.45; }
 .browser { flex: 1; min-width: 0; display: flex; flex-direction: column; padding: 8px 16px 24px; position: relative; }
 .browser.dragover { outline: 2px dashed var(--accent); outline-offset: -8px; }
 .toolbar { display: flex; align-items: center; justify-content: space-between; gap: 12px; min-height: 48px; }
+.type-chips { display: flex; gap: 6px; overflow-x: auto; max-width: 100%; padding: 0 0 8px; }
+.type-chips button { flex: 0 0 auto; height: 32px; padding: 0 12px; border-radius: 999px; border: 1px solid var(--line); background: transparent; }
+.type-chips button[aria-pressed="true"] { background: var(--accent, #1a73e8); color: #fff; border-color: transparent; }
 .crumbs { display: flex; align-items: center; gap: 4px; flex-wrap: wrap; }
 .crumbs button { border-radius: 6px; padding: 4px 6px; font-weight: 500; }
 .crumbs button:hover { background: var(--hover); }

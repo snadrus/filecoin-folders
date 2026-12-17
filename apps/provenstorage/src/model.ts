@@ -28,6 +28,35 @@ export function matchesQuery(entry: { name: string; path: string }, query: strin
   return entry.name.toLowerCase().includes(needle) || entry.path.toLowerCase().includes(needle);
 }
 
+/** Search type chips, in the order they appear. Empty is "Any type". */
+export const TYPE_FILTERS = ["", "folder", "document", "spreadsheet", "image", "pdf"] as const;
+export type TypeFilter = (typeof TYPE_FILTERS)[number];
+
+const TYPE_LABEL: Record<TypeFilter, string> = {
+  "": "Any type",
+  folder: "Folders",
+  document: "Documents",
+  spreadsheet: "Spreadsheets",
+  image: "Images",
+  pdf: "PDFs",
+};
+
+export function typeFilterLabel(filter: TypeFilter): string {
+  return TYPE_LABEL[filter];
+}
+
+export function matchesType(entry: { name: string; type: string; mime?: string }, filter: TypeFilter): boolean {
+  if (!filter) return true;
+  const name = entry.name.toLowerCase();
+  const mime = (entry.mime ?? "").toLowerCase();
+  if (filter === "folder") return entry.type === "dir";
+  if (entry.type === "dir") return false;
+  if (filter === "pdf") return mime === "application/pdf" || name.endsWith(".pdf");
+  if (filter === "image") return mime.startsWith("image/") || /\.(png|jpe?g|gif|webp|svg)$/.test(name);
+  if (filter === "spreadsheet") return felKind(entry.name) === "felanumio" || name.endsWith(".csv");
+  return felKind(entry.name) === "felarumi" || mime.startsWith("text/") || name.endsWith(".md") || name.endsWith(".txt");
+}
+
 export function joinPath(dir: string, name: string): string {
   const clean = name.replace(/^\/+/, "").replace(/\/+$/, "");
   if (!clean) return dir || "/";

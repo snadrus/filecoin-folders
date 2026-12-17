@@ -52,6 +52,8 @@ import {
   isTrashPath,
   joinPath,
   matchesQuery,
+  matchesType,
+  type TypeFilter,
   parentPath,
   sortStats,
   sumSizes,
@@ -237,6 +239,7 @@ export class DriveApp {
   sortKey: SortKey = "name";
   sortDir: 1 | -1 = 1;
   query = "";
+  typeFilter: TypeFilter = "";
   entries: Stat[] = [];
   selected: string[] = [];
   anchor: string | null = null;
@@ -940,7 +943,8 @@ export class DriveApp {
   private filterQuery(entries: Stat[]): Stat[] {
     const query = this.query.trim().toLowerCase();
     if (!query) return entries;
-    return entries.filter((entry) => matchesQuery(entry, query));
+    const typed = this.typeFilter ? entries.filter((entry) => matchesType(entry, this.typeFilter)) : entries;
+    return typed.filter((entry) => matchesQuery(entry, query));
   }
 
   private async walk(dir: string): Promise<Stat[]> {
@@ -2130,7 +2134,7 @@ export class DriveApp {
       });
       return;
     }
-    if (action === "empty-trash") {
+if (action === "empty-trash") {
       this.dialog = {
         mode: "empty-trash",
         title: "Empty trash?",
@@ -2139,6 +2143,12 @@ export class DriveApp {
         note: "Everything in trash will be deleted forever.",
       };
       this.render();
+      return;
+    }
+    if (action === "type-filter") {
+      const next = actionEl?.dataset.type ?? "";
+      this.typeFilter = next === "folder" || next === "document" || next === "spreadsheet" || next === "image" || next === "pdf" ? next : "";
+      void this.refresh();
       return;
     }
     if (action === "view-list" || action === "view-grid") {
@@ -3819,6 +3829,7 @@ export class DriveApp {
       cwdLabel: this.cwd,
       crumbs: breadcrumbs(this.nav, this.nav === "trash" ? this.cwd : this.nav === "drive" ? this.cwd : "/", DEFAULT_VOLUME_LABEL),
       query: this.query,
+      typeFilter: this.typeFilter,
       view: this.view,
       sortKey: this.sortKey,
       sortDir: this.sortDir,

@@ -20,6 +20,9 @@ import {
   formatWhen,
   materialIcon,
   shortAddress,
+  TYPE_FILTERS,
+  typeFilterLabel,
+  type TypeFilter,
 } from "./model.js";
 import { gatewayUrl, groupByFolder } from "./drive-pieces.js";
 import type { UnixfsEntry } from "./unixfs.js";
@@ -159,6 +162,8 @@ export interface ViewModel {
   cwdLabel: string;
   crumbs: { label: string; path: string }[];
   query: string;
+  /** Search type chip. Ignored until there is a query. */
+  typeFilter?: TypeFilter;
   view: ViewMode;
   sortKey: SortKey;
   sortDir: 1 | -1;
@@ -861,6 +866,7 @@ function renderBrowser(model: ViewModel): string {
         <button type="button" data-testid="view-grid" data-action="view-grid" aria-pressed="${model.view === "grid"}" title="Grid" aria-label="Grid view"><span class="material-symbols-outlined" aria-hidden="true">grid_view</span></button>
       </div>
     </div>
+    ${model.query.trim() ? renderTypeChips(model.typeFilter ?? "") : ""}
     ${blocked}
     ${renderParticipantCopies(model)}
     ${
@@ -880,6 +886,14 @@ function renderBrowser(model: ViewModel): string {
     ${model.nav === "loose" && model.looseSummary && filled && model.loadState !== "loading" ? `<p class="note" data-testid="loose-summary">${escapeHtml(model.looseSummary)}</p>` : ""}
     ${empty}
   </section>`;
+}
+
+function renderTypeChips(current: TypeFilter): string {
+  const chips = TYPE_FILTERS.map((filter) => {
+    const on = filter === current;
+    return `<button type="button" data-action="type-filter" data-type="${filter}" data-testid="type-${filter || "any"}" aria-pressed="${on ? "true" : "false"}">${escapeHtml(typeFilterLabel(filter))}</button>`;
+  }).join("");
+  return `<div class="type-chips" data-testid="type-chips" role="toolbar" aria-label="Type">${chips}</div>`;
 }
 
 function sortOption(key: SortKey, label: string, current: SortKey): string {
