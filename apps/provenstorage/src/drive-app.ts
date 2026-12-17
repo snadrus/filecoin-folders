@@ -2289,7 +2289,7 @@ export class DriveApp {
         return;
       }
       // Reads never wait behind the write queue (a pending wallet setup or save can hold it for minutes).
-      if (action === "versions" || action === "details" || action === "download" || action === "share") this.runRead(() => this.runContext(action, paths, targetPath));
+      if (action === "versions" || action === "details" || action === "download" || action === "share" || action === "open-tab") this.runRead(() => this.runContext(action, paths, targetPath));
       else void this.enqueue(() => this.runContext(action, paths, targetPath));
       return;
     }
@@ -2367,7 +2367,7 @@ export class DriveApp {
       this.render();
       return;
     }
-    if (action === "versions" || action === "details" || action === "download" || action === "share") {
+    if (action === "versions" || action === "details" || action === "download" || action === "share" || action === "open-tab") {
       this.runRead(() => this.runContext(action, paths, target));
       return;
     }
@@ -2376,6 +2376,7 @@ export class DriveApp {
 
   private async runContext(action: string, paths: string[], target: string): Promise<void> {
     if (action === "open") return this.openPath(target);
+    if (action === "open-tab") return this.openInNewTab(target);
     if (action === "share") return this.openShare(target);
     if (action === "download") return this.downloadPath(target);
     if (action === "rename") {
