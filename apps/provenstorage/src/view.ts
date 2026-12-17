@@ -843,7 +843,7 @@ const SHORTCUTS: [string, string][] = [
   ["Move to", "Ctrl+Alt+M"],
   ["Details", "I or Alt+Enter"],
   ["Close details", "Esc"],
-  ["List or grid", "V"],
+  ["List or grid", "V or Alt+V, then L"],
   ["Sort menu", "Alt+R"],
   ["Upload files", "Shift+U"],
   ["Upload a folder", "Shift+I"],
