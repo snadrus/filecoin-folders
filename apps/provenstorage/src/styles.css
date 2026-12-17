@@ -172,6 +172,9 @@ button:disabled { cursor: default; opacity: 0.45; }
 .folder-colors { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; padding: 8px 12px 4px; }
 .menu .folder-colors button { width: 28px; height: 28px; min-height: 28px; padding: 0; border-radius: 50%; border: 2px solid #fff; box-shadow: inset 0 0 0 1px var(--line); }
 .menu .folder-colors .color-clear { width: auto; height: 28px; min-height: 28px; padding: 0 8px; border-radius: 999px; box-shadow: none; font-size: 12px; }
+.selection-bar { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; max-width: 100%; padding: 0 0 8px; }
+.selection-bar button { display: inline-flex; align-items: center; gap: 4px; height: 32px; padding: 0 10px; border-radius: 999px; border: 1px solid var(--line); background: transparent; }
+.selection-bar .material-symbols-outlined { font-size: 18px; }
 .type-chips { display: flex; gap: 6px; overflow-x: auto; max-width: 100%; padding: 0 0 8px; }
 .type-chips button { flex: 0 0 auto; height: 32px; padding: 0 12px; border-radius: 999px; border: 1px solid var(--line); background: transparent; }
 .type-chips button[aria-pressed="true"] { background: var(--accent, #1a73e8); color: #fff; border-color: transparent; }
