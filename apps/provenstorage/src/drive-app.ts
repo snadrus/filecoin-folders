@@ -53,9 +53,11 @@ import {
   isTrashPath,
   joinPath,
   defaultSortDir,
+  matchesLocation,
   matchesModified,
   matchesQuery,
   matchesType,
+  type LocationFilter,
   type ModifiedFilter,
   type TypeFilter,
   parentPath,
@@ -246,6 +248,7 @@ export class DriveApp {
   sortDir: 1 | -1 = 1;
   query = "";
   typeFilter: TypeFilter = "";
+  locationFilter: LocationFilter = "";
   modifiedFilter: ModifiedFilter = "";
   entries: Stat[] = [];
   selected: string[] = [];
@@ -974,7 +977,8 @@ export class DriveApp {
     if (!query) return entries;
     const typed = this.typeFilter ? entries.filter((entry) => matchesType(entry, this.typeFilter)) : entries;
     const recent = this.modifiedFilter ? typed.filter((entry) => matchesModified(entry.mtime, this.modifiedFilter)) : typed;
-    return recent.filter((entry) => matchesQuery(entry, query));
+    const placed = this.locationFilter ? recent.filter((entry) => matchesLocation(entry.path, this.cwd, this.locationFilter)) : recent;
+    return placed.filter((entry) => matchesQuery(entry, query));
   }
 
   private async walk(dir: string): Promise<Stat[]> {
@@ -2243,6 +2247,11 @@ if (action === "empty-trash") {
     if (action === "modified-filter") {
       const next = actionEl?.dataset.modified ?? "";
       this.modifiedFilter = next === "today" || next === "week" || next === "month" ? next : "";
+      void this.refresh();
+      return;
+    }
+    if (action === "location-filter") {
+      this.locationFilter = actionEl?.dataset.location === "folder" ? "folder" : "";
       void this.refresh();
       return;
     }
@@ -3959,6 +3968,7 @@ if (action === "empty-trash") {
       query: this.query,
       typeFilter: this.typeFilter,
       modifiedFilter: this.modifiedFilter,
+      locationFilter: this.locationFilter,
       view: this.view,
       sortKey: this.sortKey,
       sortDir: this.sortDir,

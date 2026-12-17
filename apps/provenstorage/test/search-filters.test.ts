@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { matchesModified } from "../src/model.js";
+import { matchesLocation, matchesModified } from "../src/model.js";
 
 const now = Date.parse("2026-12-17T17:00:00Z");
 
@@ -17,5 +17,15 @@ describe("matchesModified", () => {
   it("accepts a timestamp in seconds", () => {
     const todaySeconds = Date.parse("2026-12-17T09:00:00Z") / 1000;
     expect(matchesModified(todaySeconds, "today", now)).toBe(true);
+  });
+});
+
+describe("matchesLocation", () => {
+  it("keeps the open folder and what is inside it", () => {
+    expect(matchesLocation("/Docs/one.txt", "/Docs", "folder")).toBe(true);
+    expect(matchesLocation("/Docs", "/Docs", "folder")).toBe(true);
+    expect(matchesLocation("/Other/one.txt", "/Docs", "folder")).toBe(false);
+    expect(matchesLocation("/Other/one.txt", "/Docs", "")).toBe(true);
+    expect(matchesLocation("/Other/one.txt", "/", "folder")).toBe(true);
   });
 });
