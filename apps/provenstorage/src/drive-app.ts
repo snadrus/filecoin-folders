@@ -1811,6 +1811,30 @@ export class DriveApp {
   }
 
   #openToken = 0;
+  /** Path of the file in the preview, so Previous and Next can walk the list. */
+  #previewPath = "";
+
+  private previewFiles(): { path: string }[] {
+    return this.entries.filter((entry) => entry.type === "file" && !felKind(entry.name));
+  }
+
+  private previewEnds(): { previewPrev: boolean; previewNext: boolean } {
+    const files = this.previewFiles();
+    const at = files.findIndex((entry) => entry.path === this.#previewPath);
+    return { previewPrev: at > 0, previewNext: at >= 0 && at < files.length - 1 };
+  }
+
+  /** Drive: left and right walk the other files while a preview is open. */
+  private stepPreview(dir: 1 | -1): void {
+    const files = this.previewFiles();
+    const at = files.findIndex((entry) => entry.path === this.#previewPath);
+    const next = files[at + dir];
+    if (!next) return;
+    this.selected = [next.path];
+    this.anchor = next.path;
+    this.openNow(next.path);
+  }
+
   private openNow(path: string): void {
     // Folders change the listing, so they keep their place in the queue; files open at once.
     if (this.entries.find((item) => item.path === path)?.type === "dir") {
@@ -1836,6 +1860,7 @@ export class DriveApp {
       this.openFel(stat);
       return;
     }
+    this.#previewPath = path;
     const token = ++this.#openToken;
     this.revokePreview();
     this.preview = { name: stat.name, kind: "none", loading: true };
@@ -2506,8 +2531,13 @@ if (action === "empty-trash") {
       return;
     }
     if (action === "close-preview") {
+      this.#previewPath = "";
       this.revokePreview();
       this.render();
+      return;
+    }
+    if (action === "preview-prev" || action === "preview-next") {
+      this.stepPreview(action === "preview-next" ? 1 : -1);
       return;
     }
     if (action === "details-toggle") {
@@ -3332,6 +3362,7 @@ if (action === "empty-trash") {
       this.toolsMenu = false;
       this.dialog = null;
       this.details = null;
+      this.#previewPath = "";
       this.revokePreview();
       this.render();
       return;
@@ -3350,6 +3381,11 @@ if (action === "empty-trash") {
       }
     }
     // Drive-style keyboard: arrows move the selection, Shift extends it, Enter opens, F2 renames.
+    if (this.preview && !typing && !event.altKey && !event.ctrlKey && !event.metaKey && (event.key === "ArrowLeft" || event.key === "ArrowRight")) {
+      event.preventDefault();
+      this.stepPreview(event.key === "ArrowRight" ? 1 : -1);
+      return;
+    }
     const gridArrow = this.view === "grid" && (event.key === "ArrowLeft" || event.key === "ArrowRight");
     if (!typing && !this.dialog && this.root && (event.key === "ArrowDown" || event.key === "ArrowUp" || gridArrow)) {
       const paths = [...this.root.querySelectorAll<HTMLElement>("[data-testid=entry]")].map((el) => decodeURIComponent(el.dataset.path || ""));
@@ -4547,6 +4583,7 @@ if (action === "empty-trash") {
         finished: this.downloads.finished,
       },
       preview: this.preview,
+      ...this.previewEnds(),
       uploads: this.uploads,
       uploadsOpen: this.uploadsOpen,
       offline: this.offline,
