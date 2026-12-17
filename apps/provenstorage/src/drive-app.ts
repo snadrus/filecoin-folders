@@ -2707,6 +2707,12 @@ if (action === "empty-trash") {
       this.runRead(() => this.showDetails(path));
       return;
     }
+    if (action === "star-details") {
+      const path = this.details?.stat.path ?? "";
+      if (!path || path === "/" || isTrashPath(path)) return;
+      this.toggleStar([path]);
+      return;
+    }
     if (action === "download-details") {
       const path = this.details?.stat.path ?? "";
       if (!path || this.mainnetBlocked) return;
