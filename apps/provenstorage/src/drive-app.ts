@@ -3240,6 +3240,15 @@ if (action === "empty-trash") {
       void this.enqueue(() => this.goForward());
       return true;
     }
+    if (!typing && event.altKey && !cmd && !event.shiftKey && event.key === "ArrowUp") {
+      event.preventDefault();
+      const cwd = this.nav === "trash" ? (this.cwd.startsWith(TRASH_PATH) ? this.cwd : TRASH_PATH) : this.cwd || "/";
+      if (cwd !== "/" && cwd !== TRASH_PATH) {
+        const parent = parentPath(cwd);
+        void this.enqueue(() => this.showPlace({ nav: isTrashPath(parent) ? "trash" : "drive", cwd: parent }));
+      }
+      return true;
+    }
     if (!typing && event.altKey && !cmd && event.code === "KeyN") {
       event.preventDefault();
       this.newMenu = true;
