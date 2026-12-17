@@ -27,6 +27,7 @@ import {
   TYPE_FILTERS,
   locationFilterLabel,
   parentPath,
+  itemCountLabel,
   recentGroup,
   isTrashPath,
   modifiedFilterLabel,
@@ -856,6 +857,15 @@ function renderShortcuts(): string {
   </div>`;
 }
 
+function countLabel(model: ViewModel): string {
+  if (model.selected.length) {
+    const text = model.selected.length === 1 ? "1 selected" : `${model.selected.length} selected`;
+    return `<span class="selection-count" data-testid="selection-count">${text}</span>`;
+  }
+  const text = itemCountLabel(model.entries);
+  return text ? `<span class="selection-count" data-testid="item-count">${escapeHtml(text)}</span>` : "";
+}
+
 function renderRows(model: ViewModel): string {
   if (model.nav === "loose") return renderLooseList(model.loose);
   if (model.nav !== "recent") return model.entries.map((entry, index) => renderEntry(entry, model, index)).join("");
@@ -915,7 +925,7 @@ function renderBrowser(model: ViewModel): string {
           ${model.fileMenu ? renderFileMenu(model.fileActions) : ""}
         </div>
         ${model.nav === "trash" && model.entries.length ? `<button type="button" class="empty-trash" data-testid="empty-trash" data-action="empty-trash">Empty trash</button>` : ""}
-        ${model.selected.length ? `<span class="selection-count" data-testid="selection-count">${model.selected.length === 1 ? "1 selected" : `${model.selected.length} selected`}</span>` : ""}
+        ${countLabel(model)}
         ${selectAllButton(model)}
         <label class="sort-label">Sort
           <select data-testid="sort-select" data-action="sort-select">

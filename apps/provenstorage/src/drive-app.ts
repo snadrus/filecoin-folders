@@ -61,6 +61,7 @@ import {
   type ModifiedFilter,
   type TypeFilter,
   parentPath,
+  itemCountLabel,
   sortStats,
   splitStem,
   sumSizes,
@@ -823,11 +824,27 @@ export class DriveApp {
     const tools = this.root?.querySelector(".tools");
     if (!tools) return;
     const existing = tools.querySelector<HTMLElement>("[data-testid=selection-count]");
+    const item = tools.querySelector<HTMLElement>("[data-testid=item-count]");
     const n = this.selected.length;
     if (!n) {
       existing?.remove();
+      const label = itemCountLabel(this.entries);
+      if (!label) {
+        item?.remove();
+        return;
+      }
+      if (item) {
+        item.textContent = label;
+        return;
+      }
+      const node = this.root!.ownerDocument.createElement("span");
+      node.className = "selection-count";
+      node.dataset.testid = "item-count";
+      node.textContent = label;
+      tools.insertBefore(node, tools.querySelector(".sort-label"));
       return;
     }
+    item?.remove();
     const text = n === 1 ? "1 selected" : `${n} selected`;
     if (existing) {
       existing.textContent = text;

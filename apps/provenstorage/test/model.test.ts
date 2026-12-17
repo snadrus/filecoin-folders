@@ -9,6 +9,7 @@ import {
   formatBytes,
   isTrashPath,
   meterPercent,
+  itemCountLabel,
   recentGroup,
   sortStats,
   uniqueName,
@@ -85,6 +86,12 @@ describe("model", () => {
   it("sorts names with numbers the way people count", () => {
     const sorted = sortStats([stat("file10.txt", "file"), stat("file2.txt", "file"), stat("file1.txt", "file")], "name", 1, true);
     expect(sorted.map((entry) => entry.name)).toEqual(["file1.txt", "file2.txt", "file10.txt"]);
+  });
+
+  it("counts folders and files the way Drive does", () => {
+    expect(itemCountLabel([])).toBe("");
+    expect(itemCountLabel([{ type: "file" }])).toBe("1 file");
+    expect(itemCountLabel([{ type: "dir" }, { type: "file" }, { type: "file" }])).toBe("1 folder, 2 files");
   });
 
   it("groups recent files the way Drive does", () => {

@@ -28,6 +28,18 @@ export function recentGroup(mtime: number, now = Date.now()): string {
   return "Older";
 }
 
+/** Drive's status line: "2 folders, 3 files". Empty when the folder is empty. */
+export function itemCountLabel(entries: readonly { type: string }[]): string {
+  const folders = entries.filter((entry) => entry.type === "dir").length;
+  const files = entries.length - folders;
+  const parts: string[] = [];
+  if (folders === 1) parts.push("1 folder");
+  else if (folders) parts.push(`${folders} folders`);
+  if (files === 1) parts.push("1 file");
+  else if (files) parts.push(`${files} files`);
+  return parts.join(", ");
+}
+
 export function baseName(path: string): string {
   if (path === "/" || path === "") return "";
   const trimmed = path.endsWith("/") ? path.slice(0, -1) : path;
