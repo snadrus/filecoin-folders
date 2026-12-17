@@ -810,7 +810,7 @@ const SHORTCUTS: [string, string][] = [
   ["Upload file", "Alt+C, then U"],
   ["Upload folder", "Alt+C, then I"],
   ["Go to navigation", "Alt+G, then N"],
-  ["Undo move to trash", "Ctrl+Z"],
+  ["Undo trash or a move", "Ctrl+Z"],
 ];
 
 function renderShortcuts(): string {

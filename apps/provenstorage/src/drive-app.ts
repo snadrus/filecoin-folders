@@ -1548,6 +1548,51 @@ export class DriveApp {
       this.mapOrigins(move.from, move.to);
       this.selected = this.selected.map((item) => remap(item, move.from, move.to));
     }
+    if (moves.length) {
+      this.#lastMoved = moves;
+      this.toasts = this.toasts.filter((toast) => toast.action !== "undo-move");
+      const where = dest === "/" ? DEFAULT_VOLUME_LABEL : baseName(dest);
+      const text = moves.length === 1 ? `“${baseName(moves[0]!.from)}” moved to ${where}` : `${moves.length} items moved to ${where}`;
+      this.toastAction(text, "undo-move", "Undo");
+    }
+    this.render();
+  }
+
+  #lastMoved: { from: string; to: string }[] = [];
+
+  private undoMove(): void {
+    const planned = this.#lastMoved;
+    this.#lastMoved = [];
+    this.toasts = this.toasts.filter((toast) => toast.action !== "undo-move");
+    this.render();
+    if (planned.length) void this.enqueue(() => this.reverseMoves(planned));
+  }
+
+  /** Puts a move back where it came from. A name that is taken again gets a unique name. */
+  private async reverseMoves(planned: { from: string; to: string }[]): Promise<void> {
+    const view = await this.editingVolume();
+    const ops: StagedOp[] = [];
+    const done: { from: string; to: string }[] = [];
+    for (const move of planned) {
+      const parent = parentPath(move.from);
+      if (parent !== "/") ops.push({ op: "mkdir", path: parent });
+      let dest = move.from;
+      try {
+        await view.stat(dest);
+        const siblings = await view.ls(parent);
+        dest = joinPath(parent, uniqueName(baseName(move.from), new Set(siblings.map((item) => item.name))));
+      } catch (error) {
+        if (!(error instanceof NotFoundError)) throw error;
+      }
+      ops.push({ op: "mv", from: move.to, to: dest });
+      done.push({ from: move.to, to: dest });
+    }
+    await this.stage(ops);
+    for (const move of done) {
+      this.moveStarPrefix(move.from, move.to);
+      this.mapOrigins(move.from, move.to);
+      this.selected = this.selected.map((item) => remap(item, move.from, move.to));
+    }
     this.render();
   }
 
@@ -2412,6 +2457,10 @@ if (action === "empty-trash") {
       this.undoTrash();
       return;
     }
+    if (action === "undo-move") {
+      this.undoMove();
+      return;
+    }
     if (action === "dismiss-toast") {
       const id = actionEl?.dataset.id;
       this.toasts = this.toasts.filter((toast) => toast.id !== id);
@@ -2970,10 +3019,14 @@ if (action === "empty-trash") {
       void this.openInNewTab(this.selected[0]!);
       return true;
     }
-    if (cmd && key === "z" && !event.shiftKey && !event.altKey && this.toasts.some((toast) => toast.action === "undo-trash")) {
-      event.preventDefault();
-      this.undoTrash();
-      return true;
+    if (cmd && key === "z" && !event.shiftKey && !event.altKey) {
+      const undo = [...this.toasts].reverse().find((toast) => toast.action === "undo-move" || toast.action === "undo-trash");
+      if (undo) {
+        event.preventDefault();
+        if (undo.action === "undo-move") this.undoMove();
+        else this.undoTrash();
+        return true;
+      }
     }
     if (cmd || event.altKey) return false;
     if (event.key === "#" && this.selected.length && this.volume && !this.mainnetBlocked) {
