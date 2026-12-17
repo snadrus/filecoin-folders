@@ -840,6 +840,9 @@ export class DriveApp {
       const node = this.root!.ownerDocument.createElement("span");
       node.className = "selection-count";
       node.dataset.testid = "item-count";
+      node.setAttribute("role", "status");
+      node.setAttribute("aria-live", "polite");
+      node.setAttribute("aria-atomic", "true");
       node.textContent = label;
       tools.insertBefore(node, tools.querySelector(".sort-label"));
       return;
@@ -853,6 +856,9 @@ export class DriveApp {
     const node = this.root!.ownerDocument.createElement("span");
     node.className = "selection-count";
     node.dataset.testid = "selection-count";
+    node.setAttribute("role", "status");
+    node.setAttribute("aria-live", "polite");
+    node.setAttribute("aria-atomic", "true");
     node.textContent = text;
     tools.insertBefore(node, tools.querySelector(".sort-label"));
   }
