@@ -3247,6 +3247,13 @@ if (action === "empty-trash") {
 
   private onDblClick(event: MouseEvent): void {
     this.clearRename();
+    const crumb = (event.target as HTMLElement | null)?.closest<HTMLElement>("[data-testid=breadcrumb][data-current=true]");
+    if (crumb) {
+      if (this.nav === "drive" && this.cwd !== "/" && !isTrashPath(this.cwd) && this.volume && !this.mainnetBlocked) {
+        void this.runContext("rename", [this.cwd], this.cwd);
+      }
+      return;
+    }
     const entry = (event.target as HTMLElement | null)?.closest<HTMLElement>("[data-testid=entry]");
     if (!entry?.dataset.path) return;
     const path = decodeURIComponent(entry.dataset.path);
