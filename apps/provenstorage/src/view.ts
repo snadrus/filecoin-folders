@@ -795,6 +795,7 @@ const SHORTCUTS: [string, string][] = [
   ["Share", "Ctrl+Alt+A"],
   ["Move to trash", "Delete or #"],
   ["Move selection", "↑ ↓, and ← → in grid"],
+  ["First or last file", "Home / End"],
   ["Toggle selection", "Space"],
   ["Select all", "Ctrl+A"],
   ["Copy", "Ctrl+C"],

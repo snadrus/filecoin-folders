@@ -3315,6 +3315,28 @@ if (action === "empty-trash") {
       }
       return;
     }
+    if (!typing && !this.dialog && this.root && (event.key === "Home" || event.key === "End") && !event.ctrlKey && !event.metaKey && !event.altKey) {
+      const paths = [...this.root.querySelectorAll<HTMLElement>("[data-testid=entry]")].map((el) => decodeURIComponent(el.dataset.path || "")).filter(Boolean);
+      if (paths.length) {
+        event.preventDefault();
+        const next = event.key === "Home" ? paths[0]! : paths[paths.length - 1]!;
+        const moved = applySelection({
+          ordered: paths,
+          selected: this.selected,
+          anchor: this.anchor ?? this.selected.at(-1) ?? next,
+          path: next,
+          shift: event.shiftKey,
+          toggle: false,
+        });
+        this.selected = moved.selected;
+        this.anchor = moved.anchor;
+        this.patchSelection();
+        const row = this.root.querySelector<HTMLElement>(`[data-testid=entry][data-path="${encodeURIComponent(next)}"]`);
+        row?.scrollIntoView({ block: "nearest" });
+        row?.focus({ preventScroll: true });
+      }
+      return;
+    }
     if (!typing && !this.dialog && !event.ctrlKey && !event.metaKey && event.key === "Enter" && this.selected.length === 1 && !(event.target as HTMLElement | null)?.closest("button, a, [role=menu]")) {
       event.preventDefault();
       this.openNow(this.selected[0]!);
