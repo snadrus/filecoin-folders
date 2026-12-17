@@ -2972,6 +2972,11 @@ if (action === "empty-trash") {
       if (path) this.openNow(path);
       return;
     }
+    if (action === "open-download") {
+      const path = decodeURIComponent(actionEl?.dataset.path ?? "");
+      if (path) this.openNow(path);
+      return;
+    }
     if (action === "loose-adopt" || action === "loose-adopt-folder" || action === "loose-adopt-all") {
       const drive = this.looseRows.filter((row) => row.origin === "drive");
       const picked =

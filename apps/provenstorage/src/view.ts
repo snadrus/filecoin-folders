@@ -245,7 +245,7 @@ export interface ViewModel {
     active: { id: string; name: string; stage: string } | null;
     pending: { id: string; name: string }[];
     error: string | null;
-    finished: string[];
+    finished: { name: string; path?: string }[];
   };
   preview: PreviewState | null;
   /** Another file sits before or after the one in the preview. */
@@ -1392,7 +1392,13 @@ function downloadRows(model: ViewModel): string {
   const active = queue.active
     ? `<p data-testid="download-active">${escapeHtml(queue.active.name)} · ${escapeHtml(queue.active.stage)}</p>`
     : "";
-  const finished = queue.finished.map((name) => `<p data-testid="download-finished">${escapeHtml(name)}</p>`).join("");
+  const finished = queue.finished
+    .map((item) =>
+      item.path
+        ? `<p data-testid="download-finished"><button type="button" data-action="open-download" data-path="${encodeURIComponent(item.path)}" data-testid="open-download">${escapeHtml(item.name)}</button></p>`
+        : `<p data-testid="download-finished">${escapeHtml(item.name)}</p>`,
+    )
+    .join("");
   const pending = queue.pending
     .map(
       (item) =>
