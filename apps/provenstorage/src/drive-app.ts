@@ -3714,6 +3714,12 @@ if (action === "empty-trash") {
       this.toggleStar(paths);
       return true;
     }
+    if (!typing && event.shiftKey && !cmd && !event.altKey && key === "d" && this.volume && !this.mainnetBlocked && this.nav === "drive") {
+      const paths = this.selected.length ? [...this.selected] : [this.cwd || "/"];
+      event.preventDefault();
+      void this.enqueue(() => this.downloadPaths(paths));
+      return true;
+    }
     if (key === "v") {
       event.preventDefault();
       this.view = this.view === "list" ? "grid" : "list";
