@@ -734,6 +734,7 @@ function renderFileMenu(actions: FileActions | undefined): string {
     ${item("delete-forever", "delete_forever", "Delete forever", none)}
     ${item("details", "info", "Details", none)}`
     : `${item("share", "share", "Share", !a.canShare)}
+    ${item("open-tab", "tab", "Open in new tab", none)}
     ${item("download", "download", "Download", none || a.directory)}
     ${item("rename", "edit", "Rename", none)}
     ${item("move", "drive_file_move", "Move to", none)}
@@ -1048,6 +1049,7 @@ function renderContext(context: ContextState): string {
   }
   return `<div class="menu floating" data-menu="context" data-testid="context-menu" style="left:${context.x}px;top:${context.y}px">
     ${title}${item("open", "open_in_new", "Open")}
+    ${item("open-tab", "tab", "Open in new tab")}
     ${item("share", "share", "Share")}
     ${item("download", "download", "Download", context.directory)}
     ${item("rename", "edit", "Rename")}
