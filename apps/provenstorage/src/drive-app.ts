@@ -2145,6 +2145,21 @@ export class DriveApp {
     return { name, url: "", note: "This item doesn't have a link yet." };
   }
 
+  /** Ctrl+Alt+L. Copies the same link the Share dialog shows. */
+  private async copyLinks(paths: string[]): Promise<void> {
+    const urls: string[] = [];
+    for (const path of paths) {
+      const shared = await this.sharePresentation(path);
+      if (shared.url) urls.push(shared.url);
+    }
+    if (!urls.length) {
+      this.toast("This item doesn't have a link yet.");
+      this.render();
+      return;
+    }
+    await this.copyText(urls.join("\n"), urls.length === 1 ? "Link copied" : "Links copied");
+  }
+
   private async openShare(path: string): Promise<void> {
     const shared = await this.sharePresentation(path);
     this.fileMenu = false;
@@ -3700,6 +3715,17 @@ if (action === "empty-trash") {
       if (!path) this.toast("Select one item to share.");
       else this.runRead(() => this.openShare(path));
       this.render();
+      return true;
+    }
+    if (cmd && event.altKey && !event.shiftKey && event.code === "KeyL" && this.volume && !this.mainnetBlocked) {
+      const paths = this.selected.length
+        ? [...this.selected]
+        : this.nav === "drive" && !isTrashPath(this.cwd)
+          ? [this.cwd || "/"]
+          : [];
+      if (!paths.length) return false;
+      event.preventDefault();
+      void this.enqueue(() => this.copyLinks(paths));
       return true;
     }
     if (cmd && event.altKey && event.code === "KeyM" && this.selected.length && !this.mainnetBlocked) {
