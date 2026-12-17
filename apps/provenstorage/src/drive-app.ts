@@ -61,6 +61,7 @@ import {
   type ModifiedFilter,
   type TypeFilter,
   folderBranches,
+  formatBytes,
   parentPath,
   statusCount,
   sortStats,
@@ -2279,7 +2280,13 @@ export class DriveApp {
         if (!(error instanceof NotFoundError)) throw error;
       }
       const n = kids.filter((item) => !(stat.path === "/" && item.name === ".trash")).length;
-      contains = n === 1 ? "1 item" : `${n} items`;
+      let bytes = 0;
+      try {
+        bytes = sumSizes((await this.walk(stat.path)).filter((item) => item.type === "file" && !isTrashPath(item.path)));
+      } catch (error) {
+        if (!(error instanceof NotFoundError)) throw error;
+      }
+      contains = `${n === 1 ? "1 item" : `${n} items`} · ${formatBytes(bytes)}`;
     }
     const openedAt = this.openedAt(stat.path);
     this.details = {
