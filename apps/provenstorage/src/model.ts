@@ -62,7 +62,7 @@ export function matchesQuery(entry: { name: string; path: string }, query: strin
 }
 
 /** Search type chips, in the order they appear. Empty is "Any type". */
-export const TYPE_FILTERS = ["", "folder", "document", "spreadsheet", "image", "pdf"] as const;
+export const TYPE_FILTERS = ["", "folder", "document", "spreadsheet", "image", "pdf", "video", "audio"] as const;
 export type TypeFilter = (typeof TYPE_FILTERS)[number];
 
 const TYPE_LABEL: Record<TypeFilter, string> = {
@@ -72,6 +72,8 @@ const TYPE_LABEL: Record<TypeFilter, string> = {
   spreadsheet: "Spreadsheets",
   image: "Images",
   pdf: "PDFs",
+  video: "Videos",
+  audio: "Audio",
 };
 
 export function typeFilterLabel(filter: TypeFilter): string {
@@ -86,6 +88,8 @@ export function matchesType(entry: { name: string; type: string; mime?: string }
   if (entry.type === "dir") return false;
   if (filter === "pdf") return mime === "application/pdf" || name.endsWith(".pdf");
   if (filter === "image") return mime.startsWith("image/") || /\.(png|jpe?g|gif|webp|svg)$/.test(name);
+  if (filter === "video") return mime.startsWith("video/") || /\.(mp4|webm|mov|mkv)$/.test(name);
+  if (filter === "audio") return mime.startsWith("audio/") || /\.(mp3|wav|m4a|ogg)$/.test(name);
   if (filter === "spreadsheet") return felKind(entry.name) === "felanumio" || name.endsWith(".csv");
   return felKind(entry.name) === "felarumi" || mime.startsWith("text/") || name.endsWith(".md") || name.endsWith(".txt");
 }

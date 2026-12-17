@@ -57,6 +57,7 @@ import {
   matchesModified,
   matchesQuery,
   matchesType,
+  TYPE_FILTERS,
   type LocationFilter,
   type ModifiedFilter,
   type TypeFilter,
@@ -105,6 +106,7 @@ import { privateFolderShareMaker, privateShareMaker } from "./private/share-hook
 import { rememberSelf, renderApp, setDatasetVisibilityChoice, type ActivityRow, type DialogState, type PreviewState, type UploadRow, type ViewModel } from "./view.js";
 import { buildPreview, htmlRenderUrl, revokePreview as revokePreviewUrls } from "./preview/build.js";
 import { lineDiff, looksBinary } from "./preview/diff.js";
+import { CONTENT_READ_LIMIT, CONTENT_READ_MAX, contentSnippet, searchableFile } from "./content-search.js";
 import { filesFromDrop } from "./drop-files.js";
 import { saveBytes } from "./preview/download.js";
 import { zipStore } from "./zip-store.js";
@@ -256,6 +258,9 @@ export class DriveApp {
   /** Drive's "Folders on top". Off lets a folder sort in with the files. */
   foldersFirst = true;
   query = "";
+  /** Path to the snippet that matched the current search inside the file. */
+  #contentHits = new Map<string, string>();
+  #contentToken = 0;
   typeFilter: TypeFilter = "";
   locationFilter: LocationFilter = "";
   modifiedFilter: ModifiedFilter = "";
@@ -1142,7 +1147,44 @@ export class DriveApp {
     const recent = this.modifiedFilter ? typed.filter((entry) => matchesModified(entry.mtime, this.modifiedFilter)) : typed;
     const placed = this.locationFilter ? recent.filter((entry) => matchesLocation(entry.path, this.cwd, this.locationFilter)) : recent;
     if (!query) return placed;
-    return placed.filter((entry) => matchesQuery(entry, query));
+    return placed.filter((entry) => matchesQuery(entry, query) || this.#contentHits.has(entry.path));
+  }
+
+  private clearContentSearch(): void {
+    this.#contentHits = new Map();
+    this.#contentToken += 1;
+  }
+
+  /** Name matches stay instant. Text files are then opened and matched by their contents. */
+  private async scanContent(): Promise<void> {
+    const query = this.query.trim();
+    const token = ++this.#contentToken;
+    if (!query) return;
+    const volume = this.viewVolume();
+    if (!volume) return;
+    const files = (await this.walk("/")).filter((entry) => entry.type === "file" && !isTrashPath(entry.path) && searchableFile(entry.name, entry.size) && !matchesQuery(entry, query));
+    const hits = new Map<string, string>();
+    let read = 0;
+    for (const file of files) {
+      if (token !== this.#contentToken) return;
+      if (read >= CONTENT_READ_MAX) break;
+      read += 1;
+      try {
+        const bytes = await volume.get(file.path);
+        if (token !== this.#contentToken) return;
+        const text = new TextDecoder().decode(bytes.byteLength > CONTENT_READ_LIMIT ? bytes.subarray(0, CONTENT_READ_LIMIT) : bytes);
+        const snippet = contentSnippet(text, query);
+        if (snippet) hits.set(file.path, snippet);
+      } catch {
+        // A file that cannot be read stays out of the content results.
+      }
+    }
+    if (token !== this.#contentToken) return;
+    this.#contentHits = hits;
+    if (!hits.size) return;
+    this.entries = await this.loadListing();
+    if (token !== this.#contentToken) return;
+    this.render();
   }
 
   private async walk(dir: string): Promise<Stat[]> {
@@ -2709,6 +2751,7 @@ export class DriveApp {
     }
     if (action === "clear-search") {
       this.query = "";
+      this.clearContentSearch();
       const search = this.root?.querySelector<HTMLInputElement>("input[data-testid=search]");
       if (search) search.value = "";
       void this.queueRefresh();
@@ -2726,6 +2769,7 @@ export class DriveApp {
         this.nav = nav;
         this.selected = [];
         this.query = "";
+        this.clearContentSearch();
         if (nav === "loose") {
           this.looseRows = [];
           this.looseProgress = "";
@@ -2775,7 +2819,7 @@ if (action === "empty-trash") {
     }
     if (action === "type-filter") {
       const next = actionEl?.dataset.type ?? "";
-      this.typeFilter = next === "folder" || next === "document" || next === "spreadsheet" || next === "image" || next === "pdf" ? next : "";
+      this.typeFilter = (TYPE_FILTERS as readonly string[]).includes(next) ? (next as TypeFilter) : "";
       void this.refresh();
       return;
     }
@@ -3219,6 +3263,7 @@ if (action === "empty-trash") {
     this.selected = [];
     this.anchor = null;
     this.query = "";
+    this.clearContentSearch();
     await this.refresh();
   }
 
@@ -3703,7 +3748,8 @@ if (action === "empty-trash") {
     if (!target) return;
     if (target.dataset.testid === "search") {
       this.query = target.value;
-      void this.queueRefresh();
+      this.clearContentSearch();
+      void this.queueRefresh().then(() => this.scanContent());
       return;
     }
     if (target.dataset.testid === "felarumi-url") {
@@ -4187,6 +4233,7 @@ if (action === "empty-trash") {
       if (!busy && this.query.trim()) {
         event.preventDefault();
         this.query = "";
+        this.clearContentSearch();
         const search = this.root?.querySelector<HTMLInputElement>("input[data-testid=search]");
         if (search) search.value = "";
         void this.queueRefresh();
@@ -5578,6 +5625,7 @@ if (action === "empty-trash") {
       cwdLabel: this.cwd,
       crumbs: breadcrumbs(this.nav, this.nav === "trash" ? this.cwd : this.nav === "drive" ? this.cwd : "/", DEFAULT_VOLUME_LABEL),
       query: this.query,
+      contentSnippets: Object.fromEntries(this.#contentHits),
       typeFilter: this.typeFilter,
       modifiedFilter: this.modifiedFilter,
       locationFilter: this.locationFilter,
