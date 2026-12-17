@@ -887,6 +887,7 @@ function renderBrowser(model: ViewModel): string {
         </label>
         <button type="button" data-testid="view-list" data-action="view-list" aria-pressed="${model.view === "list"}" title="List" aria-label="List view"><span class="material-symbols-outlined" aria-hidden="true">view_list</span></button>
         <button type="button" data-testid="view-grid" data-action="view-grid" aria-pressed="${model.view === "grid"}" title="Grid" aria-label="Grid view"><span class="material-symbols-outlined" aria-hidden="true">grid_view</span></button>
+        <button type="button" data-testid="details-toggle" data-action="details-toggle" aria-pressed="${model.details ? "true" : "false"}" title="Info" aria-label="Info"><span class="material-symbols-outlined" aria-hidden="true">info</span></button>
       </div>
     </div>
     ${model.query.trim() ? renderSearchChips(model) : ""}

@@ -2469,6 +2469,21 @@ if (action === "empty-trash") {
       this.render();
       return;
     }
+    if (action === "details-toggle") {
+      const path = this.selected.length === 1 ? this.selected[0]! : this.selected.length === 0 && this.nav === "drive" && !isTrashPath(this.cwd) ? this.cwd || "/" : "";
+      if (this.details && (!path || this.details.stat.path === path)) {
+        this.details = null;
+        this.render();
+        return;
+      }
+      if (!path) {
+        this.toast("Select one item to see details.");
+        this.render();
+        return;
+      }
+      this.runRead(() => this.showDetails(path));
+      return;
+    }
     if (action === "close-details") {
       this.details = null;
       this.render();
