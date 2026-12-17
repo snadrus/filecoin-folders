@@ -3334,7 +3334,7 @@ if (action === "empty-trash") {
     if (!real) return;
     const name = baseName(path);
     const doc = this.root?.ownerDocument ?? document;
-    const idle = { download: async () => undefined, restore: async () => undefined };
+    const idle = { download: async () => undefined, restore: async () => undefined, preview: async () => undefined };
     // Reading history walks committed roots on Filecoin and can take a while: open at once with a loading row.
     showVersions(doc, name, null, idle);
     const open = () => doc.querySelector("[data-testid=versions-dialog]") !== null;
@@ -3355,6 +3355,11 @@ if (action === "empty-trash") {
         download: async (index) => {
           const bytes = await real.getAt(history[index]!.pieceCid, path);
           saveBytes(bytes, name, guessMime(name, ""));
+        },
+        preview: async (index) => {
+          const bytes = await real.getAt(history[index]!.pieceCid, path);
+          this.preview = buildPreview(name, guessMime(name, ""), bytes);
+          this.render();
         },
         restore: async (index) => {
           const bytes = await real.getAt(history[index]!.pieceCid, path);
