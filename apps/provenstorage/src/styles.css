@@ -253,6 +253,9 @@ button:disabled { cursor: default; opacity: 0.45; }
 .details header, .preview header, .uploads header { display: flex; justify-content: space-between; align-items: center; gap: 8px; }
 .details h2, .preview h2 { font-size: 16px; margin: 0; word-break: break-word; }
 .details label { display: block; margin-top: 14px; color: var(--muted); font-size: 12px; }
+.detail-facts { display: grid; grid-template-columns: 88px 1fr; gap: 6px 8px; margin: 14px 0 0; font-size: 13px; }
+.detail-facts dt { color: var(--muted); }
+.detail-facts dd { margin: 0; overflow-wrap: anywhere; }
 .cid-row { display: flex; gap: 8px; align-items: flex-start; }
 .cid-row code { flex: 1; word-break: break-all; font-size: 12px; }
 .history { list-style: none; padding: 0; margin: 8px 0; }

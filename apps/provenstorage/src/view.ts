@@ -291,7 +291,7 @@ function renderScreen(model: ViewModel): string {
     ${renderDrawerScrim(model)}
     <main class="workspace">
       ${renderBrowser(model)}
-      ${model.details ? renderDetails(model.details) : ""}
+      ${model.details ? renderDetails(model.details, model.owner) : ""}
     </main>
     <button class="fab" data-testid="new-fab" data-action="new-toggle" type="button" aria-label="New: folder, upload, ProvenPen or ProvenGrid" ${model.mainnetBlocked ? "disabled" : ""}><span class="material-symbols-outlined" aria-hidden="true">add</span></button>
     ${model.newMenu || model.context || model.accountMenu || model.fileMenu ? `<div class="sheet-scrim" data-testid="sheet-scrim" aria-hidden="true"></div>` : ""}
@@ -1060,7 +1060,23 @@ function renderContext(context: ContextState): string {
   </div>`;
 }
 
-function renderDetails(details: ViewModel["details"] & object): string {
+function historyMillis(timestamp: number): number {
+  return timestamp * (timestamp < 10_000_000_000 ? 1000 : 1);
+}
+
+function locationOf(path: string): string {
+  const parts = path.split("/").filter(Boolean);
+  parts.pop();
+  return ["My Folders", ...parts].join(" / ");
+}
+
+function renderDetails(details: ViewModel["details"] & object, owner: string): string {
+  const isWallet = /^0x[0-9a-fA-F]{40}$/.test(owner);
+  const who = isWallet ? personOf(owner) : null;
+  const ownerLabel = who?.displayName || (owner ? shortAddress(owner) : "You");
+  const stamps = details.history.map((entry) => entry.timestamp).filter((stamp) => stamp > 0);
+  const created = formatWhen(stamps.length ? Math.min(...stamps.map(historyMillis)) : details.stat.mtime);
+  const modified = formatWhen(details.stat.mtime);
   const history = [...details.history].reverse();
   const rows = history.length
     ? history
@@ -1073,6 +1089,12 @@ function renderDetails(details: ViewModel["details"] & object): string {
   return `<aside class="details" data-testid="details">
     <header><h2>${escapeHtml(details.stat.name)}</h2><button type="button" data-action="close-details" aria-label="Close details"><span class="material-symbols-outlined" aria-hidden="true">close</span></button></header>
     <p class="meta">${details.stat.type === "dir" ? "Folder" : escapeHtml(details.stat.mime || "File")} · ${details.stat.type === "dir" ? "—" : escapeHtml(formatBytes(details.stat.size))}</p>
+    <dl class="detail-facts" data-testid="detail-facts">
+      <dt>Owner</dt><dd data-testid="detail-owner">${escapeHtml(ownerLabel)}</dd>
+      <dt>Created</dt><dd data-testid="detail-created">${escapeHtml(created)}</dd>
+      <dt>Modified</dt><dd data-testid="detail-modified">${escapeHtml(modified)}</dd>
+      <dt>Location</dt><dd data-testid="detail-location">${escapeHtml(locationOf(details.stat.path))}</dd>
+    </dl>
     <label>Piece CID</label>
     <div class="cid-row">
       <code data-testid="piece-cid">${escapeHtml(details.pieceCid || "—")}</code>
