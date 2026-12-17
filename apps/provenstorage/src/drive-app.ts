@@ -3149,8 +3149,30 @@ if (action === "empty-trash") {
     this.openNow(path);
   }
 
+  /** Right-click or a held touch on the open folder's name. */
+  private openCurrentMenu(x: number, y: number): boolean {
+    if (this.nav !== "drive" || this.cwd === "/" || isTrashPath(this.cwd) || this.mainnetBlocked) return false;
+    this.newMenu = false;
+    this.fileMenu = false;
+    this.accountMenu = false;
+    this.toolsMenu = false;
+    this.context = {
+      x: Math.max(8, Math.min(x, window.innerWidth - 220)),
+      y: Math.max(8, Math.min(y, window.innerHeight - 160)),
+      paths: [this.cwd],
+      target: this.cwd,
+    };
+    this.render();
+    return true;
+  }
+
   private onContextMenu(event: MouseEvent): void {
     const target = event.target as HTMLElement | null;
+    const here = target?.closest<HTMLElement>("[data-testid=breadcrumb][data-current=true]");
+    if (here && this.openCurrentMenu(event.clientX, event.clientY)) {
+      event.preventDefault();
+      return;
+    }
     const entry = target?.closest<HTMLElement>("[data-testid=entry]");
     if (!entry?.dataset.path) {
       const browser = target?.closest("[data-testid=browser]");
@@ -3901,6 +3923,17 @@ if (action === "empty-trash") {
   private armLongPress(event: PointerEvent): void {
     this.clearLongPress();
     if (event.pointerType !== "touch") return;
+    const here = (event.target as HTMLElement | null)?.closest<HTMLElement>("[data-testid=breadcrumb][data-current=true]");
+    if (here) {
+      const x = event.clientX;
+      const y = event.clientY;
+      this.#pressTimer = window.setTimeout(() => {
+        this.#pressTimer = 0;
+        this.#suppressClick = true;
+        this.openCurrentMenu(x, y);
+      }, 500);
+      return;
+    }
     const entry = (event.target as HTMLElement | null)?.closest<HTMLElement>("[data-testid=entry]");
     if (!entry?.dataset.path) return;
     const x = event.clientX;
@@ -4902,7 +4935,7 @@ if (action === "empty-trash") {
             x: this.context.x,
             y: this.context.y,
             trash: this.nav === "trash" || isTrashPath(this.context.target),
-            directory: target?.type === "dir",
+            directory: target?.type === "dir" || this.context.target === this.cwd,
             starred: this.context.paths.every((path) => this.stars.has(path)),
             title: this.context.title || (this.context.paths.length > 1 ? `${this.context.paths.length} items` : baseName(this.context.target)),
             ...(this.context.items ? { items: this.context.items } : {}),
