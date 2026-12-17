@@ -3599,10 +3599,13 @@ if (action === "empty-trash") {
     const entry = target?.closest<HTMLElement>("[data-testid=entry]");
     const crumb = target?.closest<HTMLElement>("[data-testid=breadcrumb]");
     const star = target?.closest<HTMLElement>("[data-testid=nav-starred]");
+    const trash = target?.closest<HTMLElement>("[data-testid=nav-trash]");
+    const fromOutside = event.dataTransfer.types.includes("Files");
     this.root?.querySelectorAll("[data-drop=true]").forEach((node) => node.setAttribute("data-drop", "false"));
     if (entry?.dataset.type === "dir" && entry.dataset.path) entry.setAttribute("data-drop", "true");
     else if (crumb?.dataset.path && !isTrashPath(decodeURIComponent(crumb.dataset.path))) crumb.setAttribute("data-drop", "true");
-    else if (star && !event.dataTransfer.types.includes("Files")) star.setAttribute("data-drop", "true");
+    else if (star && !fromOutside) star.setAttribute("data-drop", "true");
+    else if (trash && !fromOutside) trash.setAttribute("data-drop", "true");
   }
 
   private onDragLeave(event: DragEvent): void {
@@ -3616,7 +3619,9 @@ if (action === "empty-trash") {
     this.root?.querySelector("[data-testid=browser]")?.classList.remove("dragover");
     this.root?.querySelectorAll("[data-drop=true]").forEach((node) => node.setAttribute("data-drop", "false"));
     const droppedOnDir = this.dropTarget(event);
-    const star = (event.target as HTMLElement | null)?.closest("[data-testid=nav-starred]");
+    const target = event.target as HTMLElement | null;
+    const star = target?.closest("[data-testid=nav-starred]");
+    const trashNav = target?.closest("[data-testid=nav-trash]");
     const raw = event.dataTransfer?.getData("application/x-fifolders-paths");
     const internal = raw || this.dragPaths.length ? raw || JSON.stringify(this.dragPaths) : "";
     this.dragPaths = [];
@@ -3634,6 +3639,18 @@ if (action === "empty-trash") {
         this.toast(adding.length === 1 ? "Added to Starred" : `Added ${adding.length} to Starred`);
       }
       this.render();
+      return;
+    }
+    if (trashNav && internal) {
+      let paths: string[] = [];
+      try {
+        paths = JSON.parse(internal) as string[];
+      } catch {
+        paths = [];
+      }
+      const moving = paths.filter((path) => path && !isTrashPath(path));
+      if (moving.length) void this.enqueue(() => this.trashPaths(moving));
+      else this.render();
       return;
     }
     if (internal) {
