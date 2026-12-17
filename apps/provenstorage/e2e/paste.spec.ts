@@ -15,7 +15,7 @@ test("Ctrl+C then Ctrl+V copies the file", async ({ page }) => {
   await page.getByTestId("entry").filter({ hasText: "notes.txt" }).click();
   await page.keyboard.press("Control+c");
   await page.keyboard.press("Control+v");
-  await expect(page.getByTestId("entry").filter({ hasText: "notes (copy).txt" })).toBeVisible();
+  await expect(page.locator("[data-testid=entry][aria-selected=true]")).toContainText("notes (copy).txt");
   await expect(page.getByTestId("entry").filter({ hasText: "notes.txt" })).toBeVisible();
 });
 
