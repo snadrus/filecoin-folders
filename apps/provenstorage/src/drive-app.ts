@@ -10,9 +10,10 @@ import { DEFAULT_VOLUME_LABEL } from "./volume-names.js";
 import { PieceUnavailableError } from "./piece-fallback.js";
 import { askUploadConflict } from "./upload-conflict.js";
 import { describeShareUrl, dropShare, pageLooksShared, rememberShare, type SharedLink } from "./shared-with-me.js";
+import { addShortcut, dropShortcuts, folderPath, shortcutPath, shortcutsIn, type FolderShortcut } from "./shortcuts.js";
 import { appendFileEvent, eventsForPath, remapFileEvents, type FileEvent, type FileEventKind } from "./file-activity.js";
 import { showVersions } from "./versions-dialog.js";
-import { felFileName } from "./blank.js";
+import { felFileName, templateById, templateBytes } from "./blank.js";
 import {
   CarArchiveError,
   CasConflictError,
@@ -151,7 +152,7 @@ export interface ControllerExportState {
 }
 
 interface DialogModel {
-  mode: "new-folder" | "rename" | "move" | "new-felarumi" | "new-felanumio" | "adopt" | "empty-trash";
+  mode: "new-folder" | "rename" | "move" | "new-felarumi" | "new-felanumio" | "adopt" | "empty-trash" | "shortcut";
   note?: string;
   title: string;
   submit: string;
@@ -273,6 +274,7 @@ export class DriveApp {
   origins: Record<string, string> = {};
   fileEvents: FileEvent[] = [];
   sharedLinks: SharedLink[] = [];
+  folderShortcuts: FolderShortcut[] = [];
   storageUsed = 0;
   busy = false;
   newMenu = false;
@@ -983,6 +985,7 @@ export class DriveApp {
     this.origins = readJson<Record<string, string>>(this.originKey()) ?? {};
     this.fileEvents = readJson<FileEvent[]>(this.activityKey()) ?? [];
     this.sharedLinks = readJson<SharedLink[]>(this.sharedKey()) ?? [];
+    this.folderShortcuts = readJson<FolderShortcut[]>(this.shortcutKey()) ?? [];
     this.rememberPageShare();
     if (this.owner) {
       const saved = loadSavedView(this.owner, this.volumeName);
@@ -1035,6 +1038,18 @@ export class DriveApp {
     localStorage.setItem(this.sharedKey(), JSON.stringify(this.sharedLinks));
   }
 
+  private shortcutKey(): string {
+    return namespacedStorageKey(`fifolders:shortcuts:${this.owner.toLowerCase()}:${this.volumeName}`);
+  }
+
+  private writeShortcuts(): void {
+    localStorage.setItem(this.shortcutKey(), JSON.stringify(this.folderShortcuts));
+  }
+
+  private shortcutTarget(path: string): string {
+    return this.folderShortcuts.find((shortcut) => shortcutPath(shortcut) === path)?.target ?? "";
+  }
+
   /** Remember a share link the person opened or pasted. Returns false when the text is not a link. */
   private rememberShared(raw: string): boolean {
     if (!describeShareUrl(raw)) return false;
@@ -1081,6 +1096,42 @@ export class DriveApp {
     if (this.nav === "trash") return this.cwd.startsWith(TRASH_PATH) ? this.cwd : TRASH_PATH;
     if (this.nav === "drive") return this.cwd || "/";
     return "/";
+  }
+
+  /** A starter ProvenPen or ProvenGrid file in the open folder. */
+  private async createTemplate(id: string): Promise<void> {
+    const spec = templateById(id);
+    if (!spec) return;
+    this.newMenu = false;
+    const dir = this.destDir();
+    const requested = felFileName(spec.title, spec.kind);
+    const taken = new Set(this.entries.filter((entry) => parentPath(entry.path) === dir).map((entry) => entry.name));
+    const name = uniqueName(requested, taken);
+    const path = joinPath(dir, name);
+    const bytes = templateBytes(spec);
+    this.entries = this.order([...this.entries, { name, path, type: "file", size: bytes.byteLength, mtime: Date.now(), mime: "application/json" }]);
+    this.selected = [path];
+    this.anchor = path;
+    this.render();
+    try {
+      await this.enqueue(() => this.stage([{ op: "put", path, bytes: bytesToB64(bytes), mime: "application/json" }], { autosave: true }));
+      this.noteFileEvent(path, "uploaded");
+    } catch (error) {
+      this.toast(errorText(error));
+      this.render();
+    }
+  }
+
+  /** A local pointer. Opening it opens the existing file or folder. */
+  private placeShortcut(target: string, folder: string): void {
+    const taken = new Set(shortcutsIn(this.folderShortcuts, folder).map((shortcut) => shortcut.name));
+    const name = uniqueName(`${baseName(target)} shortcut`, taken);
+    this.folderShortcuts = addShortcut(this.folderShortcuts, { folder, name, target });
+    this.writeShortcuts();
+    this.dialog = null;
+    this.toast(`Shortcut added in ${folder === "/" ? "My Folders" : folder}`);
+    if (this.nav === "drive" && (this.cwd || "/") === folder) void this.queueRefresh();
+    else this.render();
   }
 
   private viewVolume(): Volume | null {
@@ -1184,7 +1235,14 @@ export class DriveApp {
       if ((this.cwd || "/") !== "/") throw error;
     }
     if ((this.cwd || "/") === "/") items = items.filter((entry) => entry.name !== ".trash");
-    return this.order(this.mergePending(items));
+    const links = shortcutsIn(this.folderShortcuts, this.cwd || "/").map((shortcut) => ({
+      name: shortcut.name,
+      path: shortcutPath(shortcut),
+      type: "file" as const,
+      size: 0,
+      mtime: Date.now(),
+    }));
+    return this.order(this.mergePending([...items, ...links]));
   }
 
   /** Folders stay above files. Last opened uses the times recorded in this browser. */
@@ -2171,6 +2229,11 @@ export class DriveApp {
   }
 
   private openNow(path: string): void {
+    const target = this.shortcutTarget(path);
+    if (target && target !== path) {
+      this.openNow(target);
+      return;
+    }
     // Folders change the listing, so they keep their place in the queue; files open at once.
     if (this.entries.find((item) => item.path === path)?.type === "dir") {
       void this.enqueue(() => this.openPath(path));
@@ -2998,6 +3061,10 @@ if (action === "empty-trash") {
       this.openNewFel(kind, defaultFelTitle(kind));
       return;
     }
+    if (action === "new-template") {
+      void this.createTemplate(actionEl?.dataset.template ?? "");
+      return;
+    }
     if (action === "close-dialog") {
       this.dialog = null;
       this.render();
@@ -3554,7 +3621,7 @@ if (action === "empty-trash") {
       this.render();
       return;
     }
-    if (action === "versions" || action === "details" || action === "download" || action === "share" || action === "open-tab" || action === "copy-name" || action === "copy-path" || action === "copy-link") {
+    if (action === "versions" || action === "details" || action === "download" || action === "share" || action === "open-tab" || action === "copy-name" || action === "copy-path" || action === "copy-link" || action === "add-shortcut") {
       this.runRead(() => this.runContext(action, paths, target));
       return;
     }
@@ -3562,8 +3629,11 @@ if (action === "empty-trash") {
   }
 
   private async runContext(action: string, paths: string[], target: string): Promise<void> {
-    if (action === "open") return this.openPath(target);
-    if (action === "open-tab") return this.openInNewTab(target);
+    if (action === "open" || action === "open-tab") {
+      const linked = this.shortcutTarget(target) || target;
+      if (action === "open-tab") return this.openInNewTab(linked);
+      return this.openPath(linked);
+    }
     if (action === "share") return this.openShare(target);
     if (action === "download") return this.downloadPaths(paths.length ? paths : [target]);
     if (action === "rename") {
@@ -3583,12 +3653,34 @@ if (action === "empty-trash") {
       if (labels.length) await this.copyText(labels.join("\n"), labels.length === 1 ? "Path copied" : "Paths copied");
       return;
     }
+    if (action === "add-shortcut") {
+      const linkTarget = (paths.length === 1 ? paths[0] : target) ?? "";
+      if (!linkTarget || this.shortcutTarget(linkTarget)) return;
+      this.context = null;
+      this.fileMenu = false;
+      this.dialog = { mode: "shortcut", title: "Add shortcut", submit: "Add", value: "/", path: linkTarget, note: "The shortcut appears in this folder. / is the top folder." };
+      this.render();
+      return;
+    }
     if (action === "copy-link") return this.copyLinks(paths.length ? paths : [target]);
     if (action === "star") {
       this.toggleStar(paths);
       return;
     }
-    if (action === "trash") return this.trashPaths(paths);
+    if (action === "trash") {
+      const chosen = paths.length ? paths : target ? [target] : [];
+      const links = chosen.filter((path) => this.shortcutTarget(path));
+      if (links.length) {
+        this.folderShortcuts = dropShortcuts(this.folderShortcuts, links);
+        this.writeShortcuts();
+        this.context = null;
+        if (links.length === chosen.length) {
+          void this.queueRefresh();
+          return;
+        }
+      }
+      return this.trashPaths(chosen.filter((path) => !this.shortcutTarget(path)));
+    }
     if (action === "restore") return this.restorePaths(paths);
     if (action === "delete-forever") return this.deleteForever(paths);
     if (action === "details") return this.showDetails(target);
@@ -4682,6 +4774,12 @@ if (action === "empty-trash") {
       await this.emptyTrash();
       return;
     }
+    if (this.dialog.mode === "shortcut" && this.dialog.path) {
+      const raw = form.querySelector<HTMLInputElement>("[data-testid=dialog-input]")?.value ?? this.dialog.value;
+      const target = this.dialog.path;
+      this.placeShortcut(target, folderPath(raw));
+      return;
+    }
     if (this.dialog.mode === "move" && this.dialog.paths) {
       const select = form.querySelector<HTMLSelectElement>("[data-testid=move-dest]");
       const dest = select ? decodeURIComponent(select.value) : (this.dialog.dest ?? "/");
@@ -5643,6 +5741,7 @@ if (action === "empty-trash") {
           dest: this.dialog.dest,
           ...(this.dialog.note ? { note: this.dialog.note } : {}),
           ...(this.dialog.mode === "adopt" ? { label: "Destination folder", testid: "adopt-confirm" } : {}),
+          ...(this.dialog.mode === "shortcut" ? { label: "Folder" } : {}),
         }
       : null;
     const pending = loadOps();
@@ -5760,6 +5859,7 @@ if (action === "empty-trash") {
       owner: this.owner,
       nav: this.nav,
       sharedLinks: this.sharedLinks,
+      shortcutPaths: this.folderShortcuts.map((shortcut) => shortcutPath(shortcut)),
       canBack: this.#past.length > 0,
       canForward: this.#future.length > 0,
       cwdLabel: this.cwd,
