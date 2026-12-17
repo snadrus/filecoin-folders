@@ -82,6 +82,11 @@ describe("model", () => {
     expect(sorted.map((entry) => entry.name)).toEqual(["Docs", "b.txt", "a.txt"]);
   });
 
+  it("sorts names with numbers the way people count", () => {
+    const sorted = sortStats([stat("file10.txt", "file"), stat("file2.txt", "file"), stat("file1.txt", "file")], "name", 1, true);
+    expect(sorted.map((entry) => entry.name)).toEqual(["file1.txt", "file2.txt", "file10.txt"]);
+  });
+
   it("groups recent files the way Drive does", () => {
     const now = Date.parse("2026-12-17T15:00:00");
     expect(recentGroup(now, now)).toBe("Today");
