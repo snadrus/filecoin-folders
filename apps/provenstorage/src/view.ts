@@ -105,6 +105,8 @@ export interface FileActions {
   place: boolean;
   /** The open folder is inside My Folders, so it can be renamed, moved, or trashed. */
   nested: boolean;
+  /** The one selected file already has an offline copy. */
+  offline?: boolean;
 }
 
 export interface ContextState {
@@ -113,6 +115,7 @@ export interface ContextState {
   trash: boolean;
   directory: boolean;
   starred: boolean;
+  offline?: boolean;
   /** Bottom-sheet heading on phones: the file name, or "N items". */
   title?: string;
   /** Loose pieces and UnixFS entries: actions launched from the row's ⋮. */
@@ -171,6 +174,8 @@ export interface ViewModel {
   /** Loose view still resolving pieces, e.g. "Reading pieces 3 of 12…". */
   looseProgress?: string;
   txlogOpen: boolean;
+  offlineOnly?: boolean;
+  offlinePaths?: string[];
   /** Phones/tablets: the nav is a drawer behind the app bar's menu button. */
   drawerOpen?: boolean;
   badges: Record<string, string>;
@@ -352,7 +357,7 @@ function renderScreen(model: ViewModel): string {
     ${renderDrawerScrim(model)}
     <main class="workspace" aria-label="Files">
       ${renderBrowser(model)}
-      ${model.details ? renderDetails(model.details, model.owner, model.stars.has(model.details.stat.path), model.query) : ""}
+      ${model.details ? renderDetails(model.details, model.owner, model.stars.has(model.details.stat.path), model.query, model.offlinePaths?.includes(model.details.stat.path) ?? false) : ""}
     </main>
     <button class="fab" data-testid="new-fab" data-action="new-toggle" type="button" aria-label="New: folder, upload, ProvenPen or ProvenGrid" ${model.mainnetBlocked ? "disabled" : ""}><span class="material-symbols-outlined" aria-hidden="true">add</span></button>
     ${model.newMenu || model.context || model.accountMenu || model.fileMenu ? `<div class="sheet-scrim" data-testid="sheet-scrim" aria-hidden="true"></div>` : ""}
@@ -834,6 +839,7 @@ function renderFileMenu(actions: FileActions | undefined): string {
     : `${item("share", "share", "Share", !a.canShare)}
     ${item("open-tab", "tab", "Open in new tab", none && !place)}
     ${item("download", "download", "Download", none && !place)}
+    ${item("toggle-offline", "offline_pin", a.offline ? "Remove offline copy" : "Make available offline", a.directory || (none && !place))}
     ${item("rename", "edit", "Rename", none && !nested)}
     ${item("move", "drive_file_move", "Move to", none && !nested)}
     ${item("copy", "content_copy", "Make a copy", none && !nested)}
@@ -1090,6 +1096,7 @@ function renderBrowser(model: ViewModel): string {
         </label>
         <button type="button" data-testid="sort-dir" data-action="sort-dir" title="Reverse sort" aria-label="Reverse sort"><span class="material-symbols-outlined" aria-hidden="true">${model.sortDir < 0 ? "arrow_downward" : "arrow_upward"}</span></button>
         <button type="button" data-testid="folders-on-top" data-action="folders-on-top" aria-pressed="${model.foldersFirst !== false}" title="Folders on top" aria-label="Folders on top"><span class="material-symbols-outlined" aria-hidden="true">folder</span></button>
+        <button type="button" data-testid="offline-filter" data-action="offline-filter" aria-pressed="${model.offlineOnly ? "true" : "false"}" title="Offline" aria-label="Offline"><span class="material-symbols-outlined" aria-hidden="true">offline_pin</span></button>
         <button type="button" data-testid="view-list" data-action="view-list" aria-pressed="${model.view === "list"}" title="List" aria-label="List view"><span class="material-symbols-outlined" aria-hidden="true">view_list</span></button>
         <button type="button" data-testid="view-grid" data-action="view-grid" aria-pressed="${model.view === "grid"}" title="Grid" aria-label="Grid view"><span class="material-symbols-outlined" aria-hidden="true">grid_view</span></button>
         <button type="button" data-testid="details-toggle" data-action="details-toggle" aria-pressed="${model.details ? "true" : "false"}" title="Info" aria-label="Info"><span class="material-symbols-outlined" aria-hidden="true">info</span></button>
@@ -1221,8 +1228,9 @@ function renderEntry(entry: Stat, model: ViewModel, index = 0): string {
   const needle = model.contentQuery?.trim() || model.query.trim();
   const snippet = needle ? model.contentSnippets?.[entry.path] : "";
   const snippetHtml = snippet ? `<span class="content-hit" data-testid="content-hit">${highlightName(snippet, needle)}</span>` : "";
+  const offlineBadge = model.offlinePaths?.includes(entry.path) ? `<span class="offline-badge" data-testid="offline-badge">Offline</span>` : "";
   const shortcut = model.shortcutPaths?.includes(entry.path) ? `<span class="shortcut-badge" data-testid="shortcut-badge">Shortcut</span>` : "";
-  const name = `${icon}<span class="name">${highlightName(entry.name, model.query)}</span>${shortcut}${snippetHtml}${whereHtml}${adopted}${badge}${star}`;
+  const name = `${icon}<span class="name">${highlightName(entry.name, model.query)}</span>${offlineBadge}${shortcut}${snippetHtml}${whereHtml}${adopted}${badge}${star}`;
   const located = where ? ` · ${whereButton("where-link", "entry-where-line")}` : "";
   const body =
     model.view === "grid"
@@ -1379,6 +1387,7 @@ function renderContext(context: ContextState): string {
     ${item("open-tab", "tab", "Open in new tab")}
     ${item("share", "share", "Share")}
     ${item("download", "download", "Download")}
+    ${context.directory ? "" : item("toggle-offline", "offline_pin", context.offline ? "Remove offline copy" : "Make available offline")}
     ${item("rename", "edit", "Rename")}
     ${item("move", "drive_file_move", "Move to")}
     ${item("copy", "content_copy", "Make a copy")}
@@ -1425,7 +1434,7 @@ function fileKind(stat: { type: string; name: string; mime?: string }): string {
   return "File";
 }
 
-function renderDetails(details: ViewModel["details"] & object, owner: string, starred: boolean, query: string): string {
+function renderDetails(details: ViewModel["details"] & object, owner: string, starred: boolean, query: string, offline: boolean): string {
   const isWallet = /^0x[0-9a-fA-F]{40}$/.test(owner);
   const who = isWallet ? personOf(owner) : null;
   const ownerLabel = who?.displayName || (owner ? shortAddress(owner) : "You");
@@ -1442,7 +1451,7 @@ function renderDetails(details: ViewModel["details"] & object, owner: string, st
         .join("")
     : `<li>No commits for this item yet</li>`;
   return `<aside class="details" data-testid="details" aria-label="Details">
-    <header><h2>${highlightName(details.stat.name, query)}</h2><span class="detail-actions">${isTrashPath(details.stat.path) || details.stat.path === "/" ? "" : `<button type="button" class="detail-star" data-action="star-details" data-testid="star-details" aria-pressed="${starred ? "true" : "false"}" aria-label="${starred ? "Remove from Starred" : "Add to Starred"}"><span class="material-symbols-outlined${starred ? " filled" : ""}" aria-hidden="true">star</span></button>`}${isTrashPath(details.stat.path) || details.stat.path === "/" ? "" : `<button type="button" data-action="link-details" data-testid="link-details" aria-label="Copy link"><span class="material-symbols-outlined" aria-hidden="true">link</span></button>`}<button type="button" data-action="download-details" data-testid="download-details" aria-label="Download"><span class="material-symbols-outlined" aria-hidden="true">download</span></button>${isTrashPath(details.stat.path) ? "" : `<button type="button" data-action="rename-details" data-testid="rename-details" aria-label="Rename"><span class="material-symbols-outlined" aria-hidden="true">edit</span></button>`}<button type="button" data-action="close-details" aria-label="Close details"><span class="material-symbols-outlined" aria-hidden="true">close</span></button></span></header>
+    <header><h2>${highlightName(details.stat.name, query)}</h2><span class="detail-actions">${isTrashPath(details.stat.path) || details.stat.path === "/" ? "" : `<button type="button" class="detail-star" data-action="star-details" data-testid="star-details" aria-pressed="${starred ? "true" : "false"}" aria-label="${starred ? "Remove from Starred" : "Add to Starred"}"><span class="material-symbols-outlined${starred ? " filled" : ""}" aria-hidden="true">star</span></button>`}${isTrashPath(details.stat.path) || details.stat.path === "/" ? "" : `<button type="button" data-action="link-details" data-testid="link-details" aria-label="Copy link"><span class="material-symbols-outlined" aria-hidden="true">link</span></button>`}<button type="button" data-action="download-details" data-testid="download-details" aria-label="Download"><span class="material-symbols-outlined" aria-hidden="true">download</span></button>${details.stat.type === "dir" ? "" : `<button type="button" data-action="toggle-offline" data-testid="offline-details" aria-pressed="${offline ? "true" : "false"}" aria-label="${offline ? "Remove offline copy" : "Make available offline"}"><span class="material-symbols-outlined" aria-hidden="true">offline_pin</span></button>`}${isTrashPath(details.stat.path) ? "" : `<button type="button" data-action="rename-details" data-testid="rename-details" aria-label="Rename"><span class="material-symbols-outlined" aria-hidden="true">edit</span></button>`}<button type="button" data-action="close-details" aria-label="Close details"><span class="material-symbols-outlined" aria-hidden="true">close</span></button></span></header>
     <p class="meta">${escapeHtml(fileKind(details.stat))} · ${details.stat.type === "dir" ? "—" : escapeHtml(formatBytes(details.stat.size))}</p>
     <dl class="detail-facts" data-testid="detail-facts">
       <dt>Type</dt><dd data-testid="detail-type">${escapeHtml(fileKind(details.stat))}</dd>
