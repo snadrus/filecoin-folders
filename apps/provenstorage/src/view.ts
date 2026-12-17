@@ -679,7 +679,7 @@ function renderNav(model: ViewModel): string {
     <button class="new" data-testid="new-button" data-action="new-toggle" type="button" ${model.mainnetBlocked ? "disabled" : ""}>
       <span class="material-symbols-outlined" aria-hidden="true">add</span> New
     </button>
-    <nav class="places">
+    <nav class="places" aria-label="Folders">
       ${navItem("drive", "folder", "My Folders", model.nav)}
       ${navItem("recent", "schedule", "Recent", model.nav)}
       ${navItem("starred", "star", "Starred", model.nav)}
