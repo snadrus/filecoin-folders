@@ -277,6 +277,7 @@ export class DriveApp {
   shortcutsOpen = false;
   #chord = "";
   #chordAt = 0;
+  #gTimer = 0;
   #pressTimer = 0;
   #suppressClick = false;
   /** A second click on a selected name starts rename, after a double-click would have opened it. */
@@ -1731,6 +1732,7 @@ export class DriveApp {
       this.details.stat.name = trimmed;
     }
     this.#lastMoved = [{ from: path, to: next }];
+    this.#lastUndo = { kind: "move" };
     this.#redo = [];
     this.toasts = this.toasts.filter((toast) => toast.action !== "undo-move");
     this.toastAction(`“${baseName(path)}” renamed to “${trimmed}”`, "undo-move", "Undo");
@@ -1849,6 +1851,7 @@ export class DriveApp {
     }
     if (moves.length) {
       this.#lastMoved = moves;
+      this.#lastUndo = { kind: "move" };
       this.#redo = [];
       this.toasts = this.toasts.filter((toast) => toast.action !== "undo-move");
       const where = dest === "/" ? DEFAULT_VOLUME_LABEL : baseName(dest);
@@ -1861,10 +1864,13 @@ export class DriveApp {
   #lastMoved: { from: string; to: string }[] = [];
   /** The inverse of the last undone move or rename, so Ctrl+Y can put it back. */
   #redo: { from: string; to: string }[] = [];
+  /** Last action Ctrl+Z can undo, even after its toast is gone. */
+  #lastUndo: { kind: "move" } | { kind: "trash" } | { kind: "star"; stars: { path: string; on: boolean }[] } | null = null;
 
   private undoMove(): void {
     const planned = this.#lastMoved;
     this.#lastMoved = [];
+    if (this.#lastUndo?.kind === "move") this.#lastUndo = null;
     this.toasts = this.toasts.filter((toast) => toast.action !== "undo-move");
     this.render();
     if (planned.length) void this.enqueue(() => this.reverseMoves(planned, "redo"));
@@ -1917,6 +1923,7 @@ export class DriveApp {
     else if (done.length) {
       this.#redo = [];
       this.#lastMoved = done;
+      this.#lastUndo = { kind: "move" };
       this.toasts = this.toasts.filter((toast) => toast.action !== "undo-move");
       const text = done.length === 1 ? `“${baseName(done[0]!.to)}” redone` : `${done.length} changes redone`;
       this.toastAction(text, "undo-move", "Undo");
@@ -1964,6 +1971,7 @@ export class DriveApp {
     this.anchor = this.selected[0] ?? null;
     // Drive: "File moved to trash · Undo".
     this.#lastTrashed = moves.map((move) => move.to);
+    this.#lastUndo = { kind: "trash" };
     this.toasts = this.toasts.filter((toast) => toast.action !== "undo-trash");
     this.toastAction(moves.length === 1 ? `“${baseName(moves[0]!.from)}” moved to trash` : `${moves.length} items moved to trash`, "undo-trash", "Undo");
     this.render();
@@ -2383,10 +2391,28 @@ export class DriveApp {
   }
 
   private toggleStar(paths: string[]): void {
-    const clear = paths.every((path) => this.stars.has(path));
+    if (!paths.length) return;
+    const stars = paths.map((path) => ({ path, on: this.stars.has(path) }));
+    const clear = stars.every((item) => item.on);
     for (const path of paths) {
       if (clear) this.stars.delete(path);
       else this.stars.add(path);
+    }
+    this.writeStars();
+    this.#lastUndo = { kind: "star", stars };
+    if (this.nav === "starred") this.entries = this.entries.filter((entry) => this.stars.has(entry.path));
+    this.toastAction(clear ? "Removed from Starred" : "Added to Starred", "undo-star", "Undo");
+    this.render();
+  }
+
+  private undoStar(): void {
+    const undo = this.#lastUndo?.kind === "star" ? this.#lastUndo : null;
+    this.#lastUndo = null;
+    this.toasts = this.toasts.filter((toast) => toast.action !== "undo-star");
+    if (!undo) return;
+    for (const item of undo.stars) {
+      if (item.on) this.stars.add(item.path);
+      else this.stars.delete(item.path);
     }
     this.writeStars();
     if (this.nav === "starred") this.entries = this.entries.filter((entry) => this.stars.has(entry.path));
@@ -3106,6 +3132,10 @@ if (action === "empty-trash") {
       this.undoMove();
       return;
     }
+    if (action === "undo-star") {
+      this.undoStar();
+      return;
+    }
     if (action === "dismiss-toast") {
       const id = actionEl?.dataset.id;
       this.toasts = this.toasts.filter((toast) => toast.id !== id);
@@ -3776,6 +3806,7 @@ if (action === "empty-trash") {
   private undoTrash(): void {
     const paths = this.#lastTrashed;
     this.#lastTrashed = [];
+    if (this.#lastUndo?.kind === "trash") this.#lastUndo = null;
     this.toasts = this.toasts.filter((toast) => toast.action !== "undo-trash");
     this.render();
     if (paths.length) void this.enqueue(() => this.restorePaths(paths));
@@ -3821,9 +3852,38 @@ if (action === "empty-trash") {
     }
   }
 
+  /** G, then a letter. A lone G still jumps to a name once the chord wait ends. */
+  private armGoChord(): void {
+    this.#chord = "g";
+    this.#chordAt = Date.now();
+    window.clearTimeout(this.#gTimer);
+    this.#gTimer = window.setTimeout(() => {
+      if (this.#chord !== "g") return;
+      this.#chord = "";
+      this.jumpToTyped("g", false);
+    }, 600);
+  }
+
+  /** Letters typed in the file list jump to a matching name. */
+  private jumpToTyped(text: string, append: boolean): void {
+    const now = Date.now();
+    this.#typed = append && now - this.#typedAt < 800 ? this.#typed + text : text;
+    this.#typedAt = now;
+    const rows = [...(this.root?.querySelectorAll<HTMLElement>("[data-testid=entry]") ?? [])];
+    const match = rows.find((row) => decodeURIComponent(row.dataset.path || "").split("/").pop()?.toLowerCase().startsWith(this.#typed));
+    const path = match?.dataset.path ? decodeURIComponent(match.dataset.path) : "";
+    if (!path) return;
+    this.selected = [path];
+    this.anchor = path;
+    this.patchSelection();
+    match?.scrollIntoView({ block: "nearest" });
+    match?.focus({ preventScroll: true });
+  }
+
   private takeChord(key: string): boolean {
     const chord = this.#chord;
     this.#chord = "";
+    window.clearTimeout(this.#gTimer);
     if (!chord || Date.now() - this.#chordAt > 1500) return false;
     if (chord === "c") {
       if (key === "f") this.dialog = { mode: "new-folder", title: "New folder", submit: "Create", value: "" };
@@ -3850,7 +3910,10 @@ if (action === "empty-trash") {
         return true;
       }
       const nav: NavId | "" = key === "r" ? "recent" : key === "s" ? "starred" : key === "t" ? "trash" : key === "n" || key === "d" || key === "f" ? "drive" : "";
-      if (!nav) return true;
+      if (!nav) {
+        this.jumpToTyped(`g${key}`, false);
+        return true;
+      }
       if (!this.#left) this.#left = this.place();
       if (nav === "drive") this.cwd = "/";
       void this.setNav(nav);
@@ -3953,8 +4016,12 @@ if (action === "empty-trash") {
       return true;
     }
     if (!typing && event.altKey && !cmd && !event.shiftKey && event.code === "KeyG") {
-      this.#chord = "g";
-      this.#chordAt = Date.now();
+      this.armGoChord();
+      event.preventDefault();
+      return true;
+    }
+    if (!typing && !event.altKey && !cmd && !event.shiftKey && event.code === "KeyG") {
+      this.armGoChord();
       event.preventDefault();
       return true;
     }
@@ -4131,14 +4198,13 @@ if (action === "empty-trash") {
       void this.openInNewTab(this.selected[0]!);
       return true;
     }
-    if (cmd && key === "z" && !event.shiftKey && !event.altKey) {
-      const undo = [...this.toasts].reverse().find((toast) => toast.action === "undo-move" || toast.action === "undo-trash");
-      if (undo) {
-        event.preventDefault();
-        if (undo.action === "undo-move") this.undoMove();
-        else this.undoTrash();
-        return true;
-      }
+    if (cmd && key === "z" && !event.shiftKey && !event.altKey && this.#lastUndo) {
+      event.preventDefault();
+      const kind = this.#lastUndo.kind;
+      if (kind === "move") this.undoMove();
+      else if (kind === "trash") this.undoTrash();
+      else this.undoStar();
+      return true;
     }
     if (cmd && key === "y" && !event.shiftKey && !event.altKey && this.#redo.length && !this.mainnetBlocked) {
       event.preventDefault();
@@ -4452,19 +4518,9 @@ if (action === "empty-trash") {
       return;
     }
     if (!typing && !this.dialog && !this.preview && this.root && !event.ctrlKey && !event.metaKey && !event.altKey && !event.shiftKey && event.key.length === 1 && /[a-z0-9]/i.test(event.key)) {
-      const now = Date.now();
-      this.#typed = now - this.#typedAt < 800 ? this.#typed + event.key.toLowerCase() : event.key.toLowerCase();
-      this.#typedAt = now;
-      const rows = [...this.root.querySelectorAll<HTMLElement>("[data-testid=entry]")];
-      const match = rows.find((row) => decodeURIComponent(row.dataset.path || "").split("/").pop()?.toLowerCase().startsWith(this.#typed));
-      const path = match?.dataset.path ? decodeURIComponent(match.dataset.path) : "";
-      if (!path) return;
-      event.preventDefault();
-      this.selected = [path];
-      this.anchor = path;
-      this.patchSelection();
-      match?.scrollIntoView({ block: "nearest" });
-      match?.focus({ preventScroll: true });
+      const before = this.#typed;
+      this.jumpToTyped(event.key.toLowerCase(), true);
+      if (this.#typed !== before || this.selected.length) event.preventDefault();
       return;
     }
     if (event.key === "Delete" && !typing && this.selected.length && this.volume && !this.mainnetBlocked) {
