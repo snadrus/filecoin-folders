@@ -3600,6 +3600,17 @@ if (action === "empty-trash") {
       this.render();
       return true;
     }
+    if (!typing && event.altKey && !cmd && !event.shiftKey && event.code === "KeyR") {
+      event.preventDefault();
+      const select = this.root?.querySelector<HTMLSelectElement>("[data-testid=sort-select]");
+      select?.focus();
+      try {
+        select?.showPicker();
+      } catch {
+        // Focus is enough when the browser will not open the picker from this key.
+      }
+      return true;
+    }
     if (cmd && key === "f" && !event.altKey) {
       event.preventDefault();
       const input = this.root?.querySelector<HTMLInputElement>("[data-testid=search]");
