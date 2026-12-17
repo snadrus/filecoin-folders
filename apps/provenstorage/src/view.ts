@@ -735,7 +735,7 @@ function renderFileMenu(actions: FileActions | undefined): string {
     ${item("details", "info", "Details", none)}`
     : `${item("share", "share", "Share", !a.canShare)}
     ${item("open-tab", "tab", "Open in new tab", none)}
-    ${item("download", "download", "Download", none || a.directory)}
+    ${item("download", "download", "Download", none)}
     ${item("rename", "edit", "Rename", none)}
     ${item("move", "drive_file_move", "Move to", none)}
     ${item("copy", "content_copy", "Make a copy", none)}
@@ -1051,7 +1051,7 @@ function renderContext(context: ContextState): string {
     ${title}${item("open", "open_in_new", "Open")}
     ${item("open-tab", "tab", "Open in new tab")}
     ${item("share", "share", "Share")}
-    ${item("download", "download", "Download", context.directory)}
+    ${item("download", "download", "Download")}
     ${item("rename", "edit", "Rename")}
     ${item("move", "drive_file_move", "Move to")}
     ${item("copy", "content_copy", "Make a copy")}
