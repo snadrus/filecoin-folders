@@ -62,26 +62,71 @@ export function prettyJson(source: string): string {
   }
 }
 
+function safeUrl(url: string): string | null {
+  const trimmed = url.trim();
+  if (/^https?:\/\//i.test(trimmed)) return trimmed;
+  return null;
+}
+
 function inline(text: string): string {
-  return esc(text)
-    .replace(/`([^`]+)`/g, "<code>$1</code>")
-    .replace(/\*\*([^*]+)\*\*/g, "<strong>$1</strong>");
+  const re = /`([^`]+)`|\*\*([^*]+)\*\*|\[([^\]]+)\]\(([^)\s]+)\)/g;
+  let out = "";
+  let index = 0;
+  for (const match of text.matchAll(re)) {
+    const at = match.index ?? 0;
+    out += esc(text.slice(index, at));
+    if (match[1] !== undefined) out += `<code>${esc(match[1])}</code>`;
+    else if (match[2] !== undefined) out += `<strong>${esc(match[2])}</strong>`;
+    else {
+      const href = safeUrl(match[4] ?? "");
+      out += href
+        ? `<a href="${esc(href)}" target="_blank" rel="noopener noreferrer">${esc(match[3] ?? "")}</a>`
+        : esc(match[0]);
+    }
+    index = at + match[0].length;
+  }
+  return out + esc(text.slice(index));
+}
+
+function splitCells(line: string): string[] {
+  return line.trim().replace(/^\|/, "").replace(/\|$/, "").split("|").map((cell) => cell.trim());
+}
+
+function isSeparator(line: string): boolean {
+  const cells = splitCells(line);
+  return cells.length > 1 && cells.every((cell) => /^:?-{3,}:?$/.test(cell));
+}
+
+function isTableLine(line: string): boolean {
+  const trimmed = line.trim();
+  return trimmed.startsWith("|") && trimmed.endsWith("|") && splitCells(line).length > 1;
 }
 
 /**
- * A small Markdown preview: headings, lists, fenced code, bold, and inline code.
- * The source is escaped first, so raw HTML in the file is shown as text.
+ * A small Markdown preview: headings, lists, tables, links, fenced code, bold, and inline code.
+ * The source is escaped first, so raw HTML in the file is shown as text. Links stay http or https.
  */
 export function renderMarkdown(source: string): string {
   const lines = source.replace(/\r\n/g, "\n").split("\n");
   const out: string[] = [];
   let list: string[] | null = null;
+  let table: string[] | null = null;
   let code = false;
   const codeBuf: string[] = [];
   const flushList = () => {
     if (!list) return;
     out.push(`<ul>${list.map((item) => `<li>${inline(item)}</li>`).join("")}</ul>`);
     list = null;
+  };
+  const flushTable = () => {
+    if (!table?.length) return;
+    const rows = table.map(splitCells);
+    const bodyAt = table.length > 1 && isSeparator(table[1]!) ? 2 : 1;
+    const cell = (value: string, tag: "th" | "td") => `<${tag}>${inline(value)}</${tag}>`;
+    const head = (rows[0] ?? []).map((value) => cell(value, "th")).join("");
+    const body = rows.slice(bodyAt).map((row) => `<tr>${row.map((value) => cell(value, "td")).join("")}</tr>`).join("");
+    out.push(`<table data-testid="md-table"><thead><tr>${head}</tr></thead><tbody>${body}</tbody></table>`);
+    table = null;
   };
   const flushCode = () => {
     out.push(`<pre data-testid="md-code">${esc(codeBuf.join("\n"))}</pre>`);
@@ -93,6 +138,7 @@ export function renderMarkdown(source: string): string {
       if (code) flushCode();
       else {
         flushList();
+        flushTable();
         code = true;
       }
       continue;
@@ -104,10 +150,18 @@ export function renderMarkdown(source: string): string {
     const heading = /^(#{1,3})\s+(.*)$/.exec(line);
     if (heading) {
       flushList();
+      flushTable();
       const level = heading[1]!.length;
       out.push(`<h${level}>${inline(heading[2] ?? "")}</h${level}>`);
       continue;
     }
+    if (!code && isTableLine(line)) {
+      flushList();
+      table = table ?? [];
+      table.push(line);
+      continue;
+    }
+    flushTable();
     const item = /^[-*]\s+(.*)$/.exec(line);
     if (item) {
       list = list ?? [];
@@ -118,6 +172,7 @@ export function renderMarkdown(source: string): string {
     if (line.trim()) out.push(`<p>${inline(line)}</p>`);
   }
   flushList();
+  flushTable();
   if (code) flushCode();
   return out.join("");
 }
