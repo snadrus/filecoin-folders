@@ -3928,6 +3928,14 @@ if (action === "empty-trash") {
       this.toggleStar(paths);
       return true;
     }
+    if (key === "." && this.volume && !this.mainnetBlocked) {
+      event.preventDefault();
+      const path = this.selected.length === 1 ? this.selected[0]! : this.selected.length === 0 && this.nav === "drive" && !isTrashPath(this.cwd) ? this.cwd || "/" : "";
+      if (!path) this.toast("Select one item to share.");
+      else this.runRead(() => this.openShare(path));
+      this.render();
+      return true;
+    }
     if (!typing && event.shiftKey && !cmd && !event.altKey && key === "d" && this.volume && !this.mainnetBlocked && this.nav === "drive") {
       const paths = this.selected.length ? [...this.selected] : [this.cwd || "/"];
       event.preventDefault();
