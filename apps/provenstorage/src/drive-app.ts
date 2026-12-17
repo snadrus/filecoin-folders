@@ -10,6 +10,7 @@ import { DEFAULT_VOLUME_LABEL } from "./volume-names.js";
 import { PieceUnavailableError } from "./piece-fallback.js";
 import { askUploadConflict } from "./upload-conflict.js";
 import { describeShareUrl, dropShare, pageLooksShared, rememberShare, type SharedLink } from "./shared-with-me.js";
+import { dropOffline, listOffline, loadOffline, saveOffline } from "./offline-cache.js";
 import { appendFileEvent, eventsForPath, remapFileEvents, type FileEvent, type FileEventKind } from "./file-activity.js";
 import { showVersions } from "./versions-dialog.js";
 import { felFileName } from "./blank.js";
@@ -328,6 +329,8 @@ export class DriveApp {
   uploads: UploadRow[] = [];
   uploadsOpen: boolean | null = null;
   offline = false;
+  offlineOnly = false;
+  offlinePaths = new Set<string>();
   toasts: { id: string; text: string; action?: string; actionLabel?: string }[] = [];
   /** Addresses already told which dataset was auto-picked this page load. */
   #autoPickToasted = new Set<string>();
@@ -715,6 +718,11 @@ export class DriveApp {
     win?.addEventListener("online", syncOnline);
     win?.addEventListener("offline", syncOnline);
     this.offline = win?.navigator.onLine === false;
+    void listOffline().then((files) => {
+      if (this.root !== root) return;
+      this.offlinePaths = new Set(files.map((file) => file.path));
+      this.render();
+    });
     root.addEventListener("click", (event) => this.onClick(event));
     root.addEventListener("dblclick", (event) => this.onDblClick(event));
     root.addEventListener("contextmenu", (event) => this.onContextMenu(event));
@@ -1126,7 +1134,7 @@ export class DriveApp {
         this.looseRows = await this.collectLoose(tree);
         this.entries = [];
       } else {
-        this.entries = await this.loadListing();
+        this.entries = this.onlyOffline(await this.loadListing());
         const visible = new Set(this.entries.map((entry) => entry.path));
         this.selected = this.selected.filter((path) => visible.has(path));
       }
@@ -1292,7 +1300,7 @@ export class DriveApp {
     if (token !== this.#contentToken) return;
     this.#contentHits = hits;
     if (!hits.size) return;
-    this.entries = await this.loadListing();
+    this.entries = this.onlyOffline(await this.loadListing());
     if (token !== this.#contentToken) return;
     this.render();
   }
@@ -2240,7 +2248,50 @@ export class DriveApp {
     });
   }
 
+  private onlyOffline(items: Stat[]): Stat[] {
+    if (!this.offlineOnly) return items;
+    return items.filter((entry) => this.offlinePaths.has(entry.path));
+  }
+
+  /** Keep or drop a local copy. A read of the file, then a write to this browser. */
+  private async toggleOffline(path: string): Promise<void> {
+    this.context = null;
+    if (this.offlinePaths.has(path)) {
+      await dropOffline(path);
+      this.offlinePaths.delete(path);
+      this.toast("Removed offline copy");
+      this.render();
+      return;
+    }
+    const volume = this.viewVolume();
+    if (!volume) return;
+    const stat = await volume.stat(path);
+    if (stat.type !== "file") {
+      this.toast("Folders can't be saved for offline.");
+      this.render();
+      return;
+    }
+    const bytes = await volume.get(path);
+    await saveOffline({ path, name: stat.name, mime: stat.mime || guessMime(stat.name, ""), bytes, savedAt: Date.now() });
+    this.offlinePaths.add(path);
+    this.toast("Available offline");
+    this.render();
+  }
+
   private async openPath(path: string): Promise<void> {
+    if (this.offline) {
+      const cached = await loadOffline(path);
+      if (cached) {
+        this.#previewPath = path;
+        const token = ++this.#openToken;
+        this.revokePreview();
+        this.preview = buildPreview(cached.name, cached.mime, cached.bytes);
+        this.noteOpened(path);
+        if (token !== this.#openToken) return;
+        this.render();
+        return;
+      }
+    }
     const volume = this.viewVolume();
     if (!volume) return;
     const stat = await volume.stat(path);
@@ -2457,6 +2508,7 @@ export class DriveApp {
       count: this.selected.length,
       place,
       nested,
+      offline: one ? this.offlinePaths.has(one.path) : false,
     };
   }
 
@@ -3037,6 +3089,11 @@ if (action === "empty-trash") {
       void this.queueRefresh();
       return;
     }
+    if (action === "offline-filter") {
+      this.offlineOnly = !this.offlineOnly;
+      void this.queueRefresh();
+      return;
+    }
     if (action === "sort") {
       const key = (actionEl?.dataset.sort ?? "name") as SortKey;
       this.applySort(key);
@@ -3193,6 +3250,12 @@ if (action === "empty-trash") {
       void this.enqueue(() => this.downloadPaths([path]));
       return;
     }
+    if (action === "toggle-offline" && target.closest("[data-testid=details]")) {
+      const path = this.details?.stat.path ?? "";
+      if (!path || this.details?.stat.type === "dir") return;
+      this.runRead(() => this.toggleOffline(path));
+      return;
+    }
     if (action === "rename-details") {
       const path = this.details?.stat.path ?? "";
       if (!path || isTrashPath(path) || this.mainnetBlocked) return;
@@ -3346,7 +3409,7 @@ if (action === "empty-trash") {
         return;
       }
       // Reads never wait behind the write queue (a pending wallet setup or save can hold it for minutes).
-      if (action === "versions" || action === "details" || action === "download" || action === "share" || action === "open-tab" || action === "copy-name" || action === "copy-path" || action === "copy-link") this.runRead(() => this.runContext(action, paths, targetPath));
+      if (action === "versions" || action === "details" || action === "download" || action === "share" || action === "open-tab" || action === "copy-name" || action === "copy-path" || action === "copy-link" || action === "toggle-offline") this.runRead(() => this.runContext(action, paths, targetPath));
       else void this.enqueue(() => this.runContext(action, paths, targetPath));
       return;
     }
@@ -3620,7 +3683,7 @@ if (action === "empty-trash") {
       this.render();
       return;
     }
-    if (action === "versions" || action === "details" || action === "download" || action === "share" || action === "open-tab" || action === "copy-name" || action === "copy-path" || action === "copy-link") {
+    if (action === "versions" || action === "details" || action === "download" || action === "share" || action === "open-tab" || action === "copy-name" || action === "copy-path" || action === "copy-link" || action === "toggle-offline") {
       this.runRead(() => this.runContext(action, paths, target));
       return;
     }
@@ -3632,6 +3695,7 @@ if (action === "empty-trash") {
     if (action === "open-tab") return this.openInNewTab(target);
     if (action === "share") return this.openShare(target);
     if (action === "download") return this.downloadPaths(paths.length ? paths : [target]);
+    if (action === "toggle-offline") return this.toggleOffline(target);
     if (action === "rename") {
       this.dialog = { mode: "rename", title: "Rename", submit: "Rename", value: baseName(target), path: target };
       this.render();
@@ -5871,6 +5935,7 @@ if (action === "empty-trash") {
             trash: this.nav === "trash" || isTrashPath(this.context.target),
             directory: target?.type === "dir" || this.context.target === this.cwd,
             starred: this.context.paths.every((path) => this.stars.has(path)),
+            offline: this.offlinePaths.has(this.context.target),
             title: this.context.title || (this.context.paths.length > 1 ? `${this.context.paths.length} items` : baseName(this.context.target)),
             ...(this.context.items ? { items: this.context.items } : {}),
           }
@@ -5888,6 +5953,8 @@ if (action === "empty-trash") {
       uploads: this.uploads,
       uploadsOpen: this.uploadsOpen,
       offline: this.offline,
+      offlineOnly: this.offlineOnly,
+      offlinePaths: [...this.offlinePaths],
       toasts: this.toasts,
       dropPath: this.dropPath,
       dragging: this.dragging,
