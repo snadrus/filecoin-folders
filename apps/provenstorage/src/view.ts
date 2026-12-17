@@ -871,6 +871,7 @@ const SHORTCUTS: [string, string][] = [
   ["Undo trash, a move, or a rename", "Ctrl+Z"],
   ["Redo a move or a rename", "Ctrl+Y"],
   ["Jump to a name", "Type the name"],
+  ["Play or pause", "Space while previewing"],
 ];
 
 function renderShortcuts(): string {
