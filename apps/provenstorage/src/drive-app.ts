@@ -830,6 +830,7 @@ export class DriveApp {
   /** Selection changes patch the rows in place, so the toolbar count is patched too. */
   private paintCount(): void {
     this.paintSelectAll();
+    this.paintViewBytes();
     const tools = this.root?.querySelector(".tools");
     if (!tools) return;
     const existing = tools.querySelector<HTMLElement>("[data-testid=selection-count]");
@@ -870,6 +871,39 @@ export class DriveApp {
     node.setAttribute("aria-atomic", "true");
     node.textContent = text;
     tools.insertBefore(node, tools.querySelector(".sort-label"));
+  }
+
+  /** The folder total is hidden while a selection is showing its own size. */
+  private paintViewBytes(): void {
+    const tools = this.root?.querySelector(".tools");
+    if (!tools) return;
+    const existing = tools.querySelector<HTMLElement>("[data-testid=view-bytes]");
+    if (this.selected.length || this.nav === "loose") {
+      existing?.remove();
+      return;
+    }
+    let bytes = 0;
+    let files = 0;
+    for (const entry of this.entries) {
+      if (entry.type === "dir") continue;
+      bytes += entry.size;
+      files += 1;
+    }
+    if (!files) {
+      existing?.remove();
+      return;
+    }
+    const text = formatBytes(bytes);
+    if (existing) {
+      existing.textContent = text;
+      return;
+    }
+    const node = this.root!.ownerDocument.createElement("span");
+    node.className = "selection-count";
+    node.dataset.testid = "view-bytes";
+    node.textContent = text;
+    const anchor = tools.querySelector("[data-testid=select-all]") ?? tools.querySelector(".sort-label");
+    tools.insertBefore(node, anchor);
   }
 
   private paintSelectAll(): void {

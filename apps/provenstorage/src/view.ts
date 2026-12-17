@@ -928,6 +928,20 @@ function countLabel(model: ViewModel): string {
   return text ? `<span class="selection-count" data-testid="item-count" role="status" aria-live="polite" aria-atomic="true">${escapeHtml(text)}</span>` : "";
 }
 
+/** Combined size of the files in view. Hidden while a selection is showing its own total. */
+function viewBytes(model: ViewModel): string {
+  if (model.selected.length || model.nav === "loose") return "";
+  let bytes = 0;
+  let files = 0;
+  for (const entry of model.entries) {
+    if (entry.type === "dir") continue;
+    bytes += entry.size;
+    files += 1;
+  }
+  if (!files) return "";
+  return `<span class="selection-count" data-testid="view-bytes">${escapeHtml(formatBytes(bytes))}</span>`;
+}
+
 function renderRows(model: ViewModel): string {
   if (model.nav === "loose") return renderLooseList(model.loose);
   if (model.nav !== "recent") return model.entries.map((entry, index) => renderEntry(entry, model, index)).join("");
@@ -996,6 +1010,7 @@ function renderBrowser(model: ViewModel): string {
         </div>
         ${model.nav === "trash" && model.entries.length ? `<button type="button" class="empty-trash" data-testid="empty-trash" data-action="empty-trash">Empty trash</button>` : ""}
         ${countLabel(model)}
+        ${viewBytes(model)}
         ${selectAllButton(model)}
         <label class="sort-label">Sort
           <select data-testid="sort-select" data-action="sort-select">
