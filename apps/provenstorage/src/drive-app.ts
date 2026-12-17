@@ -3356,6 +3356,36 @@ if (action === "empty-trash") {
       }
       return;
     }
+    if (!typing && !this.dialog && this.root && (event.key === "PageDown" || event.key === "PageUp") && !event.ctrlKey && !event.metaKey && !event.altKey) {
+      const rows = [...this.root.querySelectorAll<HTMLElement>("[data-testid=entry]")];
+      const paths = rows.map((el) => decodeURIComponent(el.dataset.path || "")).filter(Boolean);
+      if (paths.length) {
+        event.preventDefault();
+        const browser = this.root.querySelector<HTMLElement>("[data-testid=browser]");
+        const rowHeight = rows[0]?.getBoundingClientRect().height || 48;
+        const page = Math.max(1, Math.floor((browser?.clientHeight || rowHeight) / rowHeight) - 1);
+        const last = this.selected.at(-1);
+        const at = last ? paths.indexOf(last) : -1;
+        const from = at < 0 ? 0 : at;
+        const index = event.key === "PageDown" ? Math.min(paths.length - 1, from + page) : Math.max(0, from - page);
+        const next = paths[index]!;
+        const moved = applySelection({
+          ordered: paths,
+          selected: this.selected,
+          anchor: this.anchor ?? last ?? next,
+          path: next,
+          shift: event.shiftKey,
+          toggle: false,
+        });
+        this.selected = moved.selected;
+        this.anchor = moved.anchor;
+        this.patchSelection();
+        const row = this.root.querySelector<HTMLElement>(`[data-testid=entry][data-path="${encodeURIComponent(next)}"]`);
+        row?.scrollIntoView({ block: "nearest" });
+        row?.focus({ preventScroll: true });
+      }
+      return;
+    }
     if (!typing && !this.dialog && !event.ctrlKey && !event.metaKey && event.key === "Enter" && this.selected.length === 1 && !(event.target as HTMLElement | null)?.closest("button, a, [role=menu]")) {
       event.preventDefault();
       this.openNow(this.selected[0]!);
