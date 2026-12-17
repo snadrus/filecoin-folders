@@ -3912,6 +3912,11 @@ if (action === "empty-trash") {
       }
       return true;
     }
+    if (key === "z" && !event.shiftKey && this.selected.length && !this.mainnetBlocked) {
+      event.preventDefault();
+      void this.enqueue(() => this.openMove([...this.selected]));
+      return true;
+    }
     if (key === "s" && this.volume && !this.mainnetBlocked) {
       const paths = this.selected.length
         ? [...this.selected]
