@@ -886,6 +886,7 @@ function renderBrowser(model: ViewModel): string {
         </div>
         ${model.nav === "trash" && model.entries.length ? `<button type="button" class="empty-trash" data-testid="empty-trash" data-action="empty-trash">Empty trash</button>` : ""}
         ${model.selected.length ? `<span class="selection-count" data-testid="selection-count">${model.selected.length === 1 ? "1 selected" : `${model.selected.length} selected`}</span>` : ""}
+        ${selectAllButton(model)}
         <label class="sort-label">Sort
           <select data-testid="sort-select" data-action="sort-select">
             ${sortOption("name", "Name", model.sortKey)}
@@ -934,6 +935,14 @@ function renderSearchChips(model: ViewModel): string {
     return `<button type="button" data-action="location-filter" data-location="${filter}" data-testid="location-${filter || "any"}" aria-pressed="${on ? "true" : "false"}">${escapeHtml(locationFilterLabel(filter))}</button>`;
   }).join("");
   return `<div class="type-chips" data-testid="type-chips" role="toolbar" aria-label="Search filters">${types}${modified}${locations}</div>`;
+}
+
+function selectAllButton(model: ViewModel): string {
+  if (!model.entries.length) return "";
+  const n = model.entries.filter((entry) => model.selected.includes(entry.path)).length;
+  const state = n === 0 ? "false" : n === model.entries.length ? "true" : "mixed";
+  const icon = state === "true" ? "check_box" : state === "mixed" ? "indeterminate_check_box" : "check_box_outline_blank";
+  return `<button type="button" class="select-all" data-testid="select-all" data-action="select-all" role="checkbox" aria-checked="${state}" aria-label="Select all" title="Select all"><span class="material-symbols-outlined" aria-hidden="true">${icon}</span></button>`;
 }
 
 function sortOption(key: SortKey, label: string, current: SortKey): string {

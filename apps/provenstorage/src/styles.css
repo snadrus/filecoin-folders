@@ -201,6 +201,7 @@ button:disabled { cursor: default; opacity: 0.45; }
   .share-dialog { padding: 12px; }
 }
 .tools button[aria-pressed="true"] { background: var(--select); color: var(--accent-dark); }
+.tools button.select-all[aria-checked="true"], .tools button.select-all[aria-checked="mixed"] { color: var(--accent); }
 .tools button:hover { background: var(--hover); }
 .sort-label { color: var(--muted); display: flex; align-items: center; gap: 6px; }
 .sort-label select { border: 0; background: transparent; }
