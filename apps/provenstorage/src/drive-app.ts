@@ -60,6 +60,7 @@ import {
   type LocationFilter,
   type ModifiedFilter,
   type TypeFilter,
+  folderBranches,
   parentPath,
   statusCount,
   sortStats,
@@ -313,6 +314,10 @@ export class DriveApp {
   connectError = "";
   mainnetBlocked = false;
   dropPath: string | null = null;
+  /** Directories from the last full walk, used to draw the sidebar folder tree. */
+  folderSnapshot: { path: string; name: string; type: string }[] = [];
+  #treeOpen = new Set<string>();
+  #treePlace = "";
   dragging = false;
   costsOpen = false;
   chainSteps: ChainStepView[] = [];
@@ -990,6 +995,7 @@ export class DriveApp {
   private async refresh(): Promise<void> {
     if (!this.volume) {
       this.entries = [];
+      this.folderSnapshot = [];
       if (this.loadState !== "error") this.loadState = this.panel ? "loading" : "idle";
       this.render();
       return;
@@ -1007,6 +1013,7 @@ export class DriveApp {
       const tree = await this.walk("/");
       saveTrace("refresh.listing");
       this.storageUsed = sumSizes(tree);
+      this.folderSnapshot = this.foldersFrom(tree);
       if (this.nav === "loose") {
         this.looseRows = await this.collectLoose(tree);
         this.entries = [];
@@ -1109,6 +1116,19 @@ export class DriveApp {
       if (entry.type === "dir") out.push(...(await this.walk(entry.path)));
     }
     return out;
+  }
+
+  /** Expand the current folder and its parents the first time that place is shown. Collapsing stays until you leave. */
+  private noteTreePlace(): void {
+    const place = `${this.nav}:${this.cwd}`;
+    if (place === this.#treePlace) return;
+    this.#treePlace = place;
+    if (this.nav !== "drive" || isTrashPath(this.cwd)) return;
+    let cursor = this.cwd;
+    while (cursor && cursor !== "/") {
+      this.#treeOpen.add(cursor);
+      cursor = parentPath(cursor);
+    }
   }
 
   private async run(task: () => Promise<void>): Promise<boolean> {
@@ -1578,8 +1598,24 @@ export class DriveApp {
       this.selected = [path];
       this.anchor = path;
     }
+    if (!isTrashPath(path) && !this.folderSnapshot.some((entry) => entry.path === path)) {
+      this.folderSnapshot = [...this.folderSnapshot, { path, name: trimmed, type: "dir" }];
+    }
     this.render();
     return path;
+  }
+
+  /** Directories for the sidebar, including folders that are staged and not on the walked volume yet. */
+  private foldersFrom(tree: { path: string; name: string; type: string }[]): { path: string; name: string; type: string }[] {
+    const dirs = new Map<string, { path: string; name: string; type: string }>();
+    for (const entry of tree) {
+      if (entry.type === "dir" && entry.path !== "/" && !isTrashPath(entry.path)) dirs.set(entry.path, { path: entry.path, name: entry.name, type: "dir" });
+    }
+    for (const op of this.staged) {
+      if (op.op !== "mkdir" || !op.path || op.path === "/" || isTrashPath(op.path) || dirs.has(op.path)) continue;
+      dirs.set(op.path, { path: op.path, name: baseName(op.path), type: "dir" });
+    }
+    return [...dirs.values()];
   }
 
   private async createFolder(name: string): Promise<void> {
@@ -2470,7 +2506,7 @@ export class DriveApp {
       this.render();
       return;
     }
-    if (this.drawerOpen && (action === "nav" || action === "toggle-txlog" || action === "show-costs" || action === "new-toggle" || action === "account")) this.drawerOpen = false;
+    if (this.drawerOpen && (action === "nav" || action === "tree-open" || action === "toggle-txlog" || action === "show-costs" || action === "new-toggle" || action === "account")) this.drawerOpen = false;
     if (action === "new-toggle") {
       this.newMenu = !this.newMenu;
       this.fileMenu = false;
@@ -2640,6 +2676,25 @@ export class DriveApp {
         this.render();
       }
       void this.enqueue(() => this.setNav(nav));
+      return;
+    }
+    if (action === "tree-toggle") {
+      const path = decodeURIComponent(actionEl?.dataset.path ?? "");
+      if (!path) return;
+      if (this.#treeOpen.has(path)) this.#treeOpen.delete(path);
+      else this.#treeOpen.add(path);
+      this.render();
+      return;
+    }
+    if (action === "tree-open") {
+      const path = decodeURIComponent(actionEl?.dataset.path ?? "");
+      if (!path) return;
+      this.#treeOpen.add(path);
+      // A new folder is listed before its mkdir is on the draft. Replay staged changes so opening it can list.
+      void this.enqueue(async () => {
+        if (this.staged.some((op) => op.op === "mkdir")) await this.rebuildDraft();
+        await this.openPath(path);
+      });
       return;
     }
     if (action === "crumb") {
@@ -4412,9 +4467,11 @@ if (action === "empty-trash") {
 
   dragPaths: string[] = [];
 
-  /** A folder row, or a breadcrumb, is a move/upload destination. */
+  /** A folder row, a sidebar folder, or a breadcrumb, is a move/upload destination. */
   private dropTarget(event: DragEvent): string | null {
     const target = event.target as HTMLElement | null;
+    const tree = target?.closest<HTMLElement>("[data-testid=tree-node]");
+    if (tree?.dataset.path) return decodeURIComponent(tree.dataset.path);
     const entry = target?.closest<HTMLElement>("[data-testid=entry]");
     if (entry?.dataset.type === "dir" && entry.dataset.path) return decodeURIComponent(entry.dataset.path);
     const crumb = target?.closest<HTMLElement>("[data-testid=breadcrumb]");
@@ -4431,13 +4488,15 @@ if (action === "empty-trash") {
     this.root?.querySelector("[data-testid=browser]")?.classList.add("dragover");
     const target = event.target as HTMLElement | null;
     const entry = target?.closest<HTMLElement>("[data-testid=entry]");
+    const tree = target?.closest<HTMLElement>("[data-testid=tree-node]");
     const crumb = target?.closest<HTMLElement>("[data-testid=breadcrumb]");
     const star = target?.closest<HTMLElement>("[data-testid=nav-starred]");
     const trash = target?.closest<HTMLElement>("[data-testid=nav-trash]");
     const home = target?.closest<HTMLElement>("[data-testid=nav-drive]");
     const fromOutside = event.dataTransfer.types.includes("Files");
     this.root?.querySelectorAll("[data-drop=true]").forEach((node) => node.setAttribute("data-drop", "false"));
-    if (entry?.dataset.type === "dir" && entry.dataset.path) entry.setAttribute("data-drop", "true");
+    if (tree?.dataset.path) tree.setAttribute("data-drop", "true");
+    else if (entry?.dataset.type === "dir" && entry.dataset.path) entry.setAttribute("data-drop", "true");
     else if (crumb?.dataset.path && !isTrashPath(decodeURIComponent(crumb.dataset.path))) crumb.setAttribute("data-drop", "true");
     else if (home && !fromOutside) home.setAttribute("data-drop", "true");
     else if (star && !fromOutside) star.setAttribute("data-drop", "true");
@@ -5198,6 +5257,7 @@ if (action === "empty-trash") {
   }
 
   private toModel(): ViewModel {
+    this.noteTreePlace();
     const target = this.context ? this.entries.find((entry) => entry.path === this.context?.target) : undefined;
     const dialog: DialogState | null = this.dialog
       ? {
@@ -5344,6 +5404,7 @@ if (action === "empty-trash") {
       stars: this.stars,
       folderColors: this.folderColors,
       storageUsed: this.storageUsed,
+      folderTree: folderBranches(this.folderSnapshot, this.#treeOpen),
       newMenu: this.newMenu,
       fileMenu: this.fileMenu,
       fileActions: this.fileActions(),

@@ -418,3 +418,41 @@ export function toBigInt(value: unknown): bigint {
   if (typeof value === "string" && /^-?\d+$/.test(value.trim())) return BigInt(value.trim());
   return 0n;
 }
+
+/** One folder in the sidebar tree. Children are listed only while `expanded` is set. */
+export interface FolderBranch {
+  path: string;
+  name: string;
+  depth: number;
+  childCount: number;
+  expanded: boolean;
+}
+
+/** Folders under My Folders, indented. Trash is left out. A folder's children show when its path is in `open`. */
+export function folderBranches(
+  entries: readonly { path: string; name: string; type: string }[],
+  open: ReadonlySet<string>,
+): FolderBranch[] {
+  const byParent = new Map<string, { path: string; name: string }[]>();
+  for (const entry of entries) {
+    if (entry.type !== "dir" || entry.path === "/" || isTrashPath(entry.path)) continue;
+    const parent = parentPath(entry.path);
+    const list = byParent.get(parent) ?? [];
+    list.push({ path: entry.path, name: entry.name });
+    byParent.set(parent, list);
+  }
+  for (const list of byParent.values()) {
+    list.sort((a, b) => a.name.localeCompare(b.name, undefined, { numeric: true, sensitivity: "base" }));
+  }
+  const out: FolderBranch[] = [];
+  const walk = (parent: string, depth: number) => {
+    for (const dir of byParent.get(parent) ?? []) {
+      const children = byParent.get(dir.path) ?? [];
+      const expanded = open.has(dir.path);
+      out.push({ path: dir.path, name: dir.name, depth, childCount: children.length, expanded });
+      if (expanded) walk(dir.path, depth + 1);
+    }
+  };
+  walk("/", 0);
+  return out;
+}
