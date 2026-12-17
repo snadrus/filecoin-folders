@@ -73,4 +73,11 @@ describe("model", () => {
     const taken = new Set(["notes (copy).txt"]);
     expect(uniqueName("notes (copy).txt", taken)).toBe("notes (copy) (1).txt");
   });
+
+  it("sorts by last opened, newest first, with folders still first", () => {
+    const entries = [stat("a.txt", "file"), stat("b.txt", "file"), stat("Docs", "dir")];
+    const opened = new Map<string, number>([["/b.txt", 20], ["/a.txt", 10]]);
+    const sorted = sortStats(entries, "opened", -1, true, (path) => opened.get(path) ?? 0);
+    expect(sorted.map((entry) => entry.name)).toEqual(["Docs", "b.txt", "a.txt"]);
+  });
 });
