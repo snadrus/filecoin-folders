@@ -13,7 +13,9 @@ test("the toolbar checkbox selects and clears every row", async ({ page }) => {
   await expect(page.getByTestId("nav-drive")).toBeVisible();
   await uploadTwo(page);
   const box = page.getByRole("checkbox", { name: "Select all" });
-  await expect(box).toHaveAttribute("aria-checked", "false");
+  await expect(box).toHaveAttribute("aria-checked", "true");
+  await box.click();
+  await expect(page.locator("[data-testid=entry][aria-selected=true]")).toHaveCount(0);
   await box.click();
   await expect(page.locator("[data-testid=entry][aria-selected=true]")).toHaveCount(2);
   await expect(page.getByTestId("selection-count")).toHaveText("2 selected");
@@ -36,6 +38,7 @@ test("phone: select all stays on screen", async ({ page }) => {
   const bounds = await box.boundingBox();
   expect(bounds!.x).toBeGreaterThanOrEqual(0);
   expect(bounds!.x + bounds!.width).toBeLessThanOrEqual(390);
+  await box.click();
   await box.click();
   await expect(page.getByTestId("selection-count")).toHaveText("2 selected");
   const overflow = await page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth);

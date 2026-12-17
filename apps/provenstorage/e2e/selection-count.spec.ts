@@ -11,13 +11,16 @@ test("the toolbar counts the selection", async ({ page }) => {
   await page.goto("/");
   await expect(page.getByTestId("nav-drive")).toBeVisible();
   await twoFiles(page);
+  await expect(page.getByTestId("selection-count")).toHaveText("2 selected");
+  const browser = await page.getByTestId("browser").boundingBox();
+  await page.mouse.click(browser!.x + 24, browser!.y + browser!.height - 24);
   await expect(page.getByTestId("selection-count")).toHaveCount(0);
   await page.getByTestId("entry").filter({ hasText: "a.txt" }).click();
   await expect(page.getByTestId("selection-count")).toHaveText("1 selected");
   await page.getByTestId("entry").filter({ hasText: "b.txt" }).click({ modifiers: ["Shift"] });
   await expect(page.getByTestId("selection-count")).toHaveText("2 selected");
-  const browser = await page.getByTestId("browser").boundingBox();
-  await page.mouse.click(browser!.x + 24, browser!.y + browser!.height - 24);
+  const again = await page.getByTestId("browser").boundingBox();
+  await page.mouse.click(again!.x + 24, again!.y + again!.height - 24);
   await expect(page.getByTestId("selection-count")).toHaveCount(0);
 });
 
@@ -26,8 +29,6 @@ test("phone: the selection count stays on screen", async ({ page }) => {
   await page.goto("/");
   await expect(page.getByTestId("file-menu")).toBeVisible();
   await twoFiles(page);
-  await page.getByTestId("entry").filter({ hasText: "a.txt" }).click({ modifiers: ["Shift"] });
-  await page.getByTestId("entry").filter({ hasText: "b.txt" }).click({ modifiers: ["Shift"] });
   const count = page.getByTestId("selection-count");
   await expect(count).toHaveText("2 selected");
   const box = await count.boundingBox();

@@ -2,7 +2,7 @@ import { expect, test } from "@playwright/test";
 
 async function threeFiles(page: import("@playwright/test").Page) {
   await page.getByTestId("new-button").click();
-  await page.getByRole("button", { name: "New folder" }).click();
+  await page.getByTestId("new-menu").getByRole("button", { name: "New folder" }).click();
   await page.getByTestId("dialog-input").fill("Docs");
   await page.getByTestId("dialog-submit").click();
   await page.getByTestId("file-input").setInputFiles([
@@ -43,7 +43,7 @@ test("phone: a shift-click selection stays on screen", async ({ page }) => {
   await page.goto("/");
   await expect(page.getByTestId("file-menu")).toBeVisible();
   await page.getByTestId("new-fab").click();
-  await page.getByRole("button", { name: "New folder" }).click();
+  await page.getByTestId("new-menu").getByRole("button", { name: "New folder" }).click();
   await page.getByTestId("dialog-input").fill("Docs");
   await page.getByTestId("dialog-submit").click();
   await page.getByTestId("file-input").setInputFiles([
