@@ -2522,6 +2522,13 @@ export class DriveApp {
       // Network is fixed at build time (VITE_NETWORK); the toggle has been removed.
       return;
     }
+    if (action === "clear-search") {
+      this.query = "";
+      const search = this.root?.querySelector<HTMLInputElement>("input[data-testid=search]");
+      if (search) search.value = "";
+      void this.queueRefresh();
+      return;
+    }
     if (action === "back" || action === "forward") {
       void this.enqueue(() => (action === "back" ? this.goBack() : this.goForward()));
       return;
