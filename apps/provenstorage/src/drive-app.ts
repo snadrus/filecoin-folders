@@ -3572,6 +3572,10 @@ if (action === "empty-trash") {
         this.showLastMessage();
         return true;
       }
+      if (key === "c") {
+        this.focusContent();
+        return true;
+      }
       if (key === "i" || key === "a" || key === "u") {
         this.focusPlace(key);
         return true;
@@ -3612,6 +3616,14 @@ if (action === "empty-trash") {
     if (!target) return;
     if (target.tabIndex < 0) target.tabIndex = -1;
     target.focus();
+  }
+
+  /** Alt+G, then C. Moves focus to the file list, past the side navigation. */
+  private focusContent(): void {
+    const el = this.root?.querySelector<HTMLElement>("[data-testid=browser]");
+    if (!el) return;
+    if (el.tabIndex < 0) el.tabIndex = -1;
+    el.focus();
   }
 
   /** Alt+G, then I, A, or U. Moves focus without changing the open place. */

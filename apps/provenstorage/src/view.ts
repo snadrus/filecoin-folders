@@ -861,6 +861,7 @@ const SHORTCUTS: [string, string][] = [
   ["Go to Starred", "Alt+G, then S"],
   ["Go to Trash", "Alt+G, then T"],
   ["Go to files", "Alt+G, then I"],
+  ["Page content", "Alt+G, then C"],
   ["Go to downloads", "Alt+G, then A"],
   ["Go to uploads", "Alt+G, then U"],
   ["Last message", "Alt+G, then K"],
