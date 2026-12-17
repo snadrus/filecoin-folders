@@ -787,6 +787,29 @@ export class DriveApp {
       const tab = (this.selected.length ? last === path : index === 0) ? "0" : "-1";
       if (el.getAttribute("tabindex") !== tab) el.setAttribute("tabindex", tab);
     });
+    this.paintCount();
+  }
+
+  /** Selection changes patch the rows in place, so the toolbar count is patched too. */
+  private paintCount(): void {
+    const tools = this.root?.querySelector(".tools");
+    if (!tools) return;
+    const existing = tools.querySelector<HTMLElement>("[data-testid=selection-count]");
+    const n = this.selected.length;
+    if (!n) {
+      existing?.remove();
+      return;
+    }
+    const text = n === 1 ? "1 selected" : `${n} selected`;
+    if (existing) {
+      existing.textContent = text;
+      return;
+    }
+    const node = this.root!.ownerDocument.createElement("span");
+    node.className = "selection-count";
+    node.dataset.testid = "selection-count";
+    node.textContent = text;
+    tools.insertBefore(node, tools.querySelector(".sort-label"));
   }
 
   #refreshWaiting: Promise<void> | null = null;
@@ -2582,6 +2605,7 @@ if (action === "empty-trash") {
       const tab = (this.selected.length ? last === path : index === 0) ? "0" : "-1";
       node.setAttribute("tabindex", tab);
     });
+    this.paintCount();
   }
 
   private async setNav(nav: NavId): Promise<void> {

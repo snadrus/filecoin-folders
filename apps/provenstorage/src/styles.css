@@ -166,6 +166,7 @@ button:disabled { cursor: default; opacity: 0.45; }
 .crumbs button:hover { background: var(--hover); }
 .crumb-sep { color: var(--muted); }
 .tools { display: flex; align-items: center; gap: 4px; }
+.selection-count { color: var(--muted); font-size: 13px; white-space: nowrap; padding: 0 8px; }
 .tools button { width: 40px; height: 40px; border-radius: 50%; }
 .file-slot { position: relative; }
 .tools button.empty-trash { width: auto; height: 40px; padding: 0 12px; border-radius: 999px; font-weight: 500; color: var(--danger); white-space: nowrap; }
