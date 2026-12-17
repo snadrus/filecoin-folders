@@ -260,6 +260,8 @@ export class DriveApp {
   shortcutsOpen = false;
   #chord = "";
   #chordAt = 0;
+  #pressTimer = 0;
+  #suppressClick = false;
   accountMenu = false;
   toolsMenu = false;
   /** Remembered open/closed choice for Transaction log > On-chain details (re-renders rebuild the DOM). */
@@ -686,6 +688,15 @@ export class DriveApp {
       pointer = true;
       setTimeout(() => { pointer = false; }, event.pointerType === "touch" ? 1000 : 0);
       this.lastPointer = { type: event.pointerType, x: event.clientX, y: event.clientY };
+      this.armLongPress(event);
+    }, true);
+    root.addEventListener("pointerup", () => this.clearLongPress(), true);
+    root.addEventListener("pointercancel", () => this.clearLongPress(), true);
+    root.addEventListener("pointermove", (event) => {
+      if (!this.#pressTimer) return;
+      const dx = event.clientX - this.lastPointer.x;
+      const dy = event.clientY - this.lastPointer.y;
+      if (dx * dx + dy * dy > 144) this.clearLongPress();
     }, true);
     root.addEventListener("focusin", (event) => {
       if (pointer || refocusing) return;
@@ -1927,6 +1938,12 @@ export class DriveApp {
   }
 
   private onClick(event: MouseEvent): void {
+    if (this.#suppressClick) {
+      this.#suppressClick = false;
+      event.preventDefault();
+      event.stopPropagation();
+      return;
+    }
     const target = event.target as HTMLElement | null;
     if (!target) return;
     const actionEl = target.closest<HTMLElement>("[data-action]");
@@ -3122,6 +3139,26 @@ if (action === "empty-trash") {
     }
     this.toast(message);
     this.render();
+  }
+
+  private armLongPress(event: PointerEvent): void {
+    this.clearLongPress();
+    if (event.pointerType !== "touch") return;
+    const entry = (event.target as HTMLElement | null)?.closest<HTMLElement>("[data-testid=entry]");
+    if (!entry?.dataset.path) return;
+    const x = event.clientX;
+    const y = event.clientY;
+    this.#pressTimer = window.setTimeout(() => {
+      this.#pressTimer = 0;
+      this.#suppressClick = true;
+      this.openContextFor(entry, x, y);
+    }, 500);
+  }
+
+  private clearLongPress(): void {
+    if (!this.#pressTimer) return;
+    window.clearTimeout(this.#pressTimer);
+    this.#pressTimer = 0;
   }
 
   private onDragStart(event: DragEvent): void {
