@@ -222,6 +222,7 @@ export interface ViewModel {
     indexing?: string;
     previewable: boolean;
     contains?: string;
+    openedAt?: number;
   } | null;
   downloads: {
     active: { id: string; name: string; stage: string } | null;
@@ -1195,6 +1196,7 @@ function renderDetails(details: ViewModel["details"] & object, owner: string): s
       <dt>Owner</dt><dd data-testid="detail-owner">${escapeHtml(ownerLabel)}</dd>
       <dt>Created</dt><dd data-testid="detail-created">${escapeHtml(created)}</dd>
       <dt>Modified</dt><dd data-testid="detail-modified">${escapeHtml(modified)}</dd>
+      <dt>Opened</dt><dd data-testid="detail-opened">${escapeHtml(details.openedAt ? formatWhen(details.openedAt) : "—")}</dd>
       <dt>Location</dt><dd data-testid="detail-location">${escapeHtml(locationOf(details.stat.path))}</dd>
       ${details.contains ? `<dt>Contains</dt><dd data-testid="detail-contains">${escapeHtml(details.contains)}</dd>` : ""}
     </dl>
