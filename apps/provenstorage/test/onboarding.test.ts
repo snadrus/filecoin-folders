@@ -307,7 +307,9 @@ describe("expired session key renews and retries", () => {
       }
     };
     const pending = app.uploadFiles([new File(["again"], "retry.txt", { type: "text/plain" })]);
-    await until(() => root.querySelector("[data-testid=session-renew]")?.getAttribute("data-prompt") === "expired");
+    // The renew banner can paint a tick before the commit is stored. Wait for both.
+    await until(() => root.querySelector("[data-testid=session-renew]")?.getAttribute("data-prompt") === "expired"
+      && loadOpsFile().some((op) => op.kind === "commit" && op.status === "pending"));
     expect(loadOpsFile().some((op) => op.kind === "commit" && op.status === "pending")).toBe(true);
     expect(root.textContent).not.toContain("does not have the required permissions");
     root.querySelector<HTMLButtonElement>("[data-testid=session-renew-button]")?.click();

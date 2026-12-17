@@ -46,14 +46,24 @@ import {
   breadcrumbs,
   copyName,
   defaultSortDir,
+  folderColorHex,
   felKind,
   type FelKind,
   guessMime,
   isTrashPath,
   joinPath,
+  defaultSortDir,
+  matchesLocation,
+  matchesModified,
   matchesQuery,
+  matchesType,
+  type LocationFilter,
+  type ModifiedFilter,
+  type TypeFilter,
   parentPath,
+  statusCount,
   sortStats,
+  splitStem,
   sumSizes,
   uniqueName,
   type NavId,
@@ -92,7 +102,9 @@ import { sharePageUrl } from "./share/share-page.js";
 import { privateFolderShareMaker, privateShareMaker } from "./private/share-hook.js";
 import { rememberSelf, renderApp, setDatasetVisibilityChoice, type ActivityRow, type DialogState, type PreviewState, type UploadRow, type ViewModel } from "./view.js";
 import { buildPreview, htmlRenderUrl, revokePreview as revokePreviewUrls } from "./preview/build.js";
+import { filesFromDrop } from "./drop-files.js";
 import { saveBytes } from "./preview/download.js";
+import { zipStore } from "./zip-store.js";
 import { DEFAULT_CONTROLLER_EXPIRY_ID, downloadControllerBundle, expirySecondsFor, type LimitedControllerBundle } from "./limited-controller.js";
 import { PreviewEnhancer } from "./preview/enhance.js";
 
@@ -132,7 +144,7 @@ export interface ControllerExportState {
 }
 
 interface DialogModel {
-  mode: "new-folder" | "rename" | "move" | "new-felarumi" | "new-felanumio" | "adopt";
+  mode: "new-folder" | "rename" | "move" | "new-felarumi" | "new-felanumio" | "adopt" | "empty-trash";
   note?: string;
   title: string;
   submit: string;
@@ -235,8 +247,15 @@ export class DriveApp {
   cwd = "/";
   view: ViewMode = "list";
   sortKey: SortKey = "name";
+  /** Path to the time it was last opened in this browser. New key `fifolders:opened`. */
+  #opened = new Map<string, number>();
   sortDir: 1 | -1 = 1;
+  /** Drive's "Folders on top". Off lets a folder sort in with the files. */
+  foldersFirst = true;
   query = "";
+  typeFilter: TypeFilter = "";
+  locationFilter: LocationFilter = "";
+  modifiedFilter: ModifiedFilter = "";
   entries: Stat[] = [];
   selected: string[] = [];
   anchor: string | null = null;
@@ -245,6 +264,19 @@ export class DriveApp {
   storageUsed = 0;
   busy = false;
   newMenu = false;
+  fileMenu = false;
+  share: { name: string; url: string; note: string } | null = null;
+  shortcutsOpen = false;
+  #chord = "";
+  #chordAt = 0;
+  #pressTimer = 0;
+  #suppressClick = false;
+  /** A second click on a selected name starts rename, after a double-click would have opened it. */
+  #renameTimer = 0;
+  /** Letters typed in a short burst jump to a file whose name starts with them. */
+  #typed = "";
+  #typedAt = 0;
+  #band: { x: number; y: number; pointerId: number; dragged: boolean } | null = null;
   accountMenu = false;
   toolsMenu = false;
   /** Remembered open/closed choice for Transaction log > On-chain details (re-renders rebuild the DOM). */
@@ -264,6 +296,10 @@ export class DriveApp {
     providers: string[];
     indexing?: string;
     previewable: boolean;
+    /** Direct children, for a folder. Files leave this unset. */
+    contains?: string;
+    /** Last time this browser opened the item, if it has. */
+    openedAt?: number;
   } | null = null;
   preview: PreviewModel | null = null;
   uploads: UploadRow[] = [];
@@ -357,6 +393,13 @@ export class DriveApp {
     this.removalAdapters = options.removalAdapters;
     this.panel = options.panel ?? null;
     this.view = (readNamespacedStorage("fifolders:view") ?? localStorage.getItem("fifolders:view")) === "grid" ? "grid" : "list";
+    const savedSort = readNamespacedStorage("fifolders:sort") ?? "";
+    const [savedKey, savedDir] = savedSort.split(":");
+    if (savedKey === "name" || savedKey === "mtime" || savedKey === "size" || savedKey === "owner" || savedKey === "opened") {
+      this.sortKey = savedKey;
+      this.sortDir = savedDir === "-1" ? -1 : 1;
+    }
+    this.foldersFirst = readNamespacedStorage("fifolders:folders-top") !== "0";
     this.autoSaveUploads = autoSaveUploads();
     this.mainnetBlocked = options.chain === "mainnet" && !registryReady("mainnet");
     this.downloads.onChange = () => this.render();
@@ -646,6 +689,7 @@ export class DriveApp {
     root.addEventListener("click", (event) => this.onClick(event));
     root.addEventListener("dblclick", (event) => this.onDblClick(event));
     root.addEventListener("contextmenu", (event) => this.onContextMenu(event));
+    root.addEventListener("paste", (event) => this.onPaste(event));
     root.addEventListener("change", (event) => this.onChange(event));
     // Remember the user's On-chain details open/closed choice: periodic re-renders rebuild the DOM.
     // (Summary clicks, not the "toggle" event, so a render's own default state is never recorded as a choice.)
@@ -665,6 +709,24 @@ export class DriveApp {
       pointer = true;
       setTimeout(() => { pointer = false; }, event.pointerType === "touch" ? 1000 : 0);
       this.lastPointer = { type: event.pointerType, x: event.clientX, y: event.clientY };
+      this.armLongPress(event);
+      this.armBand(event);
+    }, true);
+    root.addEventListener("pointerup", (event) => {
+      this.clearLongPress();
+      this.finishBand(event);
+    }, true);
+    root.addEventListener("pointercancel", (event) => {
+      this.clearLongPress();
+      this.finishBand(event);
+    }, true);
+    root.addEventListener("pointermove", (event) => {
+      if (this.#pressTimer) {
+        const dx = event.clientX - this.lastPointer.x;
+        const dy = event.clientY - this.lastPointer.y;
+        if (dx * dx + dy * dy > 144) this.clearLongPress();
+      }
+      this.moveBand(event);
     }, true);
     root.addEventListener("focusin", (event) => {
       if (pointer || refocusing) return;
@@ -681,7 +743,18 @@ export class DriveApp {
         refocusing = false;
       }
     });
+    root.addEventListener("mousedown", (event) => {
+      if (event.button === 1 && (event.target as HTMLElement | null)?.closest("[data-testid=entry]")) event.preventDefault();
+    });
+    root.addEventListener("auxclick", (event) => {
+      if (event.button !== 1 || this.root !== root) return;
+      const entry = (event.target as HTMLElement | null)?.closest<HTMLElement>("[data-testid=entry]");
+      if (!entry?.dataset.path) return;
+      event.preventDefault();
+      void this.openInNewTab(decodeURIComponent(entry.dataset.path));
+    });
     root.addEventListener("dragstart", (event) => this.onDragStart(event));
+    root.addEventListener("dragend", () => this.clearDragCount());
     root.addEventListener("dragover", (event) => this.onDragOver(event));
     root.addEventListener("dragleave", (event) => this.onDragLeave(event));
     root.addEventListener("drop", (event) => this.onDrop(event));
@@ -742,6 +815,57 @@ export class DriveApp {
       const tab = (this.selected.length ? last === path : index === 0) ? "0" : "-1";
       if (el.getAttribute("tabindex") !== tab) el.setAttribute("tabindex", tab);
     });
+    this.paintCount();
+  }
+
+  /** Selection changes patch the rows in place, so the toolbar count is patched too. */
+  private paintCount(): void {
+    this.paintSelectAll();
+    const tools = this.root?.querySelector(".tools");
+    if (!tools) return;
+    const existing = tools.querySelector<HTMLElement>("[data-testid=selection-count]");
+    const item = tools.querySelector<HTMLElement>("[data-testid=item-count]");
+    const n = this.selected.length;
+    if (!n) {
+      existing?.remove();
+      const label = statusCount(this.entries, this.query);
+      if (!label) {
+        item?.remove();
+        return;
+      }
+      if (item) {
+        item.textContent = label;
+        return;
+      }
+      const node = this.root!.ownerDocument.createElement("span");
+      node.className = "selection-count";
+      node.dataset.testid = "item-count";
+      node.textContent = label;
+      tools.insertBefore(node, tools.querySelector(".sort-label"));
+      return;
+    }
+    item?.remove();
+    const text = n === 1 ? "1 selected" : `${n} selected`;
+    if (existing) {
+      existing.textContent = text;
+      return;
+    }
+    const node = this.root!.ownerDocument.createElement("span");
+    node.className = "selection-count";
+    node.dataset.testid = "selection-count";
+    node.textContent = text;
+    tools.insertBefore(node, tools.querySelector(".sort-label"));
+  }
+
+  private paintSelectAll(): void {
+    const box = this.root?.querySelector<HTMLElement>("[data-testid=select-all]");
+    if (!box) return;
+    const paths = this.entries.map((entry) => entry.path);
+    const n = paths.filter((path) => this.selected.includes(path)).length;
+    const state = !paths.length || n === 0 ? "false" : n === paths.length ? "true" : "mixed";
+    box.setAttribute("aria-checked", state);
+    const icon = box.querySelector(".material-symbols-outlined");
+    if (icon) icon.textContent = state === "true" ? "check_box" : state === "mixed" ? "indeterminate_check_box" : "check_box_outline_blank";
   }
 
   #refreshWaiting: Promise<void> | null = null;
@@ -787,18 +911,41 @@ export class DriveApp {
     readNamespacedStorage(starBase);
     readNamespacedStorage(originBase);
     this.stars = new Set(readJson<string[]>(this.starKey()) ?? []);
+    this.folderColors = readJson<Record<string, string>>(this.colorKey()) ?? {};
     this.origins = readJson<Record<string, string>>(this.originKey()) ?? {};
-    if (!this.owner) return;
-    const saved = loadSavedView(this.owner, this.volumeName);
-    if (!saved) return;
-    if (saved.nav === "drive" || saved.nav === "recent" || saved.nav === "starred" || saved.nav === "trash" || saved.nav === "loose") {
-      this.nav = saved.nav;
+    if (this.owner) {
+      const saved = loadSavedView(this.owner, this.volumeName);
+      if (saved) {
+        if (saved.nav === "drive" || saved.nav === "recent" || saved.nav === "starred" || saved.nav === "trash" || saved.nav === "loose") {
+          this.nav = saved.nav;
+        }
+        if (saved.cwd) this.cwd = saved.cwd;
+      }
     }
-    if (saved.cwd) this.cwd = saved.cwd;
+    this.applyLocationHash();
+  }
+
+  /** A new tab opened on a folder uses the URL hash, not a new path. */
+  private applyLocationHash(): void {
+    if (typeof location === "undefined" || location.hash.length < 2) return;
+    let hashed = "";
+    try {
+      hashed = decodeURIComponent(location.hash.slice(1));
+    } catch {
+      return;
+    }
+    if (!hashed.startsWith("/")) return;
+    this.nav = "drive";
+    this.cwd = hashed;
+    history.replaceState(null, "", `${location.pathname}${location.search}`);
   }
 
   private starKey(): string {
     return namespacedStorageKey(`fifolders:stars:${this.owner.toLowerCase()}:${this.volumeName}`);
+  }
+
+  private colorKey(): string {
+    return namespacedStorageKey(`fifolders:folder-colors:${this.owner.toLowerCase()}:${this.volumeName}`);
   }
 
   private originKey(): string {
@@ -807,6 +954,17 @@ export class DriveApp {
 
   private writeStars(): void {
     localStorage.setItem(this.starKey(), JSON.stringify([...this.stars]));
+  }
+
+  folderColors: Record<string, string> = {};
+
+  private writeColors(): void {
+    const kept: Record<string, string> = {};
+    for (const [path, id] of Object.entries(this.folderColors)) {
+      if (folderColorHex(id)) kept[path] = id;
+    }
+    this.folderColors = kept;
+    localStorage.setItem(this.colorKey(), JSON.stringify(kept));
   }
 
   private writeOrigins(): void {
@@ -887,7 +1045,7 @@ export class DriveApp {
     }
     if (this.nav === "starred") {
       const items = (await this.walk("/")).filter((entry) => this.stars.has(entry.path) && !isTrashPath(entry.path));
-      return this.filterQuery(sortStats(items, this.sortKey, this.sortDir, true));
+      return this.filterQuery(this.order(items));
     }
     if (this.nav === "trash") {
       const dir = this.cwd.startsWith(TRASH_PATH) ? this.cwd : TRASH_PATH;
@@ -897,11 +1055,11 @@ export class DriveApp {
       } catch (error) {
         if (!(error instanceof NotFoundError)) throw error;
       }
-      return this.filterQuery(sortStats(items, this.sortKey, this.sortDir, true));
+      return this.filterQuery(this.order(items));
     }
     if (this.query.trim()) {
       const items = (await this.walk("/")).filter((entry) => !isTrashPath(entry.path));
-      return this.filterQuery(sortStats(items, this.sortKey, this.sortDir, true));
+      return this.filterQuery(this.order(items));
     }
     let items: Stat[] = [];
     try {
@@ -911,13 +1069,22 @@ export class DriveApp {
       if ((this.cwd || "/") !== "/") throw error;
     }
     if ((this.cwd || "/") === "/") items = items.filter((entry) => entry.name !== ".trash");
-    return sortStats(this.mergePending(items), this.sortKey, this.sortDir, true);
+    return this.order(this.mergePending(items));
+  }
+
+  /** Folders stay above files. Last opened uses the times recorded in this browser. */
+  private order(items: readonly Stat[]): Stat[] {
+    if (!this.#openedLoaded) this.loadOpened();
+    return sortStats(items, this.sortKey, this.sortDir, this.foldersFirst, (path) => this.#opened.get(path) ?? 0);
   }
 
   private filterQuery(entries: Stat[]): Stat[] {
     const query = this.query.trim().toLowerCase();
     if (!query) return entries;
-    return entries.filter((entry) => matchesQuery(entry, query));
+    const typed = this.typeFilter ? entries.filter((entry) => matchesType(entry, this.typeFilter)) : entries;
+    const recent = this.modifiedFilter ? typed.filter((entry) => matchesModified(entry.mtime, this.modifiedFilter)) : typed;
+    const placed = this.locationFilter ? recent.filter((entry) => matchesLocation(entry.path, this.cwd, this.locationFilter)) : recent;
+    return placed.filter((entry) => matchesQuery(entry, query));
   }
 
   private async walk(dir: string): Promise<Stat[]> {
@@ -1208,16 +1375,20 @@ export class DriveApp {
    * while (Chrome adds an "Upload N files?" confirmation), so a render during it detached the input and
    * its change event never reached us: the selection was silently forgotten.
    */
-  private pickFiles(directory: boolean): void {
+  private pickFiles(directory: boolean, camera = false): void {
     const doc = this.root?.ownerDocument;
     if (!doc) return;
     const input = doc.createElement("input");
     input.type = "file";
-    input.multiple = true;
+    input.multiple = !camera;
     if (directory) input.setAttribute("webkitdirectory", "");
+    if (camera) {
+      input.setAttribute("accept", "image/*");
+      input.setAttribute("capture", "environment");
+    }
     input.setAttribute("aria-hidden", "true");
     input.tabIndex = -1;
-    input.dataset.testid = directory ? "folder-picker" : "file-picker";
+    input.dataset.testid = camera ? "camera-picker" : directory ? "folder-picker" : "file-picker";
     input.style.cssText = "position:fixed;left:-9999px;top:0;width:1px;height:1px;opacity:0;";
     const cleanup = () => input.remove();
     input.addEventListener("change", () => {
@@ -1232,7 +1403,7 @@ export class DriveApp {
     input.click();
   }
 
-  private async uploadList(files: File[], dest: string): Promise<void> {
+  private async uploadList(files: File[], dest: string, rels?: readonly string[]): Promise<void> {
     if (files.length && !this.volume && this.panel && !(await this.waitForVolume(15_000))) {
       this.toast("Your folders are still opening — try the upload again in a moment.");
       this.render();
@@ -1240,9 +1411,9 @@ export class DriveApp {
     }
     if (!files.length || !this.volume) return;
     const payloads = await Promise.all(
-      files.map(async (file) => ({
+      files.map(async (file, index) => ({
         name: file.name,
-        rel: file.webkitRelativePath || file.name,
+        rel: rels?.[index] || file.webkitRelativePath || file.name,
         type: file.type,
         bytes: new Uint8Array(await file.arrayBuffer()),
       })),
@@ -1321,7 +1492,16 @@ export class DriveApp {
       for (const row of rows) row.status = "error";
       this.toast(errorText(error));
     }
+    this.selectVisible(ops.flatMap((op) => (op.op === "put" ? [op.path] : [])));
     this.render();
+  }
+
+  /** Drive leaves the new files selected when they land in the open folder. */
+  private selectVisible(paths: string[]): void {
+    const visible = paths.filter((path) => this.entries.some((entry) => entry.path === path));
+    if (!visible.length) return;
+    this.selected = visible;
+    this.anchor = visible.at(-1) ?? null;
   }
 
   /** Opens a blank editor tab immediately. The file is stored on the first real save. */
@@ -1386,12 +1566,11 @@ export class DriveApp {
     }
     const cwd = this.destDir();
     if (this.nav === "drive" && (this.cwd || "/") === cwd && !this.entries.some((entry) => entry.path === path)) {
-      this.entries = sortStats(
-        [...this.entries, { name: trimmed, path, type: "dir", size: 0, mtime: Date.now() }],
-        this.sortKey,
-        this.sortDir,
-        true,
-      );
+      this.entries = this.order([...this.entries, { name: trimmed, path, type: "dir", size: 0, mtime: Date.now() }]);
+    }
+    if (this.entries.some((entry) => entry.path === path)) {
+      this.selected = [path];
+      this.anchor = path;
     }
     this.render();
     return path;
@@ -1410,11 +1589,22 @@ export class DriveApp {
     if (!trimmed) return;
     const next = joinPath(parentPath(path), trimmed);
     if (next === path) return;
+    this.retargetPlace(path, next);
     await this.stage([{ op: "mv", from: path, to: next }]);
     remapFelTargets(path, next);
     this.moveStarPrefix(path, next);
     this.mapOrigins(path, next);
+    this.mapOpened(path, next);
+    this.mapDesc(path, next);
     this.selected = this.selected.map((item) => remap(item, path, next));
+    if (this.details?.stat.path === path) {
+      this.details.stat.path = next;
+      this.details.stat.name = trimmed;
+    }
+    this.#lastMoved = [{ from: path, to: next }];
+    this.#redo = [];
+    this.toasts = this.toasts.filter((toast) => toast.action !== "undo-move");
+    this.toastAction(`“${baseName(path)}” renamed to “${trimmed}”`, "undo-move", "Undo");
     this.render();
   }
 
@@ -1434,6 +1624,70 @@ export class DriveApp {
       ops.push({ op: "cp", from: path, to: joinPath(parent, name) });
     }
     await this.stage(ops);
+    this.selectVisible(ops.flatMap((op) => (op.op === "cp" ? [op.to] : [])));
+    this.render();
+  }
+
+  #clip: string[] = [];
+  /** Ctrl+X. The next paste moves these paths instead of copying them. */
+  #clipCut = false;
+  #past: { nav: NavId; cwd: string }[] = [];
+  #future: { nav: NavId; cwd: string }[] = [];
+  /** Place to record if the view already changed before the listing caught up. */
+  #left: { nav: NavId; cwd: string } | null = null;
+  #skipHistory = false;
+
+  /** Ctrl+V. Files on the clipboard upload. Otherwise the last Ctrl+C is copied into this folder. */
+  private onPaste(event: ClipboardEvent): void {
+    const target = event.target as HTMLElement | null;
+    if (target?.closest("input, textarea, select, [contenteditable=true]")) return;
+    if (this.dialog || this.preview || this.mainnetBlocked) return;
+    const dest = this.destDir();
+    if (isTrashPath(dest)) return;
+    const data = event.clipboardData;
+    const files = [...(data?.files ?? [])];
+    if (files.length) {
+      event.preventDefault();
+      void this.enqueue(() => this.uploadList(files, dest));
+      return;
+    }
+    if ((data?.getData("text/plain") ?? "").trim()) return;
+    if (!this.#clip.length) return;
+    event.preventDefault();
+    const paths = [...this.#clip];
+    const cut = this.#clipCut;
+    void this.enqueue(() => (cut ? this.pasteCut(paths, dest) : this.pasteCopies(paths, dest)));
+  }
+
+  /** Ctrl+X then Ctrl+V. Moves the cut files, then clears the cut. */
+  private async pasteCut(paths: string[], dest: string): Promise<void> {
+    await this.movePaths(paths, dest);
+    this.#clip = [];
+    this.#clipCut = false;
+    this.render();
+  }
+
+  private async pasteCopies(paths: string[], dest: string): Promise<void> {
+    const view = await this.editingVolume();
+    const ops: StagedOp[] = [];
+    if (dest !== "/") ops.push({ op: "mkdir", path: dest });
+    let taken = new Set<string>();
+    try {
+      taken = new Set((await view.ls(dest)).map((item) => item.name));
+    } catch (error) {
+      if (!(error instanceof NotFoundError)) throw error;
+    }
+    for (const path of paths) {
+      if (isTrashPath(path)) continue;
+      const sameFolder = parentPath(path) === dest;
+      const name = uniqueName(sameFolder ? copyName(baseName(path)) : baseName(path), taken);
+      taken.add(name);
+      ops.push({ op: "cp", from: path, to: joinPath(dest, name) });
+    }
+    if (!ops.some((op) => op.op === "cp")) return;
+    await this.stage(ops);
+    this.selectVisible(ops.flatMap((op) => (op.op === "cp" ? [op.to] : [])));
+    this.render();
   }
 
   private async movePaths(paths: string[], dest: string): Promise<void> {
@@ -1460,9 +1714,93 @@ export class DriveApp {
     for (const move of moves) {
       this.moveStarPrefix(move.from, move.to);
       this.mapOrigins(move.from, move.to);
+      this.mapOpened(move.from, move.to);
+      this.mapDesc(move.from, move.to);
       this.selected = this.selected.map((item) => remap(item, move.from, move.to));
     }
+    if (moves.length) {
+      this.#lastMoved = moves;
+      this.#redo = [];
+      this.toasts = this.toasts.filter((toast) => toast.action !== "undo-move");
+      const where = dest === "/" ? DEFAULT_VOLUME_LABEL : baseName(dest);
+      const text = moves.length === 1 ? `“${baseName(moves[0]!.from)}” moved to ${where}` : `${moves.length} items moved to ${where}`;
+      this.toastAction(text, "undo-move", "Undo");
+    }
     this.render();
+  }
+
+  #lastMoved: { from: string; to: string }[] = [];
+  /** The inverse of the last undone move or rename, so Ctrl+Y can put it back. */
+  #redo: { from: string; to: string }[] = [];
+
+  private undoMove(): void {
+    const planned = this.#lastMoved;
+    this.#lastMoved = [];
+    this.toasts = this.toasts.filter((toast) => toast.action !== "undo-move");
+    this.render();
+    if (planned.length) void this.enqueue(() => this.reverseMoves(planned, "redo"));
+  }
+
+  private redoMove(): void {
+    const planned = this.#redo;
+    this.#redo = [];
+    if (planned.length) void this.enqueue(() => this.reverseMoves(planned, "undo"));
+  }
+
+  /** Keeps the open folder and Back/Forward pointed at a path after it is renamed or moved. */
+  private retargetPlace(from: string, to: string): void {
+    const shift = (cwd: string) => remap(cwd, from, to);
+    if (this.cwd === from || this.cwd.startsWith(`${from}/`)) this.cwd = shift(this.cwd);
+    this.#past = this.#past.map((place) => ({ ...place, cwd: shift(place.cwd) }));
+    this.#future = this.#future.map((place) => ({ ...place, cwd: shift(place.cwd) }));
+    if (this.#left) this.#left = { ...this.#left, cwd: shift(this.#left.cwd) };
+  }
+
+  /** Puts a move back where it came from. A name that is taken again gets a unique name. */
+  private async reverseMoves(planned: { from: string; to: string }[], follow: "redo" | "undo"): Promise<void> {
+    const view = await this.editingVolume();
+    const ops: StagedOp[] = [];
+    const done: { from: string; to: string }[] = [];
+    for (const move of planned) {
+      const parent = parentPath(move.from);
+      if (parent !== "/") ops.push({ op: "mkdir", path: parent });
+      let dest = move.from;
+      try {
+        await view.stat(dest);
+        const siblings = await view.ls(parent);
+        dest = joinPath(parent, uniqueName(baseName(move.from), new Set(siblings.map((item) => item.name))));
+      } catch (error) {
+        if (!(error instanceof NotFoundError)) throw error;
+      }
+      ops.push({ op: "mv", from: move.to, to: dest });
+      done.push({ from: move.to, to: dest });
+      this.retargetPlace(move.to, dest);
+    }
+    await this.stage(ops);
+    for (const move of done) {
+      this.moveStarPrefix(move.from, move.to);
+      this.mapOrigins(move.from, move.to);
+      this.mapOpened(move.from, move.to);
+      this.mapDesc(move.from, move.to);
+      this.selected = this.selected.map((item) => remap(item, move.from, move.to));
+    }
+    if (follow === "redo") this.#redo = done;
+    else if (done.length) {
+      this.#redo = [];
+      this.#lastMoved = done;
+      this.toasts = this.toasts.filter((toast) => toast.action !== "undo-move");
+      const text = done.length === 1 ? `“${baseName(done[0]!.to)}” redone` : `${done.length} changes redone`;
+      this.toastAction(text, "undo-move", "Undo");
+    }
+    this.render();
+  }
+
+  /** Drive keeps the keyboard on the next row when files leave the list. */
+  private followSelection(removed: ReadonlySet<string>): string {
+    const ordered = this.entries.map((entry) => entry.path);
+    const at = ordered.findIndex((path) => removed.has(path));
+    if (at < 0) return "";
+    return ordered.slice(at + 1).find((path) => !removed.has(path)) ?? [...ordered.slice(0, at)].reverse().find((path) => !removed.has(path)) ?? "";
   }
 
   private async trashPaths(paths: string[]): Promise<void> {
@@ -1484,18 +1822,23 @@ export class DriveApp {
       moves.push({ from: path, to: dest });
     }
     if (!moves.length) return;
+    const follow = this.followSelection(new Set(moves.map((move) => move.from)));
     await this.stage(ops);
     for (const move of moves) {
       this.origins[move.to] = move.from;
       this.moveStarPrefix(move.from, move.to);
-      this.selected = this.selected.map((item) => (item === move.from ? move.to : item));
+      this.mapOpened(move.from, move.to);
+      this.mapDesc(move.from, move.to);
     }
     this.writeOrigins();
+    this.selected = follow && this.entries.some((entry) => entry.path === follow) ? [follow] : [];
+    this.anchor = this.selected[0] ?? null;
     // Drive: "File moved to trash · Undo".
     this.#lastTrashed = moves.map((move) => move.to);
     this.toasts = this.toasts.filter((toast) => toast.action !== "undo-trash");
     this.toastAction(moves.length === 1 ? `“${baseName(moves[0]!.from)}” moved to trash` : `${moves.length} items moved to trash`, "undo-trash", "Undo");
     this.render();
+    if (follow) this.root?.querySelector<HTMLElement>(`[data-testid=entry][data-path="${encodeURIComponent(follow)}"]`)?.focus({ preventScroll: true });
   }
   #lastTrashed: string[] = [];
 
@@ -1522,22 +1865,49 @@ export class DriveApp {
     for (const move of moves) {
       delete this.origins[move.from];
       this.moveStarPrefix(move.from, move.to);
+      this.mapOpened(move.from, move.to);
+      this.mapDesc(move.from, move.to);
     }
     this.writeOrigins();
     this.render();
   }
 
   private async deleteForever(paths: string[]): Promise<void> {
+    const follow = this.followSelection(new Set(paths));
     await this.stage(paths.map((path) => ({ op: "rm" as const, path })));
     for (const path of paths) {
       delete this.origins[path];
       for (const star of [...this.stars]) {
         if (star === path || star.startsWith(`${path}/`)) this.stars.delete(star);
       }
+      for (const key of Object.keys(this.folderColors)) {
+        if (key === path || key.startsWith(`${path}/`)) delete this.folderColors[key];
+      }
+      this.forgetDescription(path);
     }
     this.writeOrigins();
     this.writeStars();
-    this.selected = [];
+    this.writeColors();
+    this.selected = follow && this.entries.some((entry) => entry.path === follow) ? [follow] : [];
+    this.anchor = this.selected[0] ?? null;
+    this.render();
+    if (follow) this.root?.querySelector<HTMLElement>(`[data-testid=entry][data-path="${encodeURIComponent(follow)}"]`)?.focus({ preventScroll: true });
+  }
+
+  /** Deletes every top-level item in trash, including folders and what is inside them. */
+  private async emptyTrash(): Promise<void> {
+    const view = await this.editingVolume();
+    let names: string[] = [];
+    try {
+      names = (await view.ls(TRASH_PATH)).map((item) => item.name);
+    } catch (error) {
+      if (!(error instanceof NotFoundError)) throw error;
+    }
+    const paths = names.map((name) => `${TRASH_PATH}/${name}`);
+    if (!paths.length) return;
+    await this.deleteForever(paths);
+    this.cwd = TRASH_PATH;
+    this.toast("Trash emptied");
     this.render();
   }
 
@@ -1546,6 +1916,14 @@ export class DriveApp {
     for (const star of this.stars) next.add(remap(star, from, to));
     this.stars = next;
     this.writeStars();
+    this.moveColorPrefix(from, to);
+  }
+
+  private moveColorPrefix(from: string, to: string): void {
+    const next: Record<string, string> = {};
+    for (const [path, color] of Object.entries(this.folderColors)) next[remap(path, from, to)] = color;
+    this.folderColors = next;
+    this.writeColors();
   }
 
   private mapOrigins(from: string, to: string): void {
@@ -1556,6 +1934,42 @@ export class DriveApp {
   }
 
   #openToken = 0;
+  /** Path of the file in the preview, so Previous and Next can walk the list. */
+  #previewPath = "";
+
+  private previewFiles(): { path: string }[] {
+    return this.entries.filter((entry) => entry.type === "file" && !felKind(entry.name));
+  }
+
+  private previewEnds(): { previewPrev: boolean; previewNext: boolean } {
+    const files = this.previewFiles();
+    const at = files.findIndex((entry) => entry.path === this.#previewPath);
+    return { previewPrev: at > 0, previewNext: at >= 0 && at < files.length - 1 };
+  }
+
+  /** Image preview grows through 150%, 200%, and 300%, then back to fit. */
+  private zoomPreview(dir: 1 | -1): void {
+    const preview = this.preview;
+    if (!preview || preview.kind !== "image" || preview.loading || preview.unavailable) return;
+    const steps = [1, 1.5, 2, 3];
+    const current = preview.zoom ?? 1;
+    const at = steps.findIndex((step) => step >= current - 0.01);
+    const next = steps[Math.max(0, Math.min(steps.length - 1, (at < 0 ? 0 : at) + dir))] ?? 1;
+    this.preview = { ...preview, zoom: next };
+    this.render();
+  }
+
+  /** Drive: left and right walk the other files while a preview is open. */
+  private stepPreview(dir: 1 | -1): void {
+    const files = this.previewFiles();
+    const at = files.findIndex((entry) => entry.path === this.#previewPath);
+    const next = files[at + dir];
+    if (!next) return;
+    this.selected = [next.path];
+    this.anchor = next.path;
+    this.openNow(next.path);
+  }
+
   private openNow(path: string): void {
     // Folders change the listing, so they keep their place in the queue; files open at once.
     if (this.entries.find((item) => item.path === path)?.type === "dir") {
@@ -1573,19 +1987,16 @@ export class DriveApp {
     const volume = this.viewVolume();
     if (!volume) return;
     const stat = await volume.stat(path);
+    this.noteOpened(stat.path);
     if (stat.type === "dir") {
-      this.nav = isTrashPath(stat.path) ? "trash" : "drive";
-      this.cwd = stat.path;
-      this.query = "";
-      this.selected = [];
-      this.anchor = null;
-      await this.refresh();
+      await this.showPlace({ nav: isTrashPath(stat.path) ? "trash" : "drive", cwd: stat.path });
       return;
     }
     if (felKind(stat.name)) {
       this.openFel(stat);
       return;
     }
+    this.#previewPath = path;
     const token = ++this.#openToken;
     this.revokePreview();
     this.preview = { name: stat.name, kind: "none", loading: true };
@@ -1610,6 +2021,53 @@ export class DriveApp {
     this.render();
   }
 
+  private async downloadPaths(paths: string[]): Promise<void> {
+    const volume = this.viewVolume();
+    if (!volume || !paths.length) return;
+    if (paths.length === 1) {
+      const only = await volume.stat(paths[0]!);
+      if (only.type === "file") return this.downloadPath(paths[0]!);
+    }
+    const files: { name: string; bytes: Uint8Array; cid: string }[] = [];
+    for (const path of paths) files.push(...(await this.gatherForZip(path, "")));
+    if (!files.length) {
+      this.toast("Nothing here to download.");
+      this.render();
+      return;
+    }
+    const name = paths.length === 1 ? `${baseName(paths[0]!) || "folder"}.zip` : "files.zip";
+    this.downloads.scope = this.scopeKey();
+    this.downloads.enqueue({
+      id: `zip:${paths.join("|")}`,
+      name,
+      cid: files.find((file) => file.cid)?.cid || "zip",
+      run: async (stage) => {
+        stage("Preparing zip");
+        saveBytes(zipStore(files.map(({ name: fileName, bytes }) => ({ name: fileName, bytes }))), name, "application/zip");
+      },
+    });
+    await this.downloads.idle;
+  }
+
+  private async gatherForZip(path: string, parent: string): Promise<{ name: string; bytes: Uint8Array; cid: string }[]> {
+    const volume = this.viewVolume();
+    if (!volume) return [];
+    const stat = await volume.stat(path);
+    if (this.removalScheduled(stat)) return [];
+    const rel = parent ? `${parent}/${stat.name}` : stat.name;
+    if (stat.type === "file") return [{ name: rel, bytes: await volume.get(path), cid: stat.pieceCid || stat.ipfs || "" }];
+    let children: Stat[] = [];
+    try {
+      children = await volume.ls(path);
+    } catch (error) {
+      if (!(error instanceof NotFoundError)) throw error;
+      return [];
+    }
+    const out: { name: string; bytes: Uint8Array; cid: string }[] = [];
+    for (const child of children) out.push(...(await this.gatherForZip(child.path, rel)));
+    return out;
+  }
+
   private async downloadPath(path: string): Promise<void> {
     const volume = this.viewVolume();
     if (!volume) return;
@@ -1631,6 +2089,120 @@ export class DriveApp {
     await this.downloads.idle;
   }
 
+  /**
+   * The link Details and the Share dialog both show. Public items use the share page.
+   * Private files use a fragment link. Private folders stay unlinked so the folder key is not handed out.
+   */
+  private async sharePresentation(
+    path: string,
+    stat?: Stat,
+    pieceHint?: string,
+  ): Promise<{ name: string; url: string; note: string; directUrl?: string; qr?: string }> {
+    const volume = this.viewVolume();
+    const unnamed = baseName(path) || DEFAULT_VOLUME_LABEL;
+    if (!volume) return { name: unnamed, url: "", note: "Open your folders to share." };
+    let file = stat;
+    if (!file) {
+      try {
+        file = await volume.stat(path);
+      } catch {
+        return { name: unnamed, url: "", note: "This item doesn't have a link yet." };
+      }
+    }
+    const catalog = loadCopyCatalog(this.scopeKey())[file.located || ""] ?? [];
+    const serviceURLs = catalog.map((copy) => copy.serviceURL).filter(Boolean);
+    const shareUrl = fileShareLink({
+      name: file.name,
+      cid: file.ipfs,
+      pieceCid: file.located || file.pieceCid,
+      importedCar: file.importedCar,
+      serviceURLs,
+      removalScheduled: this.removalScheduled(file),
+      uploadComplete: true,
+      encrypted: this.encrypted,
+    });
+    const pageUrl = shareUrl
+      ? sharePageUrl(location.href, {
+          name: file.name,
+          ...(file.importedCar ? { direct: shareUrl } : { cid: file.ipfs }),
+          ...(typeof file.size === "number" ? { size: file.size } : {}),
+          owner: this.owner,
+          chain: this.chain,
+        })
+      : undefined;
+    const privateDir = file.type === "dir" && Boolean(privateFolderShareMaker());
+    const privateUrl =
+      file.type === "file" && privateShareMaker()
+        ? await privateShareMaker()!(path, location.href).catch(() => undefined)
+        : undefined;
+    const publicFolderUrl =
+      !privateUrl && !privateDir && file.type === "dir"
+        ? folderShareLink({
+            name: file.name,
+            cid: file.ipfs,
+            pieceCid: file.located || pieceHint || file.pieceCid,
+            serviceURLs,
+            removalScheduled: this.removalScheduled(file),
+            uploadComplete: true,
+            encrypted: this.encrypted,
+          })
+        : undefined;
+    const folderPageUrl = publicFolderUrl
+      ? sharePageUrl(location.href, {
+          name: file.name,
+          ...(file.ipfs ? { cid: file.ipfs } : { direct: publicFolderUrl }),
+          owner: this.owner,
+          chain: this.chain,
+        })
+      : undefined;
+    const name = file.name || unnamed;
+    if (privateUrl) return { name, url: privateUrl, note: "Only someone with this link can open it.", qr: qrSvg(privateUrl) };
+    if (privateDir) return { name, url: "", note: "Share a file inside this folder. A folder link would include the whole folder's key." };
+    if (folderPageUrl) return { name, url: folderPageUrl, ...(publicFolderUrl ? { directUrl: publicFolderUrl } : {}), note: "Anyone with the link can open it.", qr: qrSvg(folderPageUrl) };
+    if (pageUrl && shareUrl) return { name, url: pageUrl, directUrl: shareUrl, note: "Anyone with the link can open it.", qr: qrSvg(pageUrl) };
+    return { name, url: "", note: "This item doesn't have a link yet." };
+  }
+
+  /** Ctrl+Alt+L. Copies the same link the Share dialog shows. */
+  private async copyLinks(paths: string[]): Promise<void> {
+    const urls: string[] = [];
+    for (const path of paths) {
+      const shared = await this.sharePresentation(path);
+      if (shared.url) urls.push(shared.url);
+    }
+    if (!urls.length) {
+      this.toast("This item doesn't have a link yet.");
+      this.render();
+      return;
+    }
+    await this.copyText(urls.join("\n"), urls.length === 1 ? "Link copied" : "Links copied");
+  }
+
+  private async openShare(path: string): Promise<void> {
+    const shared = await this.sharePresentation(path);
+    this.fileMenu = false;
+    this.context = null;
+    this.share = { name: shared.name, url: shared.url, note: shared.note };
+    this.render();
+    this.root?.querySelector<HTMLElement>("[data-testid=copy-share], [data-action=close-share]")?.focus();
+  }
+
+  private fileActions(): NonNullable<ViewModel["fileActions"]> {
+    const trashNav = this.nav === "trash" || this.selected.some((path) => isTrashPath(path));
+    const one = this.selected.length === 1 ? this.entries.find((entry) => entry.path === this.selected[0]) : undefined;
+    const place = this.selected.length === 0 && this.nav === "drive" && !isTrashPath(this.cwd);
+    const nested = place && this.cwd !== "/";
+    return {
+      trash: trashNav,
+      directory: one ? one.type === "dir" : true,
+      starred: this.selected.length > 0 ? this.selected.every((path) => this.stars.has(path)) : nested && this.stars.has(this.cwd),
+      canShare: !trashNav && (this.selected.length === 1 || place),
+      count: this.selected.length,
+      place,
+      nested,
+    };
+  }
+
   private async showDetails(path: string): Promise<void> {
     const volume = this.viewVolume();
     const real = this.volume;
@@ -1644,68 +2216,29 @@ export class DriveApp {
       pieceCid = commits.at(-1)?.pieceCid ?? "";
     }
     const catalog = loadCopyCatalog(this.scopeKey())[stat.located || ""] ?? [];
-    const serviceURLs = catalog.map((copy) => copy.serviceURL).filter(Boolean);
-    const shareUrl = fileShareLink({
-      name: stat.name,
-      cid: stat.ipfs,
-      pieceCid: stat.located || stat.pieceCid,
-      importedCar: stat.importedCar,
-      serviceURLs,
-      removalScheduled: this.removalScheduled(stat),
-      uploadComplete: true,
-      encrypted: this.encrypted,
-    });
-    // Guests get the ProvenStorage share page (name, who shared it, Open/Download), not a raw storage URL.
-    const pageUrl = shareUrl
-      ? sharePageUrl(location.href, {
-          name: stat.name,
-          ...(stat.importedCar ? { direct: shareUrl } : { cid: stat.ipfs }),
-          ...(typeof stat.size === "number" ? { size: stat.size } : {}),
-          owner: this.owner,
-          chain: this.chain,
-        })
-      : undefined;
-    // Private files: a link whose key lives only in the URL fragment (no wallet prompt).
-    // Private folders get no link yet: /share/ opens file links only, so a folder (group) link would be a dead
-    // link that still carries the whole folder's read key. Share the files inside instead.
-    const privateDir = stat.type === "dir" && Boolean(privateFolderShareMaker());
-    const privateUrl =
-      stat.type === "file" && privateShareMaker()
-        ? await privateShareMaker()!(path, location.href).catch(() => undefined)
-        : undefined;
-    const publicFolderUrl =
-      !privateUrl && !privateDir && stat.type === "dir"
-        ? folderShareLink({
-            name: stat.name,
-            cid: stat.ipfs,
-            pieceCid: stat.located || pieceCid || stat.pieceCid,
-            serviceURLs,
-            removalScheduled: this.removalScheduled(stat),
-            uploadComplete: true,
-            encrypted: this.encrypted,
-          })
-        : undefined;
-    const folderPageUrl = publicFolderUrl
-      ? sharePageUrl(location.href, {
-          name: stat.name,
-          ...(stat.ipfs ? { cid: stat.ipfs } : { direct: publicFolderUrl }),
-          owner: this.owner,
-          chain: this.chain,
-        })
-      : undefined;
+    const shared = await this.sharePresentation(path, stat, pieceCid);
     const indexing = stat.ipfs ? indexingLabel(localIndexStore(this.scopeKey()).read()[stat.ipfs]) : undefined;
+    let contains: string | undefined;
+    if (stat.type === "dir") {
+      let kids: { name: string }[] = [];
+      try {
+        kids = await volume.ls(stat.path);
+      } catch (error) {
+        if (!(error instanceof NotFoundError)) throw error;
+      }
+      const n = kids.filter((item) => !(stat.path === "/" && item.name === ".trash")).length;
+      contains = n === 1 ? "1 item" : `${n} items`;
+    }
+    const openedAt = this.openedAt(stat.path);
     this.details = {
       stat,
       history,
       version: head.version,
       pieceCid,
-      ...(privateUrl
-        ? { shareUrl: privateUrl, qr: qrSvg(privateUrl) }
-        : folderPageUrl && publicFolderUrl
-          ? { shareUrl: folderPageUrl, directUrl: publicFolderUrl, qr: qrSvg(folderPageUrl) }
-          : pageUrl && shareUrl
-            ? { shareUrl: pageUrl, directUrl: shareUrl, qr: qrSvg(pageUrl) }
-            : {}),
+      ...(contains ? { contains } : {}),
+      ...(openedAt ? { openedAt } : {}),
+      ...(this.descriptionOf(stat.path) ? { description: this.descriptionOf(stat.path) } : {}),
+      ...(shared.url ? { shareUrl: shared.url, ...(shared.directUrl ? { directUrl: shared.directUrl } : {}), ...(shared.qr ? { qr: shared.qr } : {}) } : {}),
       copies: catalog.length || (stat.type === "file" ? DEFAULT_STORAGE_COPIES : 0),
       providers: catalog.map((copy) => copy.providerId),
       ...(indexing ? { indexing } : {}),
@@ -1721,6 +2254,7 @@ export class DriveApp {
       else this.stars.add(path);
     }
     this.writeStars();
+    if (this.nav === "starred") this.entries = this.entries.filter((entry) => this.stars.has(entry.path));
     this.render();
   }
 
@@ -1733,16 +2267,35 @@ export class DriveApp {
       paths.every((path) => path !== folder.path && !folder.path.startsWith(`${path}/`) && parentPath(path) !== folder.path),
     );
     const choices = usable.length ? usable : folders;
+    const remembered = readNamespacedStorage("fifolders:move-dest") ?? "";
+    const dest = choices.some((folder) => folder.path === remembered) ? remembered : (choices[0]?.path ?? "/");
     this.dialog = {
       mode: "move",
       title: "Move to",
       submit: "Move",
       value: "",
       paths,
-      dest: choices[0]?.path ?? "/",
+      dest,
       folders: choices,
     };
     this.render();
+  }
+
+  /** Drive's Move dialog can make the destination folder before the move. */
+  private async addMoveFolder(): Promise<void> {
+    const dialog = this.dialog;
+    if (!dialog || dialog.mode !== "move") return;
+    const name = this.root?.querySelector<HTMLInputElement>("[data-testid=move-new-name]")?.value.trim() ?? "";
+    if (!name || name.includes("/") || name === "." || name === "..") {
+      this.toast("Enter a folder name.");
+      this.render();
+      return;
+    }
+    const path = joinPath(dialog.dest || "/", name);
+    dialog.folders = [...(dialog.folders ?? []).filter((folder) => folder.path !== path), { path, label: path }];
+    dialog.dest = path;
+    if (!this.staged.some((op) => op.op === "mkdir" && op.path === path)) await this.stage([{ op: "mkdir", path }]);
+    else this.render();
   }
 
   private revokePreview(): void {
@@ -1752,6 +2305,12 @@ export class DriveApp {
   }
 
   private onClick(event: MouseEvent): void {
+    if (this.#suppressClick) {
+      this.#suppressClick = false;
+      event.preventDefault();
+      event.stopPropagation();
+      return;
+    }
     const target = event.target as HTMLElement | null;
     if (!target) return;
     const actionEl = target.closest<HTMLElement>("[data-action]");
@@ -1861,6 +2420,35 @@ export class DriveApp {
       this.render();
       return;
     }
+    if (action === "open-location") {
+      const path = decodeURIComponent(actionEl?.dataset.path ?? "/");
+      const select = actionEl?.dataset.select ? decodeURIComponent(actionEl.dataset.select) : "";
+      this.details = null;
+      const nav = isTrashPath(path) ? "trash" : "drive";
+      void this.enqueue(async () => {
+        await this.showPlace({ nav, cwd: path || "/" });
+        if (!select || !this.entries.some((entry) => entry.path === select)) return;
+        this.selected = [select];
+        this.anchor = select;
+        this.render();
+        this.root?.querySelector<HTMLElement>(`[data-testid=entry][data-path="${encodeURIComponent(select)}"]`)?.scrollIntoView({ block: "nearest" });
+      });
+      return;
+    }
+    if (action === "open-where") {
+      const path = decodeURIComponent(actionEl?.dataset.path ?? "");
+      if (!path) return;
+      const nav = isTrashPath(path) ? "trash" : "drive";
+      void this.enqueue(() => this.showPlace({ nav, cwd: path }));
+      return;
+    }
+    if (action === "row-star") {
+      const row = actionEl?.closest<HTMLElement>("[data-testid=entry]");
+      const path = row?.dataset.path ? decodeURIComponent(row.dataset.path) : "";
+      if (!path || isTrashPath(path)) return;
+      this.toggleStar([path]);
+      return;
+    }
     if (action === "row-more") {
       // Phones: the row's ⋮ opens the same actions as right-click, as a bottom sheet.
       const row = actionEl?.closest<HTMLElement>("[data-testid=entry]");
@@ -1879,6 +2467,16 @@ export class DriveApp {
     if (this.drawerOpen && (action === "nav" || action === "toggle-txlog" || action === "show-costs" || action === "new-toggle" || action === "account")) this.drawerOpen = false;
     if (action === "new-toggle") {
       this.newMenu = !this.newMenu;
+      this.fileMenu = false;
+      this.context = null;
+      this.accountMenu = false;
+      this.toolsMenu = false;
+      this.render();
+      return;
+    }
+    if (action === "file-toggle") {
+      this.fileMenu = !this.fileMenu;
+      this.newMenu = false;
       this.context = null;
       this.accountMenu = false;
       this.toolsMenu = false;
@@ -2009,10 +2607,22 @@ export class DriveApp {
       // Network is fixed at build time (VITE_NETWORK); the toggle has been removed.
       return;
     }
+    if (action === "clear-search") {
+      this.query = "";
+      const search = this.root?.querySelector<HTMLInputElement>("input[data-testid=search]");
+      if (search) search.value = "";
+      void this.queueRefresh();
+      return;
+    }
+    if (action === "back" || action === "forward") {
+      void this.enqueue(() => (action === "back" ? this.goBack() : this.goForward()));
+      return;
+    }
     if (action === "nav") {
       const nav = (actionEl?.dataset.nav ?? "drive") as NavId;
       // Switch views now; the listing fills in behind the queue.
       if (nav !== this.nav) {
+        if (!this.#left) this.#left = this.place();
         this.nav = nav;
         this.selected = [];
         this.query = "";
@@ -2029,13 +2639,44 @@ export class DriveApp {
     if (action === "crumb") {
       const path = decodeURIComponent(actionEl?.dataset.path ?? "");
       if (!path) return;
-      void this.enqueue(async () => {
-        if (path === TRASH_PATH || path.startsWith(`${TRASH_PATH}/`)) this.nav = "trash";
-        else this.nav = "drive";
-        this.cwd = path;
-        this.selected = [];
-        await this.refresh();
-      });
+      const nav = path === TRASH_PATH || path.startsWith(`${TRASH_PATH}/`) ? "trash" : "drive";
+      void this.enqueue(() => this.showPlace({ nav, cwd: path }));
+      return;
+    }
+if (action === "empty-trash") {
+      this.dialog = {
+        mode: "empty-trash",
+        title: "Empty trash?",
+        submit: "Empty trash",
+        value: "",
+        note: "Everything in trash will be deleted forever.",
+      };
+      this.render();
+      return;
+    }
+    if (action === "type-filter") {
+      const next = actionEl?.dataset.type ?? "";
+      this.typeFilter = next === "folder" || next === "document" || next === "spreadsheet" || next === "image" || next === "pdf" ? next : "";
+      void this.refresh();
+      return;
+    }
+    if (action === "modified-filter") {
+      const next = actionEl?.dataset.modified ?? "";
+      this.modifiedFilter = next === "today" || next === "week" || next === "month" ? next : "";
+      void this.refresh();
+      return;
+    }
+    if (action === "location-filter") {
+      this.locationFilter = actionEl?.dataset.location === "folder" ? "folder" : "";
+      void this.refresh();
+      return;
+    }
+    if (action === "select-all") {
+      const paths = this.entries.map((entry) => entry.path);
+      const all = paths.length > 0 && paths.every((path) => this.selected.includes(path));
+      this.selected = all ? [] : paths;
+      this.anchor = this.selected.at(-1) ?? null;
+      this.paintSelection();
       return;
     }
     if (action === "view-list" || action === "view-grid") {
@@ -2044,20 +2685,34 @@ export class DriveApp {
       this.render();
       return;
     }
+    if (action === "sort-dir") {
+      this.sortDir = this.sortDir === 1 ? -1 : 1;
+      this.rememberSort();
+      void this.queueRefresh();
+      return;
+    }
+    if (action === "folders-on-top") {
+      this.foldersFirst = !this.foldersFirst;
+      writeNamespacedStorage("fifolders:folders-top", this.foldersFirst ? "1" : "0");
+      void this.queueRefresh();
+      return;
+    }
     if (action === "sort") {
       const key = (actionEl?.dataset.sort ?? "name") as SortKey;
       this.applySort(key);
       void this.queueRefresh();
       return;
     }
-    if (action === "upload-file" || action === "upload-folder") {
+    if (action === "upload-file" || action === "upload-folder" || action === "upload-camera") {
       this.newMenu = false;
+      this.context = null;
       this.render();
-      this.pickFiles(action === "upload-folder");
+      this.pickFiles(action === "upload-folder", action === "upload-camera");
       return;
     }
     if (action === "new-folder") {
       this.newMenu = false;
+      this.context = null;
       this.dialog = { mode: "new-folder", title: "New folder", submit: "Create", value: "" };
       this.render();
       return;
@@ -2072,6 +2727,10 @@ export class DriveApp {
     if (action === "close-dialog") {
       this.dialog = null;
       this.render();
+      return;
+    }
+    if (action === "move-new-folder") {
+      void this.addMoveFolder();
       return;
     }
     if (action === "retry-open") {
@@ -2098,12 +2757,65 @@ export class DriveApp {
       return;
     }
     if (action === "close-preview") {
+      this.#previewPath = "";
       this.revokePreview();
+      this.render();
+      return;
+    }
+    if (action === "preview-prev" || action === "preview-next") {
+      this.stepPreview(action === "preview-next" ? 1 : -1);
+      return;
+    }
+    if (action === "preview-zoom") {
+      this.zoomPreview(actionEl?.dataset.dir === "out" ? -1 : 1);
+      return;
+    }
+    if (action === "details-toggle") {
+      const path = this.selected.length === 1 ? this.selected[0]! : this.selected.length === 0 && this.nav === "drive" && !isTrashPath(this.cwd) ? this.cwd || "/" : "";
+      if (this.details && (!path || this.details.stat.path === path)) {
+        this.details = null;
+        this.render();
+        return;
+      }
+      if (!path) {
+        this.toast("Select one item to see details.");
+        this.render();
+        return;
+      }
+      this.runRead(() => this.showDetails(path));
+      return;
+    }
+    if (action === "star-details") {
+      const path = this.details?.stat.path ?? "";
+      if (!path || path === "/" || isTrashPath(path)) return;
+      this.toggleStar([path]);
+      return;
+    }
+    if (action === "download-details") {
+      const path = this.details?.stat.path ?? "";
+      if (!path || this.mainnetBlocked) return;
+      void this.enqueue(() => this.downloadPaths([path]));
+      return;
+    }
+    if (action === "rename-details") {
+      const path = this.details?.stat.path ?? "";
+      if (!path || isTrashPath(path) || this.mainnetBlocked) return;
+      this.dialog = { mode: "rename", title: "Rename", submit: "Rename", value: baseName(path), path };
       this.render();
       return;
     }
     if (action === "close-details") {
       this.details = null;
+      this.render();
+      return;
+    }
+    if (action === "close-share" || (this.share && target.closest("[data-testid=share-dialog]") && !target.closest(".dialog"))) {
+      this.share = null;
+      this.render();
+      return;
+    }
+    if (action === "close-shortcuts" || (this.shortcutsOpen && target.closest("[data-testid=shortcuts-dialog]") && !target.closest(".dialog"))) {
+      this.shortcutsOpen = false;
       this.render();
       return;
     }
@@ -2151,11 +2863,11 @@ export class DriveApp {
       return;
     }
     if (action === "undo-trash") {
-      const paths = this.#lastTrashed;
-      this.#lastTrashed = [];
-      this.toasts = this.toasts.filter((toast) => toast.action !== "undo-trash");
-      this.render();
-      if (paths.length) void this.enqueue(() => this.restorePaths(paths));
+      this.undoTrash();
+      return;
+    }
+    if (action === "undo-move") {
+      this.undoMove();
       return;
     }
     if (action === "dismiss-toast") {
@@ -2188,8 +2900,23 @@ export class DriveApp {
       void this.enqueue(() => this.copyText(this.details!.pieceCid));
       return;
     }
-    if (action === "copy-share" && this.details?.shareUrl) {
-      void this.enqueue(() => this.copyText(this.details!.shareUrl!));
+    if ((action === "copy-share" && this.details?.shareUrl) || (action === "copy-share-dialog" && this.share?.url)) {
+      const url = action === "copy-share" ? this.details!.shareUrl! : this.share!.url;
+      void this.copyText(url, "Link copied");
+      return;
+    }
+    if (this.fileMenu && target.closest("[data-menu=file]") && action) {
+      this.runFileAction(action);
+      return;
+    }
+    if (this.context && action === "folder-color") {
+      const id = actionEl?.dataset.color ?? "";
+      const path = this.context.target;
+      if (folderColorHex(id)) this.folderColors[path] = id;
+      else delete this.folderColors[path];
+      this.writeColors();
+      this.context = null;
+      this.render();
       return;
     }
     if (this.context && action) {
@@ -2203,7 +2930,7 @@ export class DriveApp {
         return;
       }
       // Reads never wait behind the write queue (a pending wallet setup or save can hold it for minutes).
-      if (action === "versions" || action === "details" || action === "download") this.runRead(() => this.runContext(action, paths, targetPath));
+      if (action === "versions" || action === "details" || action === "download" || action === "share" || action === "open-tab" || action === "copy-name" || action === "copy-path") this.runRead(() => this.runContext(action, paths, targetPath));
       else void this.enqueue(() => this.runContext(action, paths, targetPath));
       return;
     }
@@ -2225,6 +2952,7 @@ export class DriveApp {
         this.paintSelection();
         return;
       }
+      const wasOnly = this.selected.length === 1 && this.selected[0] === path;
       const next = applySelection({
         ordered: this.entries.map((item) => item.path),
         selected: this.selected,
@@ -2236,25 +2964,97 @@ export class DriveApp {
       this.selected = next.selected;
       this.anchor = next.anchor;
       this.paintSelection();
+      const nameHit = Boolean(target.closest(".name")) && !target.closest("button, a");
+      if (
+        wasOnly &&
+        nameHit &&
+        event.detail === 1 &&
+        !event.shiftKey &&
+        !event.ctrlKey &&
+        !event.metaKey &&
+        !isTrashPath(path) &&
+        !this.mainnetBlocked
+      ) this.armRename(path);
+      else this.clearRename();
+      return;
+    }
+    if (
+      target.closest("[data-testid=browser]") &&
+      !target.closest("button, a, input, select, textarea, label, [data-menu], [data-testid=entry]") &&
+      this.selected.length
+    ) {
+      this.selected = [];
+      this.anchor = null;
+      this.paintSelection();
     }
   }
 
   private paintSelection(): void {
     const selected = new Set(this.selected);
-    for (const node of this.root?.querySelectorAll<HTMLElement>("[data-testid=entry]") ?? []) {
+    const last = this.selected.at(-1);
+    const rows = [...this.root?.querySelectorAll<HTMLElement>("[data-testid=entry]") ?? []];
+    rows.forEach((node, index) => {
       const path = decodeURIComponent(node.dataset.path ?? "");
-      node.dataset.selected = selected.has(path) ? "true" : "false";
+      const value = selected.has(path) ? "true" : "false";
+      node.dataset.selected = value;
+      node.setAttribute("aria-selected", value);
+      const tab = (this.selected.length ? last === path : index === 0) ? "0" : "-1";
+      node.setAttribute("tabindex", tab);
+    });
+    this.paintCount();
+  }
+
+  private place(): { nav: NavId; cwd: string } {
+    const cwd = this.nav === "trash" ? (this.cwd.startsWith(TRASH_PATH) ? this.cwd : TRASH_PATH) : this.cwd || "/";
+    return { nav: this.nav, cwd };
+  }
+
+  /** Open a folder or a place, and remember the one we left so Back can return. */
+  private async showPlace(next: { nav: NavId; cwd: string }): Promise<void> {
+    const before = this.#left ?? this.place();
+    this.#left = null;
+    if (!this.#skipHistory && (before.nav !== next.nav || before.cwd !== next.cwd)) {
+      this.#past.push(before);
+      if (this.#past.length > 50) this.#past.shift();
+      this.#future = [];
+    }
+    this.nav = next.nav;
+    this.cwd = next.cwd;
+    this.selected = [];
+    this.anchor = null;
+    this.query = "";
+    await this.refresh();
+  }
+
+  private async goBack(): Promise<void> {
+    const prev = this.#past.pop();
+    if (!prev) return;
+    this.#future.push(this.place());
+    this.#skipHistory = true;
+    try {
+      await this.showPlace(prev);
+    } finally {
+      this.#skipHistory = false;
+    }
+  }
+
+  private async goForward(): Promise<void> {
+    const next = this.#future.pop();
+    if (!next) return;
+    this.#past.push(this.place());
+    this.#skipHistory = true;
+    try {
+      await this.showPlace(next);
+    } finally {
+      this.#skipHistory = false;
     }
   }
 
   private async setNav(nav: NavId): Promise<void> {
-    this.nav = nav;
-    this.selected = [];
-    this.anchor = null;
-    this.query = "";
-    if (nav === "drive" && isTrashPath(this.cwd)) this.cwd = "/";
-    if (nav === "trash") this.cwd = TRASH_PATH;
-    await this.refresh();
+    let cwd = this.cwd || "/";
+    if (nav === "trash") cwd = TRASH_PATH;
+    else if (nav === "drive" && isTrashPath(cwd)) cwd = "/";
+    await this.showPlace({ nav, cwd });
   }
 
   private applySort(key: SortKey): void {
@@ -2263,11 +3063,153 @@ export class DriveApp {
       this.sortKey = key;
       this.sortDir = defaultSortDir(key);
     }
+    this.rememberSort();
+  }
+
+  private rememberSort(): void {
+    writeNamespacedStorage("fifolders:sort", `${this.sortKey}:${this.sortDir}`);
+  }
+
+  private noteOpened(path: string): void {
+    if (!this.#openedLoaded) this.loadOpened();
+    this.#opened.set(path, Date.now());
+    const saved: Record<string, number> = {};
+    for (const [key, at] of this.#opened) saved[key] = at;
+    writeNamespacedStorage("fifolders:opened", JSON.stringify(saved));
+    if (this.sortKey === "opened") this.entries = this.order(this.entries);
+  }
+
+  private mapOpened(from: string, to: string): void {
+    if (!this.#openedLoaded) this.loadOpened();
+    let changed = false;
+    const next = new Map<string, number>();
+    for (const [path, at] of this.#opened) {
+      const mapped = remap(path, from, to);
+      if (mapped !== path) changed = true;
+      next.set(mapped, at);
+    }
+    if (!changed) return;
+    this.#opened = next;
+    const saved: Record<string, number> = {};
+    for (const [path, at] of next) saved[path] = at;
+    writeNamespacedStorage("fifolders:opened", JSON.stringify(saved));
+  }
+
+  #openedLoaded = false;
+  #desc = new Map<string, string>();
+  #descLoaded = false;
+
+  private descriptionOf(path: string): string {
+    this.loadDesc();
+    return this.#desc.get(path) ?? "";
+  }
+
+  private setDescription(path: string, text: string): void {
+    if (!path) return;
+    this.loadDesc();
+    const next = text.slice(0, 2000);
+    if (!next) this.#desc.delete(path);
+    else this.#desc.set(path, next);
+    this.writeDesc();
+  }
+
+  private forgetDescription(path: string): void {
+    this.loadDesc();
+    let changed = false;
+    for (const key of [...this.#desc.keys()]) {
+      if (key === path || key.startsWith(`${path}/`)) {
+        this.#desc.delete(key);
+        changed = true;
+      }
+    }
+    if (changed) this.writeDesc();
+  }
+
+  /** Keeps a description attached when its file or folder is renamed or moved. */
+  private mapDesc(from: string, to: string): void {
+    this.loadDesc();
+    let changed = false;
+    const next = new Map<string, string>();
+    for (const [path, text] of this.#desc) {
+      const mapped = remap(path, from, to);
+      if (mapped !== path) changed = true;
+      next.set(mapped, text);
+    }
+    if (!changed) return;
+    this.#desc = next;
+    this.writeDesc();
+  }
+
+  private loadDesc(): void {
+    if (this.#descLoaded) return;
+    this.#descLoaded = true;
+    const raw = readNamespacedStorage("fifolders:desc");
+    if (!raw) return;
+    try {
+      const parsed = JSON.parse(raw) as Record<string, unknown>;
+      for (const [path, text] of Object.entries(parsed)) {
+        if (typeof text === "string" && text) this.#desc.set(path, text.slice(0, 2000));
+      }
+    } catch {
+      /* a bad value just means nothing was described */
+    }
+  }
+
+  private writeDesc(): void {
+    const saved: Record<string, string> = {};
+    for (const [path, text] of this.#desc) saved[path] = text;
+    writeNamespacedStorage("fifolders:desc", JSON.stringify(saved));
+  }
+
+
+  private openedAt(path: string): number {
+    if (!this.#openedLoaded) this.loadOpened();
+    return this.#opened.get(path) ?? 0;
+  }
+
+  private loadOpened(): void {
+    this.#openedLoaded = true;
+    const raw = readNamespacedStorage("fifolders:opened");
+    if (!raw) return;
+    try {
+      const parsed = JSON.parse(raw) as Record<string, unknown>;
+      for (const [path, at] of Object.entries(parsed)) {
+        if (typeof at === "number" && Number.isFinite(at)) this.#opened.set(path, at);
+      }
+    } catch {
+      /* a bad value just means nothing has been opened */
+    }
+  }
+
+  private runFileAction(action: string): void {
+    const actions = this.fileActions();
+    const nestedOnly = action === "rename" || action === "move" || action === "copy" || action === "star" || action === "trash";
+    const onFolder = this.selected.length === 0 && actions.place && (!nestedOnly || actions.nested);
+    const paths = onFolder ? [this.cwd || "/"] : [...this.selected];
+    const target = paths[0] ?? "";
+    this.fileMenu = false;
+    if (!target) {
+      this.render();
+      return;
+    }
+    const entry = this.entries.find((item) => item.path === target);
+    if (action === "open" && entry && felKind(entry.name)) {
+      this.openFel(entry);
+      this.render();
+      return;
+    }
+    if (action === "versions" || action === "details" || action === "download" || action === "share" || action === "open-tab" || action === "copy-name" || action === "copy-path") {
+      this.runRead(() => this.runContext(action, paths, target));
+      return;
+    }
+    void this.enqueue(() => this.runContext(action, paths, target));
   }
 
   private async runContext(action: string, paths: string[], target: string): Promise<void> {
     if (action === "open") return this.openPath(target);
-    if (action === "download") return this.downloadPath(target);
+    if (action === "open-tab") return this.openInNewTab(target);
+    if (action === "share") return this.openShare(target);
+    if (action === "download") return this.downloadPaths(paths.length ? paths : [target]);
     if (action === "rename") {
       this.dialog = { mode: "rename", title: "Rename", submit: "Rename", value: baseName(target), path: target };
       this.render();
@@ -2275,6 +3217,16 @@ export class DriveApp {
     }
     if (action === "move") return this.openMove(paths);
     if (action === "copy") return this.makeCopies(paths);
+    if (action === "copy-name") {
+      const names = (paths.length ? paths : [target]).map((path) => baseName(path)).filter(Boolean);
+      if (names.length) await this.copyText(names.join("\n"), names.length === 1 ? "Name copied" : "Names copied");
+      return;
+    }
+    if (action === "copy-path") {
+      const labels = (paths.length ? paths : [target]).map(placeLabel).filter(Boolean);
+      if (labels.length) await this.copyText(labels.join("\n"), labels.length === 1 ? "Path copied" : "Paths copied");
+      return;
+    }
     if (action === "star") {
       this.toggleStar(paths);
       return;
@@ -2324,7 +3276,33 @@ export class DriveApp {
     );
   }
 
+  /** Drive: click a selected name again to rename. A double-click opens instead. */
+  private armRename(path: string): void {
+    this.clearRename();
+    this.#renameTimer = window.setTimeout(() => {
+      this.#renameTimer = 0;
+      if (this.selected.length !== 1 || this.selected[0] !== path) return;
+      if (this.dialog || this.context || this.preview || this.mainnetBlocked || isTrashPath(path)) return;
+      this.dialog = { mode: "rename", title: "Rename", submit: "Rename", value: baseName(path), path };
+      this.render();
+    }, 500);
+  }
+
+  private clearRename(): void {
+    if (!this.#renameTimer) return;
+    window.clearTimeout(this.#renameTimer);
+    this.#renameTimer = 0;
+  }
+
   private onDblClick(event: MouseEvent): void {
+    this.clearRename();
+    const crumb = (event.target as HTMLElement | null)?.closest<HTMLElement>("[data-testid=breadcrumb][data-current=true]");
+    if (crumb) {
+      if (this.nav === "drive" && this.cwd !== "/" && !isTrashPath(this.cwd) && this.volume && !this.mainnetBlocked) {
+        void this.runContext("rename", [this.cwd], this.cwd);
+      }
+      return;
+    }
     const entry = (event.target as HTMLElement | null)?.closest<HTMLElement>("[data-testid=entry]");
     if (!entry?.dataset.path) return;
     const path = decodeURIComponent(entry.dataset.path);
@@ -2337,10 +3315,53 @@ export class DriveApp {
     this.openNow(path);
   }
 
+  /** Right-click or a held touch on the open folder's name. */
+  private openCurrentMenu(x: number, y: number): boolean {
+    if (this.nav !== "drive" || this.cwd === "/" || isTrashPath(this.cwd) || this.mainnetBlocked) return false;
+    this.newMenu = false;
+    this.fileMenu = false;
+    this.accountMenu = false;
+    this.toolsMenu = false;
+    this.context = {
+      x: Math.max(8, Math.min(x, window.innerWidth - 220)),
+      y: Math.max(8, Math.min(y, window.innerHeight - 160)),
+      paths: [this.cwd],
+      target: this.cwd,
+    };
+    this.render();
+    return true;
+  }
+
   private onContextMenu(event: MouseEvent): void {
-    const entry = (event.target as HTMLElement | null)?.closest<HTMLElement>("[data-testid=entry]");
+    const target = event.target as HTMLElement | null;
+    const here = target?.closest<HTMLElement>("[data-testid=breadcrumb][data-current=true]");
+    if (here && this.openCurrentMenu(event.clientX, event.clientY)) {
+      event.preventDefault();
+      return;
+    }
+    const entry = target?.closest<HTMLElement>("[data-testid=entry]");
     if (!entry?.dataset.path) {
-      if ((event.target as HTMLElement | null)?.closest("[data-testid=browser]")) event.preventDefault();
+      const browser = target?.closest("[data-testid=browser]");
+      if (!browser) return;
+      event.preventDefault();
+      if (target?.closest("button, a, input, select, textarea, label, [data-menu]")) return;
+      if (this.nav !== "drive" || isTrashPath(this.cwd) || this.mainnetBlocked) return;
+      this.newMenu = false;
+      this.fileMenu = false;
+      this.accountMenu = false;
+      this.toolsMenu = false;
+      this.context = {
+        x: Math.max(8, Math.min(event.clientX, window.innerWidth - 220)),
+        y: Math.max(8, Math.min(event.clientY, window.innerHeight - 148)),
+        paths: [],
+        target: "",
+        items: [
+          { action: "new-folder", icon: "create_new_folder", label: "New folder" },
+          { action: "upload-file", icon: "upload_file", label: "File upload" },
+          { action: "upload-folder", icon: "drive_folder_upload", label: "Folder upload" },
+        ],
+      };
+      this.render();
       return;
     }
     event.preventDefault();
@@ -2356,6 +3377,7 @@ export class DriveApp {
       this.anchor = path;
     }
     this.newMenu = false;
+    this.fileMenu = false;
     this.accountMenu = false;
       this.toolsMenu = false;
     this.context = { x, y, paths: [...this.selected], target: path };
@@ -2433,6 +3455,7 @@ export class DriveApp {
     if (target instanceof HTMLSelectElement && target.dataset.testid === "sort-select") {
       this.sortKey = target.value as SortKey;
       this.sortDir = defaultSortDir(this.sortKey);
+      this.rememberSort();
       void this.queueRefresh();
       return;
     }
@@ -2472,29 +3495,553 @@ export class DriveApp {
     }
     if (target.dataset.testid === "dialog-input" && this.dialog && this.dialog.mode !== "move") {
       this.dialog.value = target.value;
+      return;
     }
+    if (target.dataset.testid === "detail-description" && this.details) {
+      this.details = { ...this.details, ...(target.value ? { description: target.value } : {}) };
+      if (!target.value) delete this.details.description;
+      this.setDescription(this.details.stat.path, target.value);
+    }
+  }
+
+  private undoTrash(): void {
+    const paths = this.#lastTrashed;
+    this.#lastTrashed = [];
+    this.toasts = this.toasts.filter((toast) => toast.action !== "undo-trash");
+    this.render();
+    if (paths.length) void this.enqueue(() => this.restorePaths(paths));
+  }
+
+  private focusSearch(): void {
+    const input = this.root?.querySelector<HTMLInputElement>("[data-testid=search]");
+    input?.focus();
+    input?.select();
+  }
+
+  /** Ctrl+F again, while search is focused, moves to the next visible row. */
+  private findNext(): void {
+    const paths = [...(this.root?.querySelectorAll<HTMLElement>("[data-testid=entry]") ?? [])].map((el) => decodeURIComponent(el.dataset.path || ""));
+    if (!paths.length) return;
+    const last = this.selected.at(-1);
+    const at = last ? paths.indexOf(last) : -1;
+    const next = paths[(at + 1) % paths.length]!;
+    this.selected = [next];
+    this.patchSelection();
+    const row = this.root?.querySelector<HTMLElement>(`[data-testid=entry][data-path="${encodeURIComponent(next)}"]`);
+    row?.scrollIntoView({ block: "nearest" });
+    row?.focus({ preventScroll: true });
+  }
+
+  private async openInNewTab(path: string): Promise<void> {
+    const stat = this.entries.find((entry) => entry.path === path);
+    if (stat && felKind(stat.name)) {
+      this.openFel(stat);
+      return;
+    }
+    if (!stat || stat.type === "dir") {
+      const url = new URL(location.href);
+      url.hash = encodeURIComponent(path);
+      window.open(url.href, "_blank", "noopener");
+      return;
+    }
+    const shared = await this.sharePresentation(path);
+    if (shared.url) window.open(shared.url, "_blank", "noopener");
+    else {
+      this.toast("This file doesn't have a link to open in a new tab.");
+      this.render();
+    }
+  }
+
+  private takeChord(key: string): boolean {
+    const chord = this.#chord;
+    this.#chord = "";
+    if (!chord || Date.now() - this.#chordAt > 1500) return false;
+    if (chord === "c") {
+      if (key === "f") this.dialog = { mode: "new-folder", title: "New folder", submit: "Create", value: "" };
+      else if (key === "t") this.openNewFel("felarumi", defaultFelTitle("felarumi"));
+      else if (key === "s") this.openNewFel("felanumio", defaultFelTitle("felanumio"));
+      else if (key === "u") this.pickFiles(false);
+      else if (key === "i") this.pickFiles(true);
+      else return true;
+      this.newMenu = false;
+      this.render();
+      return true;
+    }
+    if (chord === "g") {
+      if (key === "k") {
+        this.showLastMessage();
+        return true;
+      }
+      if (key === "c") {
+        this.focusContent();
+        return true;
+      }
+      if (key === "i" || key === "a" || key === "u") {
+        this.focusPlace(key);
+        return true;
+      }
+      const nav: NavId | "" = key === "r" ? "recent" : key === "s" ? "starred" : key === "t" ? "trash" : key === "n" || key === "d" || key === "f" ? "drive" : "";
+      if (!nav) return true;
+      if (!this.#left) this.#left = this.place();
+      if (nav === "drive") this.cwd = "/";
+      void this.setNav(nav);
+      return true;
+    }
+    if (chord === "v" && key === "l") {
+      this.view = this.view === "list" ? "grid" : "list";
+      writeNamespacedStorage("fifolders:view", this.view);
+      this.render();
+      return true;
+    }
+    if (chord === "v" && key === "d" && this.selected.length === 1) {
+      this.runRead(() => this.showDetails(this.selected[0]!));
+      return true;
+    }
+    if (chord === "v" && key === "a") {
+      this.txlogOpen = !this.txlogOpen;
+      this.render();
+      return true;
+    }
+    return true;
+  }
+
+  /** Alt+G, then K. Focuses the latest toast, or says there isn't one. */
+  private showLastMessage(): void {
+    const last = [...(this.root?.querySelectorAll<HTMLElement>("[data-testid=toast]") ?? [])].at(-1);
+    if (!last) {
+      this.toast("No recent message.");
+      this.render();
+    }
+    const target = last ?? [...(this.root?.querySelectorAll<HTMLElement>("[data-testid=toast]") ?? [])].at(-1);
+    if (!target) return;
+    if (target.tabIndex < 0) target.tabIndex = -1;
+    target.focus();
+  }
+
+  /** Alt+G, then C. Moves focus to the file list, past the side navigation. */
+  private focusContent(): void {
+    const el = this.root?.querySelector<HTMLElement>("[data-testid=browser]");
+    if (!el) return;
+    if (el.tabIndex < 0) el.tabIndex = -1;
+    el.focus();
+  }
+
+  /** Alt+G, then I, A, or U. Moves focus without changing the open place. */
+  private focusPlace(key: string): void {
+    const root = this.root;
+    if (!root) return;
+    const pick = (selector: string) => root.querySelector<HTMLElement>(selector);
+    const rows = [...root.querySelectorAll<HTMLElement>("[data-testid=entry]")];
+    const el =
+      key === "i"
+        ? (rows.find((row) => row.getAttribute("aria-selected") === "true") ?? rows[0] ?? pick("[data-testid=browser]"))
+        : key === "a"
+          ? (pick("[data-testid=download-queue]") ?? pick("[data-testid=txlog-toggle]"))
+          : (pick("[data-testid=upload-panel]") ?? pick("[data-testid=txlog-toggle]"));
+    if (!el) return;
+    if (el.tabIndex < 0) el.tabIndex = -1;
+    el.scrollIntoView({ block: "nearest" });
+    el.focus({ preventScroll: true });
+  }
+
+  /** Ctrl+P prints the open preview. A PDF prints from its frame; everything else uses the page. */
+  private printPreview(): void {
+    const preview = this.preview;
+    if (!preview || preview.loading || preview.unavailable || preview.kind === "none") {
+      this.toast("Open a file to print it.");
+      this.render();
+      return;
+    }
+    const pdf = this.root?.querySelector<HTMLIFrameElement>("[data-testid=preview-pdf]");
+    try {
+      if (pdf?.contentWindow) {
+        pdf.contentWindow.focus();
+        pdf.contentWindow.print();
+        return;
+      }
+    } catch {
+      /* The frame blocked printing, so the page prints instead. */
+    }
+    window.print();
+  }
+
+  /** Google Drive shortcuts. Returns true when the key was used. */
+  private handleShortcut(event: KeyboardEvent): boolean {
+    if (this.#chord && Date.now() - this.#chordAt > 1500) this.#chord = "";
+    if (this.shortcutsOpen) return true;
+    const typing = Boolean((event.target as HTMLElement | null)?.closest("input, textarea, select, [contenteditable=true]"));
+    const key = event.key.length === 1 ? event.key.toLowerCase() : event.key;
+    const cmd = event.ctrlKey || event.metaKey;
+    if (this.#chord && !event.altKey && !cmd && key.length === 1) {
+      event.preventDefault();
+      this.takeChord(key);
+      return true;
+    }
+    if (!typing && event.altKey && !cmd && !event.shiftKey && event.code === "KeyC") {
+      this.#chord = "c";
+      this.#chordAt = Date.now();
+      event.preventDefault();
+      return true;
+    }
+    if (!typing && event.altKey && !cmd && !event.shiftKey && event.code === "KeyG") {
+      this.#chord = "g";
+      this.#chordAt = Date.now();
+      event.preventDefault();
+      return true;
+    }
+    if (!typing && event.altKey && !cmd && !event.shiftKey && event.code === "KeyV") {
+      this.#chord = "v";
+      this.#chordAt = Date.now();
+      event.preventDefault();
+      return true;
+    }
+    if (!typing && event.altKey && !cmd && event.key === "ArrowLeft") {
+      event.preventDefault();
+      void this.enqueue(() => this.goBack());
+      return true;
+    }
+    if (!typing && event.altKey && !cmd && event.key === "ArrowRight") {
+      event.preventDefault();
+      void this.enqueue(() => this.goForward());
+      return true;
+    }
+    if (!typing && event.altKey && !cmd && !event.shiftKey && event.key === "ArrowUp") {
+      event.preventDefault();
+      const cwd = this.nav === "trash" ? (this.cwd.startsWith(TRASH_PATH) ? this.cwd : TRASH_PATH) : this.cwd || "/";
+      if (cwd !== "/" && cwd !== TRASH_PATH) {
+        const parent = parentPath(cwd);
+        void this.enqueue(() => this.showPlace({ nav: isTrashPath(parent) ? "trash" : "drive", cwd: parent }));
+      }
+      return true;
+    }
+    if (!typing && event.altKey && !cmd && !event.shiftKey && event.key === "Enter") {
+      event.preventDefault();
+      if (this.selected.length === 1) this.runRead(() => this.showDetails(this.selected[0]!));
+      return true;
+    }
+    if (!typing && event.altKey && !cmd && event.code === "KeyN") {
+      event.preventDefault();
+      this.newMenu = true;
+      this.fileMenu = false;
+      this.context = null;
+      this.render();
+      return true;
+    }
+    if (!typing && event.altKey && !cmd && !event.shiftKey && event.code === "KeyR") {
+      event.preventDefault();
+      const select = this.root?.querySelector<HTMLSelectElement>("[data-testid=sort-select]");
+      select?.focus();
+      try {
+        select?.showPicker();
+      } catch {
+        // Focus is enough when the browser will not open the picker from this key.
+      }
+      return true;
+    }
+    if (!typing && event.altKey && !cmd && event.code === "KeyA") {
+      event.preventDefault();
+      if (event.shiftKey) {
+        const crumb = this.root?.querySelector<HTMLElement>("[data-testid=breadcrumb][data-current=true]");
+        const box = crumb?.getBoundingClientRect();
+        this.openCurrentMenu(box ? box.left : 24, box ? box.bottom : 64);
+        return true;
+      }
+      const path = this.selected.at(-1);
+      const row = path ? this.root?.querySelector<HTMLElement>(`[data-testid=entry][data-path="${encodeURIComponent(path)}"]`) : null;
+      if (row) {
+        const box = row.getBoundingClientRect();
+        this.openContextFor(row, box.left + 16, box.bottom);
+      }
+      return true;
+    }
+    if (cmd && key === "f" && !event.altKey) {
+      event.preventDefault();
+      const input = this.root?.querySelector<HTMLInputElement>("[data-testid=search]");
+      if (input && document.activeElement === input) this.findNext();
+      else this.focusSearch();
+      return true;
+    }
+    if (cmd && event.key === "/" && !event.altKey) {
+      event.preventDefault();
+      this.shortcutsOpen = true;
+      this.fileMenu = false;
+      this.newMenu = false;
+      this.context = null;
+      this.render();
+      this.root?.querySelector<HTMLElement>("[data-action=close-shortcuts]")?.focus();
+      return true;
+    }
+    if (!typing && event.key === "?" && !cmd && !event.altKey) {
+      event.preventDefault();
+      this.shortcutsOpen = true;
+      this.render();
+      this.root?.querySelector<HTMLElement>("[data-action=close-shortcuts]")?.focus();
+      return true;
+    }
+    if (!typing && event.key === "/" && !cmd && !event.altKey) {
+      event.preventDefault();
+      this.focusSearch();
+      return true;
+    }
+    if (cmd && !event.altKey && !event.shiftKey && key === "p") {
+      event.preventDefault();
+      this.printPreview();
+      return true;
+    }
+    if (typing || this.dialog || this.preview) return false;
+    if (cmd && event.shiftKey && !event.altKey && key === "c" && this.volume && !this.mainnetBlocked) {
+      const paths = this.selected.length
+        ? [...this.selected]
+        : this.nav === "drive" && this.cwd !== "/" && !isTrashPath(this.cwd)
+          ? [this.cwd]
+          : [];
+      if (!paths.length) return false;
+      event.preventDefault();
+      void this.enqueue(() => this.runContext("copy-name", paths, paths[0]!));
+      return true;
+    }
+    if (cmd && key === "c" && !event.altKey && !event.shiftKey && this.selected.length) {
+      event.preventDefault();
+      this.#clip = [...this.selected];
+      const wasCut = this.#clipCut;
+      this.#clipCut = false;
+      if (wasCut) this.render();
+      return true;
+    }
+    if (cmd && key === "x" && !event.altKey && !event.shiftKey && this.selected.length && this.nav !== "trash" && !this.mainnetBlocked) {
+      event.preventDefault();
+      this.#clip = [...this.selected];
+      this.#clipCut = true;
+      this.render();
+      return true;
+    }
+    if (cmd && event.altKey && event.code === "KeyA") {
+      event.preventDefault();
+      const path = this.selected.length === 1 ? this.selected[0]! : this.selected.length === 0 && this.nav === "drive" && !isTrashPath(this.cwd) ? this.cwd || "/" : "";
+      if (!path) this.toast("Select one item to share.");
+      else this.runRead(() => this.openShare(path));
+      this.render();
+      return true;
+    }
+    if (cmd && event.altKey && !event.shiftKey && event.code === "KeyL" && this.volume && !this.mainnetBlocked) {
+      const paths = this.selected.length
+        ? [...this.selected]
+        : this.nav === "drive" && !isTrashPath(this.cwd)
+          ? [this.cwd || "/"]
+          : [];
+      if (!paths.length) return false;
+      event.preventDefault();
+      void this.enqueue(() => this.copyLinks(paths));
+      return true;
+    }
+    if (cmd && event.altKey && event.code === "KeyM" && this.selected.length && !this.mainnetBlocked) {
+      event.preventDefault();
+      void this.enqueue(() => this.openMove([...this.selected]));
+      return true;
+    }
+    if (cmd && event.altKey && event.code === "KeyS" && this.selected.length) {
+      event.preventDefault();
+      this.toggleStar([...this.selected]);
+      return true;
+    }
+    if (cmd && event.altKey && event.code === "KeyP" && this.selected.length === 1) {
+      event.preventDefault();
+      this.openNow(this.selected[0]!);
+      return true;
+    }
+    if (cmd && event.shiftKey && !event.altKey && event.code === "KeyS") {
+      event.preventDefault();
+      this.toolsMenu = !this.toolsMenu;
+      this.accountMenu = false;
+      this.newMenu = false;
+      this.render();
+      return true;
+    }
+    if (cmd && event.key === "Enter" && this.selected.length === 1) {
+      event.preventDefault();
+      void this.openInNewTab(this.selected[0]!);
+      return true;
+    }
+    if (cmd && key === "z" && !event.shiftKey && !event.altKey) {
+      const undo = [...this.toasts].reverse().find((toast) => toast.action === "undo-move" || toast.action === "undo-trash");
+      if (undo) {
+        event.preventDefault();
+        if (undo.action === "undo-move") this.undoMove();
+        else this.undoTrash();
+        return true;
+      }
+    }
+    if (cmd && key === "y" && !event.shiftKey && !event.altKey && this.#redo.length && !this.mainnetBlocked) {
+      event.preventDefault();
+      this.redoMove();
+      return true;
+    }
+    if (cmd || event.altKey) return false;
+    if (event.key === "#" && this.selected.length && this.volume && !this.mainnetBlocked) {
+      event.preventDefault();
+      const paths = [...this.selected];
+      void this.enqueue(() => (this.nav === "trash" ? this.deleteForever(paths) : this.trashPaths(paths)));
+      return true;
+    }
+    if (event.key === " ") {
+      const focused = (document.activeElement as HTMLElement | null)?.closest<HTMLElement>("[data-testid=entry]");
+      const path = focused?.dataset.path ? decodeURIComponent(focused.dataset.path) : this.selected.at(-1);
+      if (!path) return false;
+      event.preventDefault();
+      this.selected = this.selected.includes(path) ? this.selected.filter((item) => item !== path) : [...this.selected, path];
+      this.patchSelection();
+      return true;
+    }
+    if (event.shiftKey && key === "u") {
+      event.preventDefault();
+      this.pickFiles(false);
+      return true;
+    }
+    if (event.shiftKey && key === "i") {
+      event.preventDefault();
+      this.pickFiles(true);
+      return true;
+    }
+    if (!typing && !cmd && !event.altKey && (event.key === "ContextMenu" || (event.shiftKey && event.key === "F10"))) {
+      event.preventDefault();
+      const path = this.selected.at(-1);
+      const row = path ? this.root?.querySelector<HTMLElement>(`[data-testid=entry][data-path="${encodeURIComponent(path)}"]`) : null;
+      if (row) {
+        const box = row.getBoundingClientRect();
+        this.openContextFor(row, box.left + 16, box.bottom);
+      }
+      return true;
+    }
+    if (key === "s" && this.volume && !this.mainnetBlocked) {
+      const paths = this.selected.length
+        ? [...this.selected]
+        : this.nav === "drive" && this.cwd !== "/" && !isTrashPath(this.cwd)
+          ? [this.cwd]
+          : [];
+      if (!paths.length) return false;
+      event.preventDefault();
+      this.toggleStar(paths);
+      return true;
+    }
+    if (!typing && event.shiftKey && !cmd && !event.altKey && key === "d" && this.volume && !this.mainnetBlocked && this.nav === "drive") {
+      const paths = this.selected.length ? [...this.selected] : [this.cwd || "/"];
+      event.preventDefault();
+      void this.enqueue(() => this.downloadPaths(paths));
+      return true;
+    }
+    if (key === "v") {
+      event.preventDefault();
+      this.view = this.view === "list" ? "grid" : "list";
+      writeNamespacedStorage("fifolders:view", this.view);
+      this.render();
+      return true;
+    }
+    if ((key === "p" || key === "i") && this.selected.length === 1) {
+      event.preventDefault();
+      if (key === "i") this.runRead(() => this.showDetails(this.selected[0]!));
+      else this.openNow(this.selected[0]!);
+      return true;
+    }
+    return false;
   }
 
   private onKey(event: KeyboardEvent): void {
     if (event.key === "Escape") {
+      const busy = this.dialog || this.preview || this.details || this.context || this.newMenu || this.fileMenu || this.share || this.shortcutsOpen || this.accountMenu || this.toolsMenu;
+      if (!busy && this.query.trim()) {
+        event.preventDefault();
+        this.query = "";
+        const search = this.root?.querySelector<HTMLInputElement>("input[data-testid=search]");
+        if (search) search.value = "";
+        void this.queueRefresh();
+        return;
+      }
+      if (!busy && this.selected.length) {
+        event.preventDefault();
+        this.selected = [];
+        this.anchor = null;
+        this.render();
+        return;
+      }
       this.newMenu = false;
+      this.fileMenu = false;
+      this.share = null;
+      this.shortcutsOpen = false;
+      this.#chord = "";
       this.context = null;
       this.accountMenu = false;
       this.toolsMenu = false;
       this.dialog = null;
+      this.details = null;
+      this.#previewPath = "";
       this.revokePreview();
       this.render();
       return;
     }
+    if (this.handleShortcut(event)) return;
+    if (event.key === "Enter" && !event.shiftKey && !event.altKey && !event.ctrlKey && !event.metaKey && (event.target as HTMLElement | null)?.closest("[data-testid=search]")) {
+      const path = this.selected[0] ?? this.entries[0]?.path;
+      if (path) {
+        event.preventDefault();
+        this.openNow(path);
+      }
+      return;
+    }
     const typing = (event.target as HTMLElement | null)?.closest("input, textarea, select");
-    // Drive-style keyboard: ↑/↓ move the selection, Shift extends it, Enter opens, F2 renames.
-    if (!typing && !this.dialog && this.root && (event.key === "ArrowDown" || event.key === "ArrowUp")) {
+    const nav = (event.target as HTMLElement | null)?.closest("aside.nav");
+    if (nav && (event.key === "ArrowDown" || event.key === "ArrowUp")) {
+      const buttons = [...nav.querySelectorAll<HTMLButtonElement>("nav.places:not(.suite) button.place")];
+      const at = buttons.indexOf(document.activeElement as HTMLButtonElement);
+      if (buttons.length && at >= 0) {
+        event.preventDefault();
+        const step = event.key === "ArrowDown" ? 1 : -1;
+        buttons[Math.max(0, Math.min(buttons.length - 1, at + step))]?.focus();
+        return;
+      }
+    }
+    // Drive-style keyboard: arrows move the selection, Shift extends it, Enter opens, F2 renames.
+    if (this.preview?.kind === "image" && !typing && !event.altKey && !event.ctrlKey && !event.metaKey && (event.key === "+" || event.key === "=" || event.key === "-" || event.key === "_")) {
+      event.preventDefault();
+      this.zoomPreview(event.key === "-" || event.key === "_" ? -1 : 1);
+      return;
+    }
+    if (this.preview && (this.preview.kind === "audio" || this.preview.kind === "video") && !typing && !event.altKey && !event.ctrlKey && !event.metaKey && !event.shiftKey && event.key === " ") {
+      const media = this.root?.querySelector<HTMLMediaElement>("[data-testid=preview-video], [data-testid=preview-audio]");
+      if (media) {
+        event.preventDefault();
+        if (media.paused) void media.play();
+        else media.pause();
+        return;
+      }
+    }
+    if (this.preview && !typing && !event.altKey && !event.ctrlKey && !event.metaKey && (event.key === "ArrowLeft" || event.key === "ArrowRight")) {
+      event.preventDefault();
+      this.stepPreview(event.key === "ArrowRight" ? 1 : -1);
+      return;
+    }
+    const cmdMove = (event.ctrlKey || event.metaKey) && !event.altKey && !event.shiftKey;
+    if (!typing && !this.dialog && !this.preview && cmdMove && this.root && (event.key === "ArrowDown" || event.key === "ArrowUp" || event.key === "ArrowLeft" || event.key === "ArrowRight")) {
+      const rows = [...this.root.querySelectorAll<HTMLElement>("[data-testid=entry]")];
+      if (rows.length) {
+        event.preventDefault();
+        const focused = (document.activeElement as HTMLElement | null)?.closest<HTMLElement>("[data-testid=entry]");
+        const at = focused ? rows.indexOf(focused) : rows.findIndex((row) => row.getAttribute("aria-selected") === "true");
+        const step = event.key === "ArrowDown" || event.key === "ArrowRight" ? 1 : -1;
+        const next = rows[Math.max(0, Math.min(rows.length - 1, at < 0 ? 0 : at + step))]!;
+        next.scrollIntoView({ block: "nearest" });
+        next.focus({ preventScroll: true });
+      }
+      return;
+    }
+    const gridArrow = this.view === "grid" && (event.key === "ArrowLeft" || event.key === "ArrowRight");
+    if (!typing && !this.dialog && this.root && (event.key === "ArrowDown" || event.key === "ArrowUp" || gridArrow)) {
       const paths = [...this.root.querySelectorAll<HTMLElement>("[data-testid=entry]")].map((el) => decodeURIComponent(el.dataset.path || ""));
       if (paths.length) {
         event.preventDefault();
         const last = this.selected.at(-1);
         const at = last ? paths.indexOf(last) : -1;
-        const next = paths[Math.max(0, Math.min(paths.length - 1, at < 0 ? 0 : at + (event.key === "ArrowDown" ? 1 : -1)))]!;
+        const step = event.key === "ArrowDown" || event.key === "ArrowRight" ? 1 : -1;
+        const next = paths[Math.max(0, Math.min(paths.length - 1, at < 0 ? 0 : at + step))]!;
         this.selected = event.shiftKey ? [...this.selected.filter((p) => p !== next), next] : [next];
         // Only the rows show selection: patch them in place instead of re-rendering every row (250 files: ~250ms → a few ms per key).
         this.patchSelection();
@@ -2504,12 +4051,64 @@ export class DriveApp {
       }
       return;
     }
-    if (!typing && !this.dialog && event.key === "Enter" && this.selected.length === 1 && !(event.target as HTMLElement | null)?.closest("button, a, [role=menu]")) {
+    if (!typing && !this.dialog && this.root && (event.key === "Home" || event.key === "End") && !event.ctrlKey && !event.metaKey && !event.altKey) {
+      const paths = [...this.root.querySelectorAll<HTMLElement>("[data-testid=entry]")].map((el) => decodeURIComponent(el.dataset.path || "")).filter(Boolean);
+      if (paths.length) {
+        event.preventDefault();
+        const next = event.key === "Home" ? paths[0]! : paths[paths.length - 1]!;
+        const moved = applySelection({
+          ordered: paths,
+          selected: this.selected,
+          anchor: this.anchor ?? this.selected.at(-1) ?? next,
+          path: next,
+          shift: event.shiftKey,
+          toggle: false,
+        });
+        this.selected = moved.selected;
+        this.anchor = moved.anchor;
+        this.patchSelection();
+        const row = this.root.querySelector<HTMLElement>(`[data-testid=entry][data-path="${encodeURIComponent(next)}"]`);
+        row?.scrollIntoView({ block: "nearest" });
+        row?.focus({ preventScroll: true });
+      }
+      return;
+    }
+    if (!typing && !this.dialog && this.root && (event.key === "PageDown" || event.key === "PageUp") && !event.ctrlKey && !event.metaKey && !event.altKey) {
+      const rows = [...this.root.querySelectorAll<HTMLElement>("[data-testid=entry]")];
+      const paths = rows.map((el) => decodeURIComponent(el.dataset.path || "")).filter(Boolean);
+      if (paths.length) {
+        event.preventDefault();
+        const browser = this.root.querySelector<HTMLElement>("[data-testid=browser]");
+        const rowHeight = rows[0]?.getBoundingClientRect().height || 48;
+        const page = Math.max(1, Math.floor((browser?.clientHeight || rowHeight) / rowHeight) - 1);
+        const last = this.selected.at(-1);
+        const at = last ? paths.indexOf(last) : -1;
+        const from = at < 0 ? 0 : at;
+        const index = event.key === "PageDown" ? Math.min(paths.length - 1, from + page) : Math.max(0, from - page);
+        const next = paths[index]!;
+        const moved = applySelection({
+          ordered: paths,
+          selected: this.selected,
+          anchor: this.anchor ?? last ?? next,
+          path: next,
+          shift: event.shiftKey,
+          toggle: false,
+        });
+        this.selected = moved.selected;
+        this.anchor = moved.anchor;
+        this.patchSelection();
+        const row = this.root.querySelector<HTMLElement>(`[data-testid=entry][data-path="${encodeURIComponent(next)}"]`);
+        row?.scrollIntoView({ block: "nearest" });
+        row?.focus({ preventScroll: true });
+      }
+      return;
+    }
+    if (!typing && !this.dialog && !event.ctrlKey && !event.metaKey && event.key === "Enter" && this.selected.length === 1 && !(event.target as HTMLElement | null)?.closest("button, a, [role=menu]")) {
       event.preventDefault();
       this.openNow(this.selected[0]!);
       return;
     }
-    if (!typing && !this.dialog && this.root && (event.ctrlKey || event.metaKey) && event.key.toLowerCase() === "a") {
+    if (!typing && !this.dialog && !event.altKey && this.root && (event.ctrlKey || event.metaKey) && event.key.toLowerCase() === "a") {
       const paths = [...this.root.querySelectorAll<HTMLElement>("[data-testid=entry]")].map((el) => decodeURIComponent(el.dataset.path || ""));
       if (paths.length) {
         event.preventDefault();
@@ -2518,9 +4117,31 @@ export class DriveApp {
       }
       return;
     }
-    if (!typing && !this.dialog && event.key === "F2" && this.selected.length === 1 && this.volume && !this.mainnetBlocked) {
+    if (!typing && !this.dialog && event.key === "F2" && this.volume && !this.mainnetBlocked) {
+      const path = this.selected.length === 1
+        ? this.selected[0]!
+        : this.selected.length === 0 && this.nav === "drive" && this.cwd !== "/" && !isTrashPath(this.cwd)
+          ? this.cwd
+          : "";
+      if (!path) return;
       event.preventDefault();
-      void this.runContext("rename", [...this.selected], this.selected[0]!);
+      void this.runContext("rename", [path], path);
+      return;
+    }
+    if (!typing && !this.dialog && !this.preview && this.root && !event.ctrlKey && !event.metaKey && !event.altKey && !event.shiftKey && event.key.length === 1 && /[a-z0-9]/i.test(event.key)) {
+      const now = Date.now();
+      this.#typed = now - this.#typedAt < 800 ? this.#typed + event.key.toLowerCase() : event.key.toLowerCase();
+      this.#typedAt = now;
+      const rows = [...this.root.querySelectorAll<HTMLElement>("[data-testid=entry]")];
+      const match = rows.find((row) => decodeURIComponent(row.dataset.path || "").split("/").pop()?.toLowerCase().startsWith(this.#typed));
+      const path = match?.dataset.path ? decodeURIComponent(match.dataset.path) : "";
+      if (!path) return;
+      event.preventDefault();
+      this.selected = [path];
+      this.anchor = path;
+      this.patchSelection();
+      match?.scrollIntoView({ block: "nearest" });
+      match?.focus({ preventScroll: true });
       return;
     }
     if (event.key === "Delete" && !typing && this.selected.length && this.volume && !this.mainnetBlocked) {
@@ -2596,16 +4217,22 @@ export class DriveApp {
       await this.adoptPieces(cids, base || "/");
       return;
     }
+    if (this.dialog.mode === "empty-trash") {
+      this.dialog = null;
+      await this.emptyTrash();
+      return;
+    }
     if (this.dialog.mode === "move" && this.dialog.paths) {
       const select = form.querySelector<HTMLSelectElement>("[data-testid=move-dest]");
       const dest = select ? decodeURIComponent(select.value) : (this.dialog.dest ?? "/");
       const paths = this.dialog.paths;
+      writeNamespacedStorage("fifolders:move-dest", dest);
       this.dialog = null;
       await this.movePaths(paths, dest);
     }
   }
 
-  private async copyText(value: string): Promise<void> {
+  private async copyText(value: string, message = "Copied Piece CID"): Promise<void> {
     try {
       await navigator.clipboard.writeText(value);
     } catch {
@@ -2616,8 +4243,98 @@ export class DriveApp {
       document.execCommand("copy");
       area.remove();
     }
-    this.toast("Copied Piece CID");
+    this.toast(message);
     this.render();
+  }
+
+  private armBand(event: PointerEvent): void {
+    if (event.button !== 0 || event.pointerType === "touch" || this.dialog) return;
+    const target = event.target as HTMLElement | null;
+    if (!target?.closest("[data-testid=browser]")) return;
+    if (target.closest("[data-testid=entry], button, a, input, select, textarea, label, [data-menu]")) return;
+    this.#band = { x: event.clientX, y: event.clientY, pointerId: event.pointerId, dragged: false };
+  }
+
+  private moveBand(event: PointerEvent): void {
+    const band = this.#band;
+    if (!band || event.pointerId !== band.pointerId) return;
+    const left = Math.min(band.x, event.clientX);
+    const top = Math.min(band.y, event.clientY);
+    const width = Math.abs(event.clientX - band.x);
+    const height = Math.abs(event.clientY - band.y);
+    if (width < 4 && height < 4) return;
+    band.dragged = true;
+    event.preventDefault();
+    const doc = this.root?.ownerDocument;
+    if (!doc || !this.root) return;
+    let box = this.root.querySelector<HTMLElement>("[data-testid=marquee]");
+    if (!box) {
+      box = doc.createElement("div");
+      box.className = "marquee";
+      box.dataset.testid = "marquee";
+      this.root.append(box);
+    }
+    box.style.left = `${left}px`;
+    box.style.top = `${top}px`;
+    box.style.width = `${width}px`;
+    box.style.height = `${height}px`;
+    this.selectInRect(left, top, width, height, event.shiftKey);
+  }
+
+  private selectInRect(left: number, top: number, width: number, height: number, add: boolean): void {
+    const right = left + width;
+    const bottom = top + height;
+    const hit: string[] = [];
+    for (const node of this.root?.querySelectorAll<HTMLElement>("[data-testid=entry]") ?? []) {
+      const rect = node.getBoundingClientRect();
+      if (rect.right < left || rect.left > right || rect.bottom < top || rect.top > bottom) continue;
+      const path = decodeURIComponent(node.dataset.path ?? "");
+      if (path) hit.push(path);
+    }
+    const base = add ? this.selected : [];
+    this.selected = [...new Set([...base, ...hit])];
+    const last = hit.at(-1);
+    if (last) this.anchor = last;
+    this.paintSelection();
+  }
+
+  private finishBand(event: PointerEvent): void {
+    const band = this.#band;
+    if (!band || event.pointerId !== band.pointerId) return;
+    this.#band = null;
+    if (band.dragged) this.#suppressClick = true;
+    this.root?.querySelector("[data-testid=marquee]")?.remove();
+  }
+
+  private armLongPress(event: PointerEvent): void {
+    this.clearLongPress();
+    if (event.pointerType !== "touch") return;
+    const here = (event.target as HTMLElement | null)?.closest<HTMLElement>("[data-testid=breadcrumb][data-current=true]");
+    if (here) {
+      const x = event.clientX;
+      const y = event.clientY;
+      this.#pressTimer = window.setTimeout(() => {
+        this.#pressTimer = 0;
+        this.#suppressClick = true;
+        this.openCurrentMenu(x, y);
+      }, 500);
+      return;
+    }
+    const entry = (event.target as HTMLElement | null)?.closest<HTMLElement>("[data-testid=entry]");
+    if (!entry?.dataset.path) return;
+    const x = event.clientX;
+    const y = event.clientY;
+    this.#pressTimer = window.setTimeout(() => {
+      this.#pressTimer = 0;
+      this.#suppressClick = true;
+      this.openContextFor(entry, x, y);
+    }, 500);
+  }
+
+  private clearLongPress(): void {
+    if (!this.#pressTimer) return;
+    window.clearTimeout(this.#pressTimer);
+    this.#pressTimer = 0;
   }
 
   private onDragStart(event: DragEvent): void {
@@ -2638,18 +4355,57 @@ export class DriveApp {
     transfer.setData("text/plain", paths.join("\n"));
     transfer.effectAllowed = "move";
     this.dragPaths = paths;
+    this.showDragCount(paths.length, transfer);
+  }
+
+  /** Drive shows how many items are in the drag. */
+  private showDragCount(count: number, transfer: DataTransfer): void {
+    this.clearDragCount();
+    if (count < 2) return;
+    const badge = document.createElement("div");
+    badge.dataset.testid = "drag-count";
+    badge.className = "drag-count";
+    badge.textContent = `${count} items`;
+    document.body.appendChild(badge);
+    transfer.setDragImage(badge, 12, 12);
+  }
+
+  private clearDragCount(): void {
+    this.root?.ownerDocument.querySelector("[data-testid=drag-count]")?.remove();
   }
 
   dragPaths: string[] = [];
+
+  /** A folder row, or a breadcrumb, is a move/upload destination. */
+  private dropTarget(event: DragEvent): string | null {
+    const target = event.target as HTMLElement | null;
+    const entry = target?.closest<HTMLElement>("[data-testid=entry]");
+    if (entry?.dataset.type === "dir" && entry.dataset.path) return decodeURIComponent(entry.dataset.path);
+    const crumb = target?.closest<HTMLElement>("[data-testid=breadcrumb]");
+    if (!crumb?.dataset.path) return null;
+    const path = decodeURIComponent(crumb.dataset.path);
+    if (!path || isTrashPath(path)) return null;
+    return path;
+  }
 
   private onDragOver(event: DragEvent): void {
     if (!event.dataTransfer) return;
     event.preventDefault();
     event.dataTransfer.dropEffect = event.dataTransfer.types.includes("Files") ? "copy" : "move";
     this.root?.querySelector("[data-testid=browser]")?.classList.add("dragover");
-    const entry = (event.target as HTMLElement | null)?.closest<HTMLElement>("[data-testid=entry]");
+    const target = event.target as HTMLElement | null;
+    const entry = target?.closest<HTMLElement>("[data-testid=entry]");
+    const crumb = target?.closest<HTMLElement>("[data-testid=breadcrumb]");
+    const star = target?.closest<HTMLElement>("[data-testid=nav-starred]");
+    const trash = target?.closest<HTMLElement>("[data-testid=nav-trash]");
+    const home = target?.closest<HTMLElement>("[data-testid=nav-drive]");
+    const fromOutside = event.dataTransfer.types.includes("Files");
     this.root?.querySelectorAll("[data-drop=true]").forEach((node) => node.setAttribute("data-drop", "false"));
     if (entry?.dataset.type === "dir" && entry.dataset.path) entry.setAttribute("data-drop", "true");
+    else if (crumb?.dataset.path && !isTrashPath(decodeURIComponent(crumb.dataset.path))) crumb.setAttribute("data-drop", "true");
+    else if (home && !fromOutside) home.setAttribute("data-drop", "true");
+    else if (star && !fromOutside) star.setAttribute("data-drop", "true");
+    else if (trash && !fromOutside) trash.setAttribute("data-drop", "true");
   }
 
   private onDragLeave(event: DragEvent): void {
@@ -2661,12 +4417,64 @@ export class DriveApp {
   private onDrop(event: DragEvent): void {
     event.preventDefault();
     this.root?.querySelector("[data-testid=browser]")?.classList.remove("dragover");
-    const entry = (event.target as HTMLElement | null)?.closest<HTMLElement>("[data-testid=entry]");
-    const droppedOnDir = entry?.dataset.type === "dir" && entry.dataset.path ? decodeURIComponent(entry.dataset.path) : null;
     this.root?.querySelectorAll("[data-drop=true]").forEach((node) => node.setAttribute("data-drop", "false"));
+    const droppedOnDir = this.dropTarget(event);
+    const target = event.target as HTMLElement | null;
+    const star = target?.closest("[data-testid=nav-starred]");
+    const trashNav = target?.closest("[data-testid=nav-trash]");
+    const home = target?.closest("[data-testid=nav-drive]");
     const raw = event.dataTransfer?.getData("application/x-fifolders-paths");
     const internal = raw || this.dragPaths.length ? raw || JSON.stringify(this.dragPaths) : "";
     this.dragPaths = [];
+    if (home && internal) {
+      let paths: string[] = [];
+      try {
+        paths = JSON.parse(internal) as string[];
+      } catch {
+        paths = [];
+      }
+      const restoring = paths.filter((path) => path && isTrashPath(path));
+      const moving = paths.filter((path) => path && !isTrashPath(path));
+      if (restoring.length || moving.length) {
+        void this.enqueue(async () => {
+          if (restoring.length) await this.restorePaths(restoring);
+          if (moving.length) await this.movePaths(moving, "/");
+          if (restoring.length && !moving.length) {
+            this.toast(restoring.length === 1 ? "Restored" : `Restored ${restoring.length}`);
+            this.render();
+          }
+        });
+      } else this.render();
+      return;
+    }
+    if (star && internal) {
+      let paths: string[] = [];
+      try {
+        paths = JSON.parse(internal) as string[];
+      } catch {
+        paths = [];
+      }
+      const adding = paths.filter((path) => path && !isTrashPath(path) && !this.stars.has(path));
+      if (adding.length) {
+        for (const path of adding) this.stars.add(path);
+        this.writeStars();
+        this.toast(adding.length === 1 ? "Added to Starred" : `Added ${adding.length} to Starred`);
+      }
+      this.render();
+      return;
+    }
+    if (trashNav && internal) {
+      let paths: string[] = [];
+      try {
+        paths = JSON.parse(internal) as string[];
+      } catch {
+        paths = [];
+      }
+      const moving = paths.filter((path) => path && !isTrashPath(path));
+      if (moving.length) void this.enqueue(() => this.trashPaths(moving));
+      else this.render();
+      return;
+    }
     if (internal) {
       let paths: string[] = [];
       try {
@@ -2678,12 +4486,18 @@ export class DriveApp {
       if (paths.length) void this.enqueue(() => this.movePaths(paths, dest));
       return;
     }
-    const files = event.dataTransfer?.files;
-    if (files && files.length) {
-      const dest = droppedOnDir ?? this.destDir();
-      const list = [...files];
-      void this.enqueue(() => this.uploadList(list, dest));
-    }
+    const transfer = event.dataTransfer;
+    const dest = droppedOnDir ?? this.destDir();
+    void filesFromDrop(transfer ?? null).then((dropped) => {
+      if (!dropped.length) {
+        if ((transfer?.items.length ?? 0) > 0) {
+          this.toast("Nothing in that drop to upload.");
+          this.render();
+        }
+        return;
+      }
+      void this.enqueue(() => this.uploadList(dropped.map((item) => item.file), dest, dropped.map((item) => item.rel)));
+    });
   }
 
   private captureTransient(): void {
@@ -2702,12 +4516,34 @@ export class DriveApp {
     if (felanumio) this.felanumioUrl = felanumio.value;
     const dialogInput = root.querySelector<HTMLInputElement>("[data-testid=dialog-input]");
     if (dialogInput && this.dialog && this.dialog.mode !== "move") this.dialog.value = dialogInput.value;
+    const note = root.querySelector<HTMLTextAreaElement>("[data-testid=detail-description]");
+    if (note && document.activeElement === note && this.details) this.setDescription(this.details.stat.path, note.value);
   }
 
   readonly #enhancer = new PreviewEnhancer();
 
+  /** Drive puts the open place in the tab: "Docs - Filecoin Drive". */
+  private pageTitle(): string {
+    const query = this.query.trim();
+    const place = query
+      ? "Search"
+      : this.nav === "recent"
+        ? "Recent"
+        : this.nav === "starred"
+          ? "Starred"
+          : this.nav === "trash"
+            ? "Trash"
+            : this.nav === "loose"
+              ? "Loose pieces"
+              : this.cwd && this.cwd !== "/"
+                ? baseName(this.cwd)
+                : "My Folders";
+    return `${place} - Filecoin Drive`;
+  }
+
   private render(): void {
     if (!this.root) return;
+    document.title = this.pageTitle();
     this.captureTransient();
     const focus = captureFocus(this.root);
     let html: string;
@@ -2743,7 +4579,12 @@ export class DriveApp {
     }
     if (this.dialog?.mode !== "move") {
       const input = this.root.querySelector<HTMLInputElement>("[data-testid=dialog-input]");
-      if (input && this.dialog && document.activeElement !== input) input.focus();
+      if (input && this.dialog && document.activeElement !== input) {
+        input.focus();
+        // Drive highlights the name and leaves the extension alone.
+        if (this.dialog.mode === "rename") input.setSelectionRange(0, splitStem(input.value).stem.length);
+        else input.select();
+      }
     }
   }
 
@@ -2928,9 +4769,10 @@ export class DriveApp {
     });
     document.addEventListener("pointerdown", (event) => {
       const target = event.target as HTMLElement | null;
-      if (target?.closest("[data-menu], [data-action=account], [data-action=new-toggle], [data-action=open-datasets]")) return;
-      if (!this.newMenu && !this.accountMenu && !this.context) return;
+      if (target?.closest("[data-menu], [data-action=account], [data-action=new-toggle], [data-action=file-toggle], [data-action=open-datasets]")) return;
+      if (!this.newMenu && !this.fileMenu && !this.accountMenu && !this.context) return;
       this.newMenu = false;
+      this.fileMenu = false;
       this.accountMenu = false;
       this.toolsMenu = false;
       this.context = null;
@@ -2958,12 +4800,20 @@ export class DriveApp {
       window.setTimeout(cleanup, 400);
     });
     document.addEventListener("keydown", (event) => {
+      if (event.key === "Enter" && (event.target as HTMLElement | null)?.closest("input[data-testid=move-new-name]")) {
+        event.preventDefault();
+        void this.addMoveFolder();
+        return;
+      }
       if (event.key !== "Escape") return;
       if (this.controllerExport && !this.controllerExport.busy) this.controllerExport = null;
-      else if (!this.newMenu && !this.accountMenu && !this.context && !this.dialog && !this.preview && !this.costsOpen && !this.drawerOpen) return;
+      else if (!this.newMenu && !this.fileMenu && !this.share && !this.shortcutsOpen && !this.accountMenu && !this.context && !this.dialog && !this.preview && !this.costsOpen && !this.drawerOpen) return;
       this.drawerOpen = false;
       this.costsOpen = false;
       this.newMenu = false;
+      this.fileMenu = false;
+      this.share = null;
+      this.shortcutsOpen = false;
       this.accountMenu = false;
       this.toolsMenu = false;
       this.context = null;
@@ -3318,7 +5168,8 @@ export class DriveApp {
           title: this.dialog.title,
           submit: this.dialog.submit,
           value: this.dialog.value,
-          testid: this.dialog.mode === "move" ? "move-confirm" : "dialog-submit",
+          testid: this.dialog.mode === "move" ? "move-confirm" : this.dialog.mode === "empty-trash" ? "empty-trash-confirm" : "dialog-submit",
+          ...(this.dialog.mode === "empty-trash" ? { bare: true } : {}),
           folders: this.dialog.folders,
           dest: this.dialog.dest,
           ...(this.dialog.note ? { note: this.dialog.note } : {}),
@@ -3439,17 +5290,29 @@ export class DriveApp {
       encrypted: this.encrypted,
       owner: this.owner,
       nav: this.nav,
+      canBack: this.#past.length > 0,
+      canForward: this.#future.length > 0,
       cwdLabel: this.cwd,
       crumbs: breadcrumbs(this.nav, this.nav === "trash" ? this.cwd : this.nav === "drive" ? this.cwd : "/", DEFAULT_VOLUME_LABEL),
       query: this.query,
+      typeFilter: this.typeFilter,
+      modifiedFilter: this.modifiedFilter,
+      locationFilter: this.locationFilter,
       view: this.view,
       sortKey: this.sortKey,
       sortDir: this.sortDir,
+      foldersFirst: this.foldersFirst,
       entries: this.entries,
       selected: this.selected,
+      cut: this.#clipCut ? this.#clip : [],
       stars: this.stars,
+      folderColors: this.folderColors,
       storageUsed: this.storageUsed,
       newMenu: this.newMenu,
+      fileMenu: this.fileMenu,
+      fileActions: this.fileActions(),
+      share: this.share,
+      shortcutsOpen: this.shortcutsOpen,
       accountMenu: this.accountMenu,
       toolsMenu: this.toolsMenu,
       controllerExportAvailable: Boolean(this.onExportController),
@@ -3461,7 +5324,7 @@ export class DriveApp {
             x: this.context.x,
             y: this.context.y,
             trash: this.nav === "trash" || isTrashPath(this.context.target),
-            directory: target?.type === "dir",
+            directory: target?.type === "dir" || this.context.target === this.cwd,
             starred: this.context.paths.every((path) => this.stars.has(path)),
             title: this.context.title || (this.context.paths.length > 1 ? `${this.context.paths.length} items` : baseName(this.context.target)),
             ...(this.context.items ? { items: this.context.items } : {}),
@@ -3476,6 +5339,7 @@ export class DriveApp {
         finished: this.downloads.finished,
       },
       preview: this.preview,
+      ...this.previewEnds(),
       uploads: this.uploads,
       uploadsOpen: this.uploadsOpen,
       offline: this.offline,
@@ -3838,6 +5702,11 @@ function sameBytes(a: Uint8Array, b: Uint8Array): boolean {
   if (a.byteLength !== b.byteLength) return false;
   for (let i = 0; i < a.byteLength; i += 1) if (a[i] !== b[i]) return false;
   return true;
+}
+
+function placeLabel(path: string): string {
+  const parts = path.split("/").filter(Boolean);
+  return ["My Folders", ...parts].join(" / ");
 }
 
 function remap(path: string, from: string, to: string): string {

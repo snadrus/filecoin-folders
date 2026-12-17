@@ -9,6 +9,9 @@ import {
   formatBytes,
   isTrashPath,
   meterPercent,
+  itemCountLabel,
+  statusCount,
+  recentGroup,
   sortStats,
   uniqueName,
 } from "../src/model.js";
@@ -72,5 +75,36 @@ describe("model", () => {
     expect(copyName("notes.txt")).toBe("notes (copy).txt");
     const taken = new Set(["notes (copy).txt"]);
     expect(uniqueName("notes (copy).txt", taken)).toBe("notes (copy) (1).txt");
+  });
+
+  it("sorts by last opened, newest first, with folders still first", () => {
+    const entries = [stat("a.txt", "file"), stat("b.txt", "file"), stat("Docs", "dir")];
+    const opened = new Map<string, number>([["/b.txt", 20], ["/a.txt", 10]]);
+    const sorted = sortStats(entries, "opened", -1, true, (path) => opened.get(path) ?? 0);
+    expect(sorted.map((entry) => entry.name)).toEqual(["Docs", "b.txt", "a.txt"]);
+  });
+
+  it("sorts names with numbers the way people count", () => {
+    const sorted = sortStats([stat("file10.txt", "file"), stat("file2.txt", "file"), stat("file1.txt", "file")], "name", 1, true);
+    expect(sorted.map((entry) => entry.name)).toEqual(["file1.txt", "file2.txt", "file10.txt"]);
+  });
+
+  it("counts folders and files the way Drive does", () => {
+    expect(itemCountLabel([])).toBe("");
+    expect(itemCountLabel([{ type: "file" }])).toBe("1 file");
+    expect(itemCountLabel([{ type: "dir" }, { type: "file" }, { type: "file" }])).toBe("1 folder, 2 files");
+    expect(statusCount([{ type: "file" }], "note")).toBe("1 result");
+    expect(statusCount([{ type: "file" }, { type: "dir" }], "note")).toBe("2 results");
+    expect(statusCount([], "note")).toBe("");
+    expect(statusCount([{ type: "file" }], "  ")).toBe("1 file");
+  });
+
+  it("groups recent files the way Drive does", () => {
+    const now = Date.parse("2026-12-17T15:00:00");
+    expect(recentGroup(now, now)).toBe("Today");
+    expect(recentGroup(now - 24 * 60 * 60 * 1000, now)).toBe("Yesterday");
+    expect(recentGroup(now - 3 * 24 * 60 * 60 * 1000, now)).toBe("Earlier this week");
+    expect(recentGroup(now - 20 * 24 * 60 * 60 * 1000, now)).toBe("Earlier this month");
+    expect(recentGroup(now - 40 * 24 * 60 * 60 * 1000, now)).toBe("Older");
   });
 });

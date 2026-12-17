@@ -2,7 +2,7 @@ import type { Stat } from "fil-folders";
 
 export type NavId = "drive" | "recent" | "starred" | "trash" | "loose";
 export type ViewMode = "list" | "grid";
-export type SortKey = "name" | "owner" | "mtime" | "size";
+export type SortKey = "name" | "owner" | "mtime" | "size" | "opened";
 export type FelKind = "felarumi" | "felanumio";
 
 export const TRASH_PATH = "/.trash";
@@ -13,6 +13,39 @@ export function parentPath(path: string): string {
   const trimmed = path.endsWith("/") && path.length > 1 ? path.slice(0, -1) : path;
   const index = trimmed.lastIndexOf("/");
   return index <= 0 ? "/" : trimmed.slice(0, index);
+}
+
+/** Drive's Recent view groups files by when they changed. */
+export function recentGroup(mtime: number, now = Date.now()): string {
+  const start = new Date(now);
+  start.setHours(0, 0, 0, 0);
+  const today = start.getTime();
+  const day = 24 * 60 * 60 * 1000;
+  if (mtime >= today) return "Today";
+  if (mtime >= today - day) return "Yesterday";
+  if (mtime >= today - 6 * day) return "Earlier this week";
+  if (mtime >= today - 30 * day) return "Earlier this month";
+  return "Older";
+}
+
+/** Drive's status line: "2 folders, 3 files". Empty when the folder is empty. */
+export function itemCountLabel(entries: readonly { type: string }[]): string {
+  const folders = entries.filter((entry) => entry.type === "dir").length;
+  const files = entries.length - folders;
+  const parts: string[] = [];
+  if (folders === 1) parts.push("1 folder");
+  else if (folders) parts.push(`${folders} folders`);
+  if (files === 1) parts.push("1 file");
+  else if (files) parts.push(`${files} files`);
+  return parts.join(", ");
+}
+
+/** A search says "2 results". An ordinary folder still counts folders and files. */
+export function statusCount(entries: readonly { type: string }[], query = ""): string {
+  if (!query.trim()) return itemCountLabel(entries);
+  if (entries.length === 1) return "1 result";
+  if (entries.length) return `${entries.length} results`;
+  return "";
 }
 
 export function baseName(path: string): string {
@@ -26,6 +59,98 @@ export function matchesQuery(entry: { name: string; path: string }, query: strin
   const needle = query.trim().toLowerCase();
   if (!needle) return true;
   return entry.name.toLowerCase().includes(needle) || entry.path.toLowerCase().includes(needle);
+}
+
+/** Search type chips, in the order they appear. Empty is "Any type". */
+export const TYPE_FILTERS = ["", "folder", "document", "spreadsheet", "image", "pdf"] as const;
+export type TypeFilter = (typeof TYPE_FILTERS)[number];
+
+const TYPE_LABEL: Record<TypeFilter, string> = {
+  "": "Any type",
+  folder: "Folders",
+  document: "Documents",
+  spreadsheet: "Spreadsheets",
+  image: "Images",
+  pdf: "PDFs",
+};
+
+export function typeFilterLabel(filter: TypeFilter): string {
+  return TYPE_LABEL[filter];
+}
+
+export function matchesType(entry: { name: string; type: string; mime?: string }, filter: TypeFilter): boolean {
+  if (!filter) return true;
+  const name = entry.name.toLowerCase();
+  const mime = (entry.mime ?? "").toLowerCase();
+  if (filter === "folder") return entry.type === "dir";
+  if (entry.type === "dir") return false;
+  if (filter === "pdf") return mime === "application/pdf" || name.endsWith(".pdf");
+  if (filter === "image") return mime.startsWith("image/") || /\.(png|jpe?g|gif|webp|svg)$/.test(name);
+  if (filter === "spreadsheet") return felKind(entry.name) === "felanumio" || name.endsWith(".csv");
+  return felKind(entry.name) === "felarumi" || mime.startsWith("text/") || name.endsWith(".md") || name.endsWith(".txt");
+}
+
+/** Search modified chips. Empty is "Any time". */
+export const MODIFIED_FILTERS = ["", "today", "week", "month"] as const;
+export type ModifiedFilter = (typeof MODIFIED_FILTERS)[number];
+
+const MODIFIED_LABEL: Record<ModifiedFilter, string> = {
+  "": "Any time",
+  today: "Today",
+  week: "Last 7 days",
+  month: "Last 30 days",
+};
+
+export function modifiedFilterLabel(filter: ModifiedFilter): string {
+  return MODIFIED_LABEL[filter];
+}
+
+/** Search location chips. Empty is the whole set of folders. */
+export const LOCATION_FILTERS = ["", "folder"] as const;
+export type LocationFilter = (typeof LOCATION_FILTERS)[number];
+
+const LOCATION_LABEL: Record<LocationFilter, string> = {
+  "": "Anywhere",
+  folder: "This folder",
+};
+
+export function locationFilterLabel(filter: LocationFilter): string {
+  return LOCATION_LABEL[filter];
+}
+
+/** "This folder" keeps the open folder and what is inside it. */
+export function matchesLocation(path: string, cwd: string, filter: LocationFilter): boolean {
+  if (filter !== "folder") return true;
+  const base = !cwd || cwd === "/" ? "" : cwd.replace(/\/$/, "");
+  if (!base) return true;
+  return path === base || path.startsWith(`${base}/`);
+}
+
+export function matchesModified(mtime: number, filter: ModifiedFilter, now = Date.now()): boolean {
+  if (!filter) return true;
+  const when = mtime < 10_000_000_000 ? mtime * 1000 : mtime;
+  if (filter === "today") {
+    const start = new Date(now);
+    start.setHours(0, 0, 0, 0);
+    return when >= start.getTime();
+  }
+  const window = filter === "week" ? 7 : 30;
+  return when >= now - window * 24 * 60 * 60 * 1000;
+}
+
+/** Folder icon colors, in the order the menu shows them. */
+export const FOLDER_COLORS: { id: string; hex: string; label: string }[] = [
+  { id: "yellow", hex: "#f9ab00", label: "Yellow" },
+  { id: "orange", hex: "#e37400", label: "Orange" },
+  { id: "red", hex: "#d93025", label: "Red" },
+  { id: "purple", hex: "#a142f4", label: "Purple" },
+  { id: "blue", hex: "#1a73e8", label: "Blue" },
+  { id: "green", hex: "#188038", label: "Green" },
+  { id: "gray", hex: "#5f6368", label: "Gray" },
+];
+
+export function folderColorHex(id: string): string {
+  return FOLDER_COLORS.find((color) => color.id === id)?.hex ?? "";
 }
 
 export function joinPath(dir: string, name: string): string {
@@ -159,14 +284,21 @@ export function applySelection(options: {
   return { selected: [path], anchor: path };
 }
 
-export function sortStats(entries: readonly Stat[], key: SortKey, dir: 1 | -1, foldersFirst: boolean): Stat[] {
+export function sortStats(
+  entries: readonly Stat[],
+  key: SortKey,
+  dir: 1 | -1,
+  foldersFirst: boolean,
+  openedAt: (path: string) => number = () => 0,
+): Stat[] {
   return [...entries].sort((a, b) => {
     if (foldersFirst && a.type !== b.type) return a.type === "dir" ? -1 : 1;
     let cmp = 0;
-    if (key === "name") cmp = a.name.localeCompare(b.name, undefined, { sensitivity: "base" });
+    if (key === "name") cmp = a.name.localeCompare(b.name, undefined, { sensitivity: "base", numeric: true });
     else if (key === "size") cmp = toNumber(a.size) - toNumber(b.size);
     else if (key === "mtime") cmp = toNumber(a.mtime) - toNumber(b.mtime);
-    if (cmp === 0) cmp = a.name.localeCompare(b.name, undefined, { sensitivity: "base" });
+    else if (key === "opened") cmp = openedAt(a.path) - openedAt(b.path);
+    if (cmp === 0) cmp = a.name.localeCompare(b.name, undefined, { sensitivity: "base", numeric: true });
     return cmp * dir;
   });
 }
