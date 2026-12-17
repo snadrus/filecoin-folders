@@ -2863,7 +2863,7 @@ if (action === "empty-trash") {
         return;
       }
       // Reads never wait behind the write queue (a pending wallet setup or save can hold it for minutes).
-      if (action === "versions" || action === "details" || action === "download" || action === "share" || action === "open-tab") this.runRead(() => this.runContext(action, paths, targetPath));
+      if (action === "versions" || action === "details" || action === "download" || action === "share" || action === "open-tab" || action === "copy-name") this.runRead(() => this.runContext(action, paths, targetPath));
       else void this.enqueue(() => this.runContext(action, paths, targetPath));
       return;
     }
@@ -3066,7 +3066,7 @@ if (action === "empty-trash") {
       this.render();
       return;
     }
-    if (action === "versions" || action === "details" || action === "download" || action === "share" || action === "open-tab") {
+    if (action === "versions" || action === "details" || action === "download" || action === "share" || action === "open-tab" || action === "copy-name") {
       this.runRead(() => this.runContext(action, paths, target));
       return;
     }
@@ -3085,6 +3085,11 @@ if (action === "empty-trash") {
     }
     if (action === "move") return this.openMove(paths);
     if (action === "copy") return this.makeCopies(paths);
+    if (action === "copy-name") {
+      const names = (paths.length ? paths : [target]).map((path) => baseName(path)).filter(Boolean);
+      if (names.length) await this.copyText(names.join("\n"), names.length === 1 ? "Name copied" : "Names copied");
+      return;
+    }
     if (action === "star") {
       this.toggleStar(paths);
       return;
