@@ -835,6 +835,7 @@ const SHORTCUTS: [string, string][] = [
   ["Open", "Enter"],
   ["Open in a new tab", "Ctrl+Enter"],
   ["Preview", "P or Ctrl+Alt+P"],
+  ["Print", "Ctrl+P"],
   ["Zoom an image", "+ or −"],
   ["Previous or next file", "← → while previewing"],
   ["Rename", "F2"],
