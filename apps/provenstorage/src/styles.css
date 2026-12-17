@@ -270,8 +270,10 @@ button.where:hover, .where-link:hover { text-decoration: underline; }
 .empty-state .empty-hint { color: var(--muted); max-width: 420px; margin: 0; line-height: 1.5; }
 .empty-state .empty-stats { display: block; font-size: 12px; color: var(--muted); margin-top: 2px; }
 .empty-state .empty-icon { font-size: 64px; width: auto; color: #c4c7c5; }
-.empty-state .empty-upload { margin-top: 20px; display: inline-flex; align-items: center; gap: 8px; }
-.empty-state .empty-upload .material-symbols-outlined { font-size: 20px; }
+.empty-actions { display: flex; flex-wrap: wrap; justify-content: center; gap: 8px; margin-top: 20px; max-width: 100%; }
+.empty-state .empty-upload, .empty-state .empty-new { margin-top: 0; display: inline-flex; align-items: center; gap: 8px; min-height: 40px; }
+.empty-state .empty-new { border: 1px solid var(--line); border-radius: 999px; padding: 0 16px; }
+.empty-state .empty-upload .material-symbols-outlined, .empty-state .empty-new .material-symbols-outlined { font-size: 20px; }
 .banner { background: var(--banner); border-radius: 8px; padding: 10px 12px; }
 .session-banner { display: flex; align-items: center; justify-content: space-between; gap: 12px; margin: 8px 16px 0; }
 .session-banner.expired { background: #fde8e6; }
