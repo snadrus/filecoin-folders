@@ -388,6 +388,7 @@ button.where:hover, .where-link:hover { text-decoration: underline; }
 .balances { display: flex; gap: 16px; margin: 0; font-weight: 500; }
 .status.ok { color: var(--ok); margin: 0; }
 .download-queue { position: fixed; left: 16px; bottom: 16px; width: min(360px, calc(100% - 32px)); background: var(--surface); border: 1px solid var(--line); border-radius: 12px; padding: 12px; box-shadow: var(--shadow); z-index: 5; }
+.uploads .download-queue { position: static; width: auto; border: 0; border-radius: 0; padding: 4px 14px 10px; box-shadow: none; background: transparent; }
 .download-queue ul { list-style: none; margin: 8px 0 0; padding: 0; }
 .qr svg { width: 160px; height: 160px; }
 .details a { display: block; margin-top: 4px; color: var(--accent-dark); word-break: break-all; }
