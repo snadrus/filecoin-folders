@@ -3571,6 +3571,11 @@ if (action === "empty-trash") {
       this.runRead(() => this.showDetails(this.selected[0]!));
       return true;
     }
+    if (chord === "v" && key === "a") {
+      this.txlogOpen = !this.txlogOpen;
+      this.render();
+      return true;
+    }
     return true;
   }
 
