@@ -186,6 +186,8 @@ export interface ViewModel {
   cwdLabel: string;
   crumbs: { label: string; path: string }[];
   query: string;
+  /** Path to a snippet from inside the file, for the current search. */
+  contentSnippets?: Record<string, string>;
   /** Search type chip. Ignored until there is a query. */
   typeFilter?: TypeFilter;
   /** Search modified chip. Ignored until there is a query. */
@@ -1148,7 +1150,9 @@ function renderEntry(entry: Stat, model: ViewModel, index = 0): string {
   const whereButton = (className: string, testid: string) =>
     `<button type="button" class="${className}" data-testid="${testid}" data-action="open-where" data-path="${encodeURIComponent(parentPath(entry.path))}" aria-label="Show this folder">${highlightName(where, model.query)}</button>`;
   const whereHtml = where ? whereButton("where", "entry-where") : "";
-  const name = `${icon}<span class="name">${highlightName(entry.name, model.query)}</span>${whereHtml}${adopted}${badge}${star}`;
+  const snippet = model.query.trim() ? model.contentSnippets?.[entry.path] : "";
+  const snippetHtml = snippet ? `<span class="content-hit" data-testid="content-hit">${highlightName(snippet, model.query)}</span>` : "";
+  const name = `${icon}<span class="name">${highlightName(entry.name, model.query)}</span>${snippetHtml}${whereHtml}${adopted}${badge}${star}`;
   const located = where ? ` · ${whereButton("where-link", "entry-where-line")}` : "";
   const body =
     model.view === "grid"
