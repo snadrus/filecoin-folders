@@ -95,6 +95,7 @@ import { privateFolderShareMaker, privateShareMaker } from "./private/share-hook
 import { rememberSelf, renderApp, setDatasetVisibilityChoice, type ActivityRow, type DialogState, type PreviewState, type UploadRow, type ViewModel } from "./view.js";
 import { buildPreview, htmlRenderUrl, revokePreview as revokePreviewUrls } from "./preview/build.js";
 import { saveBytes } from "./preview/download.js";
+import { zipStore } from "./zip-store.js";
 import { DEFAULT_CONTROLLER_EXPIRY_ID, downloadControllerBundle, expirySecondsFor, type LimitedControllerBundle } from "./limited-controller.js";
 import { PreviewEnhancer } from "./preview/enhance.js";
 
@@ -1654,6 +1655,53 @@ export class DriveApp {
     this.render();
   }
 
+  private async downloadPaths(paths: string[]): Promise<void> {
+    const volume = this.viewVolume();
+    if (!volume || !paths.length) return;
+    if (paths.length === 1) {
+      const only = await volume.stat(paths[0]!);
+      if (only.type === "file") return this.downloadPath(paths[0]!);
+    }
+    const files: { name: string; bytes: Uint8Array; cid: string }[] = [];
+    for (const path of paths) files.push(...(await this.gatherForZip(path, "")));
+    if (!files.length) {
+      this.toast("Nothing here to download.");
+      this.render();
+      return;
+    }
+    const name = paths.length === 1 ? `${baseName(paths[0]!) || "folder"}.zip` : "files.zip";
+    this.downloads.scope = this.scopeKey();
+    this.downloads.enqueue({
+      id: `zip:${paths.join("|")}`,
+      name,
+      cid: files.find((file) => file.cid)?.cid || "zip",
+      run: async (stage) => {
+        stage("Preparing zip");
+        saveBytes(zipStore(files.map(({ name: fileName, bytes }) => ({ name: fileName, bytes }))), name, "application/zip");
+      },
+    });
+    await this.downloads.idle;
+  }
+
+  private async gatherForZip(path: string, parent: string): Promise<{ name: string; bytes: Uint8Array; cid: string }[]> {
+    const volume = this.viewVolume();
+    if (!volume) return [];
+    const stat = await volume.stat(path);
+    if (this.removalScheduled(stat)) return [];
+    const rel = parent ? `${parent}/${stat.name}` : stat.name;
+    if (stat.type === "file") return [{ name: rel, bytes: await volume.get(path), cid: stat.pieceCid || stat.ipfs || "" }];
+    let children: Stat[] = [];
+    try {
+      children = await volume.ls(path);
+    } catch (error) {
+      if (!(error instanceof NotFoundError)) throw error;
+      return [];
+    }
+    const out: { name: string; bytes: Uint8Array; cid: string }[] = [];
+    for (const child of children) out.push(...(await this.gatherForZip(child.path, rel)));
+    return out;
+  }
+
   private async downloadPath(path: string): Promise<void> {
     const volume = this.viewVolume();
     if (!volume) return;
@@ -2416,7 +2464,7 @@ if (action === "empty-trash") {
     if (action === "open") return this.openPath(target);
     if (action === "open-tab") return this.openInNewTab(target);
     if (action === "share") return this.openShare(target);
-    if (action === "download") return this.downloadPath(target);
+    if (action === "download") return this.downloadPaths(paths.length ? paths : [target]);
     if (action === "rename") {
       this.dialog = { mode: "rename", title: "Rename", submit: "Rename", value: baseName(target), path: target };
       this.render();
