@@ -1040,6 +1040,26 @@ function sortHead(key: SortKey, label: string, model: ViewModel): string {
   return `<button type="button" class="cell head-cell" role="columnheader" data-testid="sort-${key}" data-action="sort" data-sort="${key}" aria-sort="${model.sortKey === key ? (model.sortDir < 0 ? "descending" : "ascending") : "none"}">${label}${arrow}</button>`;
 }
 
+/** Marks the search text inside a file name. The query is matched without regard to case. */
+function highlightName(name: string, query: string): string {
+  const needle = query.trim().toLowerCase();
+  if (!needle) return escapeHtml(name);
+  const lower = name.toLowerCase();
+  let out = "";
+  let i = 0;
+  while (i < name.length) {
+    const at = lower.indexOf(needle, i);
+    if (at < 0) {
+      out += escapeHtml(name.slice(i));
+      break;
+    }
+    out += escapeHtml(name.slice(i, at));
+    out += `<mark class="hit" data-testid="search-hit">${escapeHtml(name.slice(at, at + needle.length))}</mark>`;
+    i = at + needle.length;
+  }
+  return out;
+}
+
 function renderEntry(entry: Stat, model: ViewModel, index = 0): string {
   const selected = model.selected.includes(entry.path);
   // Roving tabindex: Tab reaches the file list once (the last-selected row, else the first row); ↑/↓ move within it.
@@ -1058,7 +1078,7 @@ function renderEntry(entry: Stat, model: ViewModel, index = 0): string {
   const whereButton = (className: string, testid: boolean) =>
     `<button type="button" class="${className}" ${testid ? `data-testid="entry-where"` : ""} data-action="open-where" data-path="${encodeURIComponent(parentPath(entry.path))}" aria-label="Show this folder">${escapeHtml(where)}</button>`;
   const whereHtml = where ? whereButton("where", true) : "";
-  const name = `${icon}<span class="name">${escapeHtml(entry.name)}</span>${whereHtml}${adopted}${badge}${star}`;
+  const name = `${icon}<span class="name">${highlightName(entry.name, model.query)}</span>${whereHtml}${adopted}${badge}${star}`;
   const located = where ? ` · ${whereButton("where-link", false)}` : "";
   const body =
     model.view === "grid"
