@@ -152,6 +152,9 @@ button:disabled { cursor: default; opacity: 0.45; }
 .browser { flex: 1; min-width: 0; display: flex; flex-direction: column; padding: 8px 16px 24px; position: relative; }
 .browser.dragover { outline: 2px dashed var(--accent); outline-offset: -8px; }
 .toolbar { display: flex; align-items: center; justify-content: space-between; gap: 12px; min-height: 48px; }
+.folder-colors { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; padding: 8px 12px 4px; }
+.menu .folder-colors button { width: 28px; height: 28px; min-height: 28px; padding: 0; border-radius: 50%; border: 2px solid #fff; box-shadow: inset 0 0 0 1px var(--line); }
+.menu .folder-colors .color-clear { width: auto; height: 28px; min-height: 28px; padding: 0 8px; border-radius: 999px; box-shadow: none; font-size: 12px; }
 .type-chips { display: flex; gap: 6px; overflow-x: auto; max-width: 100%; padding: 0 0 8px; }
 .type-chips button { flex: 0 0 auto; height: 32px; padding: 0 12px; border-radius: 999px; border: 1px solid var(--line); background: transparent; }
 .type-chips button[aria-pressed="true"] { background: var(--accent, #1a73e8); color: #fff; border-color: transparent; }
@@ -442,6 +445,9 @@ button:disabled { cursor: default; opacity: 0.45; }
     z-index: 61; animation: sheet-up 0.16s ease-out;
   }
   .menu.floating[data-menu="context"] button, .menu.anchored[data-menu="new"] button, .menu.file-menu button { min-height: 52px; padding: 0 24px; font-size: 15px; gap: 20px; }
+  .menu.floating .folder-colors { flex-wrap: nowrap; overflow-x: auto; max-width: 100%; }
+  .menu.floating .folder-colors button { width: 36px; height: 36px; min-height: 36px; padding: 0; font-size: 0; }
+  .menu.floating .folder-colors .color-clear { width: auto; min-height: 36px; padding: 0 10px; font-size: 13px; }
   .tools button.file-menu-button { width: 44px; height: 44px; padding: 0; justify-content: center; }
   .file-menu-label { position: absolute; width: 1px; height: 1px; padding: 0; margin: -1px; overflow: hidden; clip: rect(0, 0, 0, 0); white-space: nowrap; border: 0; }
   .sheet-title { display: block; padding: 12px 24px 10px; font-weight: 500; color: var(--muted); border-bottom: 1px solid var(--line); margin-bottom: 4px; white-space: normal; overflow-wrap: anywhere; }

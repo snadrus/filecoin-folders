@@ -46,6 +46,7 @@ import {
   breadcrumbs,
   copyName,
   defaultSortDir,
+  folderColorHex,
   felKind,
   type FelKind,
   guessMime,
@@ -796,6 +797,7 @@ export class DriveApp {
     readNamespacedStorage(starBase);
     readNamespacedStorage(originBase);
     this.stars = new Set(readJson<string[]>(this.starKey()) ?? []);
+    this.folderColors = readJson<Record<string, string>>(this.colorKey()) ?? {};
     this.origins = readJson<Record<string, string>>(this.originKey()) ?? {};
     if (this.owner) {
       const saved = loadSavedView(this.owner, this.volumeName);
@@ -828,12 +830,27 @@ export class DriveApp {
     return namespacedStorageKey(`fifolders:stars:${this.owner.toLowerCase()}:${this.volumeName}`);
   }
 
+  private colorKey(): string {
+    return namespacedStorageKey(`fifolders:folder-colors:${this.owner.toLowerCase()}:${this.volumeName}`);
+  }
+
   private originKey(): string {
     return namespacedStorageKey(`fifolders:trash-origins:${this.owner.toLowerCase()}:${this.volumeName}`);
   }
 
   private writeStars(): void {
     localStorage.setItem(this.starKey(), JSON.stringify([...this.stars]));
+  }
+
+  folderColors: Record<string, string> = {};
+
+  private writeColors(): void {
+    const kept: Record<string, string> = {};
+    for (const [path, id] of Object.entries(this.folderColors)) {
+      if (folderColorHex(id)) kept[path] = id;
+    }
+    this.folderColors = kept;
+    localStorage.setItem(this.colorKey(), JSON.stringify(kept));
   }
 
   private writeOrigins(): void {
@@ -1562,9 +1579,13 @@ export class DriveApp {
       for (const star of [...this.stars]) {
         if (star === path || star.startsWith(`${path}/`)) this.stars.delete(star);
       }
+      for (const key of Object.keys(this.folderColors)) {
+        if (key === path || key.startsWith(`${path}/`)) delete this.folderColors[key];
+      }
     }
     this.writeOrigins();
     this.writeStars();
+    this.writeColors();
     this.selected = [];
     this.render();
   }
@@ -1591,6 +1612,14 @@ export class DriveApp {
     for (const star of this.stars) next.add(remap(star, from, to));
     this.stars = next;
     this.writeStars();
+    this.moveColorPrefix(from, to);
+  }
+
+  private moveColorPrefix(from: string, to: string): void {
+    const next: Record<string, string> = {};
+    for (const [path, color] of Object.entries(this.folderColors)) next[remap(path, from, to)] = color;
+    this.folderColors = next;
+    this.writeColors();
   }
 
   private mapOrigins(from: string, to: string): void {
@@ -2362,6 +2391,16 @@ if (action === "empty-trash") {
     }
     if (this.fileMenu && target.closest("[data-menu=file]") && action) {
       this.runFileAction(action);
+      return;
+    }
+    if (this.context && action === "folder-color") {
+      const id = actionEl?.dataset.color ?? "";
+      const path = this.context.target;
+      if (folderColorHex(id)) this.folderColors[path] = id;
+      else delete this.folderColors[path];
+      this.writeColors();
+      this.context = null;
+      this.render();
       return;
     }
     if (this.context && action) {
@@ -3884,6 +3923,7 @@ if (action === "empty-trash") {
       entries: this.entries,
       selected: this.selected,
       stars: this.stars,
+      folderColors: this.folderColors,
       storageUsed: this.storageUsed,
       newMenu: this.newMenu,
       fileMenu: this.fileMenu,

@@ -57,6 +57,21 @@ export function matchesType(entry: { name: string; type: string; mime?: string }
   return felKind(entry.name) === "felarumi" || mime.startsWith("text/") || name.endsWith(".md") || name.endsWith(".txt");
 }
 
+/** Folder icon colors, in the order the menu shows them. */
+export const FOLDER_COLORS: { id: string; hex: string; label: string }[] = [
+  { id: "yellow", hex: "#f9ab00", label: "Yellow" },
+  { id: "orange", hex: "#e37400", label: "Orange" },
+  { id: "red", hex: "#d93025", label: "Red" },
+  { id: "purple", hex: "#a142f4", label: "Purple" },
+  { id: "blue", hex: "#1a73e8", label: "Blue" },
+  { id: "green", hex: "#188038", label: "Green" },
+  { id: "gray", hex: "#5f6368", label: "Gray" },
+];
+
+export function folderColorHex(id: string): string {
+  return FOLDER_COLORS.find((color) => color.id === id)?.hex ?? "";
+}
+
 export function joinPath(dir: string, name: string): string {
   const clean = name.replace(/^\/+/, "").replace(/\/+$/, "");
   if (!clean) return dir || "/";
