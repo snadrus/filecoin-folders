@@ -351,9 +351,8 @@ function renderScreen(model: ViewModel): string {
     ${model.dialog ? renderDialog(model.dialog) : ""}
     ${model.preview ? renderPreview(model.preview, Boolean(model.previewPrev), Boolean(model.previewNext)) : ""}
     ${renderToasts(model.toasts)}
-    ${renderUploads(model.uploads, model.uploadsOpen ?? null)}
+    ${renderUploads(model)}
     ${model.offline ? `<div class="offline-chip" data-testid="offline-chip" role="status">You're offline. You can browse what's loaded; reconnect to upload or save changes.</div>` : ""}
-    ${renderDownloads(model)}
   </div>`;
 }
 
@@ -1373,9 +1372,8 @@ function renderDetails(details: ViewModel["details"] & object, owner: string, st
   </aside>`;
 }
 
-function renderDownloads(model: ViewModel): string {
+function downloadRows(model: ViewModel): string {
   const queue = model.downloads;
-  if (!queue.active && !queue.pending.length && !queue.error && !queue.finished.length) return "";
   const active = queue.active
     ? `<p data-testid="download-active">${escapeHtml(queue.active.name)} · ${escapeHtml(queue.active.stage)}</p>`
     : "";
@@ -1387,7 +1385,7 @@ function renderDownloads(model: ViewModel): string {
     )
     .join("");
   const error = queue.error ? `<p class="error" data-testid="download-error">${escapeHtml(queue.error)}</p>` : "";
-  return `<section class="download-queue" data-testid="download-queue">${active}${finished}${error}<ul>${pending}</ul></section>`;
+  return `${active}${finished}${error}<ul>${pending}</ul>`;
 }
 
 function renderDialog(dialog: DialogState): string {
@@ -1596,31 +1594,43 @@ function renderToasts(toasts: ToastRow[]): string {
     .join("")}</div>`;
 }
 
-function renderUploads(uploads: UploadRow[], open: boolean | null): string {
-  if (!uploads.length) return "";
+function renderUploads(model: ViewModel): string {
+  const uploads = model.uploads;
+  const queue = model.downloads;
+  const hasDownloads = Boolean(queue.active || queue.pending.length || queue.error || queue.finished.length);
+  if (!uploads.length && !hasDownloads) return "";
   const active = uploads.some((item) => item.status === "uploading");
   const failed = uploads.filter((item) => item.status === "error").length;
   const done = uploads.filter((item) => item.status === "done").length;
   const waiting = uploads.filter((item) => item.status === "waiting").length;
+  const downloaded = queue.finished.length;
   const title = active
     ? `Uploading ${uploads.filter((item) => item.status === "uploading").length}`
-    : waiting
-      ? `${waiting} upload${waiting === 1 ? "" : "s"} waiting for wallet setup`
-      : failed
-      ? `${failed} upload${failed === 1 ? "" : "s"} failed`
-      : `${done} upload${done === 1 ? "" : "s"} complete`;
-  const expanded = open ?? (active || waiting > 0 || failed > 0);
-  const toggle = `<button type="button" data-action="toggle-uploads" data-testid="toggle-uploads" aria-expanded="${expanded}" aria-label="${expanded ? "Collapse" : "Expand"} uploads"><span class="material-symbols-outlined" aria-hidden="true">${expanded ? "expand_more" : "expand_less"}</span></button>`;
-  return `<section class="uploads" data-testid="upload-panel" data-collapsed="${expanded ? "false" : "true"}">
-    <header><span data-testid="upload-title">${title}</span><span class="upload-actions">${toggle}<button type="button" data-action="dismiss-uploads" aria-label="Close uploads">×</button></span></header>
-    ${!expanded ? "" : uploads
-      .map(
-        (item) => `<div class="upload-row" data-status="${item.status}">
+    : queue.active
+      ? `Downloading ${queue.active.name}`
+      : waiting
+        ? `${waiting} upload${waiting === 1 ? "" : "s"} waiting for wallet setup`
+        : failed
+          ? `${failed} upload${failed === 1 ? "" : "s"} failed`
+          : queue.error
+            ? "A download failed"
+            : [done ? `${done} upload${done === 1 ? "" : "s"} complete` : "", downloaded ? `${downloaded} download${downloaded === 1 ? "" : "s"} complete` : ""].filter(Boolean).join(", ") || "Transfers";
+  const expanded = (model.uploadsOpen ?? null) ?? (active || waiting > 0 || failed > 0 || Boolean(queue.active) || queue.pending.length > 0 || Boolean(queue.error));
+  const toggle = `<button type="button" data-action="toggle-uploads" data-testid="toggle-uploads" aria-expanded="${expanded}" aria-label="${expanded ? "Collapse" : "Expand"} transfers"><span class="material-symbols-outlined" aria-hidden="true">${expanded ? "expand_more" : "expand_less"}</span></button>`;
+  const uploadRows = !expanded
+    ? ""
+    : uploads
+        .map(
+          (item) => `<div class="upload-row" data-status="${item.status}">
           <span>${escapeHtml(item.name)}</span>${item.status === "waiting" ? `<span class="note" data-testid="upload-waiting">Waiting for wallet setup</span>` : item.status === "uploading" ? `<span class="note" data-testid="upload-note">Saving to Filecoin, about a minute. Keep this page open.</span>` : ""}
           <progress value="${item.progress}" max="100"></progress>
         </div>`,
-      )
-      .join("")}
+        )
+        .join("");
+  const downloads = hasDownloads ? `<div class="download-queue" data-testid="download-queue">${expanded ? downloadRows(model) : ""}</div>` : "";
+  return `<section class="uploads" data-testid="upload-panel" data-collapsed="${expanded ? "false" : "true"}">
+    <header><span data-testid="upload-title">${title}</span><span class="upload-actions">${toggle}<button type="button" data-action="dismiss-uploads" aria-label="Close transfers">×</button></span></header>
+    ${uploadRows}${downloads}
   </section>`;
 }
 

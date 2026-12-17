@@ -2927,6 +2927,8 @@ if (action === "empty-trash") {
     }
     if (action === "dismiss-uploads") {
       this.uploads = [];
+      this.downloads.finished = [];
+      this.downloads.error = null;
       this.render();
       return;
     }
