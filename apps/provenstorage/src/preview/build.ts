@@ -1,4 +1,5 @@
 import { classifyFile, downloadType, safeFileName, TEXT_PREVIEW_LIMIT, type PreviewKind, type ViewerKind } from "./classify.js";
+import type { DiffLine } from "./diff.js";
 import { pdfPageCount } from "./pdf-pages.js";
 
 export interface PreviewData {
@@ -20,6 +21,8 @@ export interface PreviewData {
   pdfPages?: number;
   /** 1-based page shown in the PDF preview. */
   pdfPage?: number;
+  /** Line comparison of an older version against the current one. */
+  diff?: DiffLine[];
   /** Every Blob URL to revoke when the preview closes. */
   urls?: string[];
 }

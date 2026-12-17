@@ -103,6 +103,7 @@ import { sharePageUrl } from "./share/share-page.js";
 import { privateFolderShareMaker, privateShareMaker } from "./private/share-hook.js";
 import { rememberSelf, renderApp, setDatasetVisibilityChoice, type ActivityRow, type DialogState, type PreviewState, type UploadRow, type ViewModel } from "./view.js";
 import { buildPreview, htmlRenderUrl, revokePreview as revokePreviewUrls } from "./preview/build.js";
+import { lineDiff, looksBinary } from "./preview/diff.js";
 import { filesFromDrop } from "./drop-files.js";
 import { saveBytes } from "./preview/download.js";
 import { zipStore } from "./zip-store.js";
@@ -3346,7 +3347,7 @@ if (action === "empty-trash") {
     if (!real) return;
     const name = baseName(path);
     const doc = this.root?.ownerDocument ?? document;
-    const idle = { download: async () => undefined, restore: async () => undefined, preview: async () => undefined };
+    const idle = { download: async () => undefined, restore: async () => undefined, preview: async () => undefined, compare: async () => undefined };
     // Reading history walks committed roots on Filecoin and can take a while: open at once with a loading row.
     showVersions(doc, name, null, idle);
     const open = () => doc.querySelector("[data-testid=versions-dialog]") !== null;
@@ -3371,6 +3372,18 @@ if (action === "empty-trash") {
         preview: async (index) => {
           const bytes = await real.getAt(history[index]!.pieceCid, path);
           this.preview = buildPreview(name, guessMime(name, ""), bytes);
+          this.render();
+        },
+        compare: async (index) => {
+          const older = await real.getAt(history[index]!.pieceCid, path);
+          const current = await real.getAt(history[0]!.pieceCid, path);
+          if (looksBinary(older) || looksBinary(current)) {
+            this.toast("This file can't be compared as text.");
+            this.render();
+            return;
+          }
+          const decode = (bytes: Uint8Array) => new TextDecoder().decode(bytes);
+          this.preview = { name, kind: "text", diff: lineDiff(decode(older), decode(current)) };
           this.render();
         },
         restore: async (index) => {
