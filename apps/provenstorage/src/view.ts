@@ -688,6 +688,7 @@ function renderNav(model: ViewModel): string {
       ${navItem("recent", "schedule", "Recent", model.nav)}
       ${navItem("starred", "star", "Starred", model.nav)}
       ${navItem("loose", "inventory_2", "Loose pieces", model.nav)}
+      ${navItem("storage", "database", "Storage", model.nav)}
       ${navItem("trash", "delete", "Trash", model.nav)}
     </nav>
     ${txlog}
@@ -1102,7 +1103,10 @@ function renderEntry(entry: Stat, model: ViewModel, index = 0): string {
   const adopted = entry.type === "file" && entry.format === "unixfs"
     ? `<span class="badge fcdrive-badge" data-testid="adopted-badge" title="Referenced from a Filecoin Drive piece; stored unencrypted">Filecoin Drive · plaintext</span>`
     : "";
-  const where = model.nav === "recent" || model.nav === "starred" || model.query.trim() ? locationOf(entry.path) : "";
+  const where = model.nav === "recent" || model.nav === "starred" || model.nav === "storage" || model.query.trim() ? locationOf(entry.path) : "";
+  const trashQuick = model.nav === "storage" && entry.type === "file"
+    ? `<button type="button" class="row-trash" data-action="storage-trash" data-testid="storage-trash" aria-label="Move ${escapeHtml(entry.name)} to trash"><span class="material-symbols-outlined" aria-hidden="true">delete</span></button>`
+    : "";
   const whereButton = (className: string, testid: string) =>
     `<button type="button" class="${className}" data-testid="${testid}" data-action="open-where" data-path="${encodeURIComponent(parentPath(entry.path))}" aria-label="Show this folder">${highlightName(where, model.query)}</button>`;
   const whereHtml = where ? whereButton("where", "entry-where") : "";
@@ -1112,7 +1116,7 @@ function renderEntry(entry: Stat, model: ViewModel, index = 0): string {
     model.view === "grid"
       ? name
       : `<span class="cell name-cell">${name}</span><span class="cell meta-line">${escapeHtml(formatWhen(entry.mtime))}${entry.type === "dir" ? "" : ` · ${escapeHtml(formatBytes(entry.size))}`}${located}</span><span class="cell mtime">${escapeHtml(formatWhen(entry.mtime))}</span><span class="cell size">${entry.type === "dir" ? "—" : escapeHtml(formatBytes(entry.size))}</span>`;
-  const more = `<button type="button" class="row-more" data-action="row-more" data-testid="row-more" aria-label="More actions for ${escapeHtml(entry.name)}"><span class="material-symbols-outlined" aria-hidden="true">more_vert</span></button>`;
+  const more = `${trashQuick}<button type="button" class="row-more" data-action="row-more" data-testid="row-more" aria-label="More actions for ${escapeHtml(entry.name)}"><span class="material-symbols-outlined" aria-hidden="true">more_vert</span></button>`;
   const inner = model.view === "grid" ? `<div class="grid-cell" role="gridcell">${body}${more}</div>` : `${body}${more}`;
   return `<div class="entry ${model.view}" role="row" data-testid="entry" tabindex="${focusTarget ? 0 : -1}" aria-selected="${selected ? "true" : "false"}" aria-label="${escapeHtml(entry.name)}" data-path="${encodeURIComponent(entry.path)}" data-type="${entry.type}" data-kind="${kind}" data-selected="${selected ? "true" : "false"}" data-drop="${drop}" data-cut="${cut}" data-saving="${badge ? "true" : "false"}" draggable="true">${inner}</div>`;
 }
@@ -1211,6 +1215,7 @@ function renderEmpty(model: ViewModel): string {
     trash: ["delete", "Items you remove stay here until you delete them forever."],
     starred: ["star", "Star files to find them here quickly."],
     recent: ["schedule", "Files you open or change show up here."],
+    storage: ["database", "Files are listed with the largest first. Move one to trash to free space."],
   };
   // The first thing a new visitor does is upload: one click here instead of New, then Upload files.
   const firstUpload = model.nav === "drive" && !model.query.trim() && !model.mainnetBlocked;
@@ -1228,6 +1233,7 @@ function emptyCopy(model: ViewModel): string {
   if (model.nav === "starred") return "No starred items";
   if (model.nav === "recent") return "Nothing recent";
   if (model.nav === "loose") return model.looseSummary ? `No loose pieces (${model.looseSummary})` : "No loose pieces";
+  if (model.nav === "storage") return "No files yet";
   return "This folder is empty";
 }
 

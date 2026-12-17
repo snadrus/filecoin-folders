@@ -254,7 +254,9 @@ button.where:hover, .where-link:hover { text-decoration: underline; }
 .file-icon { color: var(--muted); }
 .fel-icon { width: 24px; height: 24px; vertical-align: middle; }
 .star { color: var(--accent); font-size: 18px; margin-left: 6px; }
-.row-star { display: inline-grid; place-items: center; width: 28px; height: 28px; margin-left: 2px; border-radius: 50%; color: var(--muted); flex: none; padding: 0; }
+.row-star, .row-trash { display: inline-grid; place-items: center; width: 28px; height: 28px; margin-left: 2px; border-radius: 50%; color: var(--muted); flex: none; padding: 0; }
+.row-trash { color: var(--muted); }
+.row-trash:hover { color: var(--danger, #b3261e); background: var(--hover); }
 .row-star[aria-pressed="true"] { color: var(--accent); }
 .row-star .star { margin-left: 0; color: inherit; font-size: 18px; }
 .cell { color: var(--muted); }

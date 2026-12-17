@@ -927,7 +927,7 @@ export class DriveApp {
     if (this.owner) {
       const saved = loadSavedView(this.owner, this.volumeName);
       if (saved) {
-        if (saved.nav === "drive" || saved.nav === "recent" || saved.nav === "starred" || saved.nav === "trash" || saved.nav === "loose") {
+        if (saved.nav === "drive" || saved.nav === "recent" || saved.nav === "starred" || saved.nav === "trash" || saved.nav === "loose" || saved.nav === "storage") {
           this.nav = saved.nav;
         }
         if (saved.cwd) this.cwd = saved.cwd;
@@ -1055,6 +1055,11 @@ export class DriveApp {
       const files = (await this.walk("/")).filter((entry) => entry.type === "file" && !isTrashPath(entry.path));
       files.sort((a, b) => b.mtime - a.mtime || a.name.localeCompare(b.name));
       return this.filterQuery(files).slice(0, 40);
+    }
+    if (this.nav === "storage") {
+      const files = (await this.walk("/")).filter((entry) => entry.type === "file" && !isTrashPath(entry.path));
+      files.sort((a, b) => b.size - a.size || a.name.localeCompare(b.name, undefined, { numeric: true, sensitivity: "base" }));
+      return this.filterQuery(files);
     }
     if (this.nav === "starred") {
       const items = (await this.walk("/")).filter((entry) => this.stars.has(entry.path) && !isTrashPath(entry.path));
@@ -2482,6 +2487,13 @@ export class DriveApp {
       if (!path) return;
       const nav = isTrashPath(path) ? "trash" : "drive";
       void this.enqueue(() => this.showPlace({ nav, cwd: path }));
+      return;
+    }
+    if (action === "storage-trash") {
+      const row = actionEl?.closest<HTMLElement>("[data-testid=entry]");
+      const path = row?.dataset.path ? decodeURIComponent(row.dataset.path) : "";
+      if (!path || isTrashPath(path)) return;
+      void this.enqueue(() => this.trashPaths([path]));
       return;
     }
     if (action === "row-star") {
@@ -4630,6 +4642,8 @@ if (action === "empty-trash") {
             ? "Trash"
             : this.nav === "loose"
               ? "Loose pieces"
+              : this.nav === "storage"
+                ? "Storage"
               : this.cwd && this.cwd !== "/"
                 ? baseName(this.cwd)
                 : "My Folders";

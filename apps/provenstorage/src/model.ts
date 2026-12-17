@@ -1,6 +1,6 @@
 import type { Stat } from "fil-folders";
 
-export type NavId = "drive" | "recent" | "starred" | "trash" | "loose";
+export type NavId = "drive" | "recent" | "starred" | "trash" | "loose" | "storage";
 export type ViewMode = "list" | "grid";
 export type SortKey = "name" | "owner" | "mtime" | "size" | "opened";
 export type FelKind = "felarumi" | "felanumio";
@@ -239,6 +239,7 @@ export function breadcrumbs(nav: NavId, cwd: string, rootLabel = "My Folders"): 
   if (nav === "recent") return [{ label: "Recent", path: "" }];
   if (nav === "starred") return [{ label: "Starred", path: "" }];
   if (nav === "loose") return [{ label: "Loose pieces", path: "" }];
+  if (nav === "storage") return [{ label: "Storage", path: "" }];
   if (nav === "trash") {
     const crumbs = [{ label: "Trash", path: TRASH_PATH }];
     if (cwd === TRASH_PATH || !cwd.startsWith(`${TRASH_PATH}/`)) return crumbs;
