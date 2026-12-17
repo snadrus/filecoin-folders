@@ -1592,6 +1592,8 @@ export class DriveApp {
       ops.push({ op: "cp", from: path, to: joinPath(parent, name) });
     }
     await this.stage(ops);
+    this.selectVisible(ops.flatMap((op) => (op.op === "cp" ? [op.to] : [])));
+    this.render();
   }
 
   #clip: string[] = [];
@@ -1641,6 +1643,7 @@ export class DriveApp {
     }
     if (!ops.some((op) => op.op === "cp")) return;
     await this.stage(ops);
+    this.selectVisible(ops.flatMap((op) => (op.op === "cp" ? [op.to] : [])));
     this.render();
   }
 
