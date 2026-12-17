@@ -821,6 +821,7 @@ const SHORTCUTS: [string, string][] = [
   ["Share", "Ctrl+Alt+A"],
   ["Move to trash", "Delete or #"],
   ["Move selection", "↑ ↓, and ← → in grid"],
+  ["Move without selecting", "Ctrl+↑ ↓"],
   ["First or last file", "Home / End"],
   ["Page up or down", "Page Up / Page Down"],
   ["Toggle selection", "Space"],
