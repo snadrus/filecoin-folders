@@ -66,6 +66,8 @@ export interface PreviewState extends PreviewData {
   loading?: boolean;
   /** Image scale. 1 fits the preview. */
   zoom?: number;
+  /** Clockwise quarter-turns, in degrees. */
+  rotation?: number;
 }
 
 export interface DialogState {
@@ -1439,12 +1441,15 @@ function renderPreview(preview: PreviewState, prev: boolean, next: boolean): str
   else if (preview.unavailable) body = `<div class="unavailable" data-testid="preview-unavailable" role="alert"><p><strong>This file is unavailable right now.</strong> Its storage providers didn't answer. Your file is still recorded on chain.</p><button type="button" class="primary" data-action="retry-open" data-path="${escapeHtml(preview.unavailable)}" data-testid="retry-open">Retry</button></div>`;
   else body = previewBodyHtml(preview);
   const zoom = preview.zoom ?? 1;
+  const rotation = preview.rotation ?? 0;
   const image = preview.kind === "image" && !preview.loading && !preview.unavailable;
-  if (image && zoom > 1) {
-    body = body.replace("<img ", `<img style="width:${Math.round(zoom * 100)}%;max-width:none;height:auto;max-height:none" `);
+  if (image && (zoom > 1 || rotation)) {
+    const width = zoom > 1 ? `width:${Math.round(zoom * 100)}%;max-width:none;height:auto;max-height:none;` : "";
+    const turn = rotation ? `transform:rotate(${rotation}deg);` : "";
+    body = body.replace("<img ", `<img style="${width}${turn}" `);
   }
   const zoomButtons = image
-    ? `<button type="button" data-action="preview-zoom" data-dir="out" data-testid="preview-zoom-out" aria-label="Zoom out" ${zoom <= 1 ? "disabled" : ""}><span class="material-symbols-outlined" aria-hidden="true">remove</span></button><button type="button" data-action="preview-zoom" data-dir="in" data-testid="preview-zoom-in" aria-label="Zoom in" ${zoom >= 3 ? "disabled" : ""}><span class="material-symbols-outlined" aria-hidden="true">add</span></button>`
+    ? `<button type="button" data-action="preview-zoom" data-dir="out" data-testid="preview-zoom-out" aria-label="Zoom out" ${zoom <= 1 ? "disabled" : ""}><span class="material-symbols-outlined" aria-hidden="true">remove</span></button><button type="button" data-action="preview-zoom" data-dir="in" data-testid="preview-zoom-in" aria-label="Zoom in" ${zoom >= 3 ? "disabled" : ""}><span class="material-symbols-outlined" aria-hidden="true">add</span></button><button type="button" data-action="preview-rotate" data-testid="preview-rotate" aria-label="Rotate"><span class="material-symbols-outlined" aria-hidden="true">rotate_right</span></button>`
     : "";
   const step = (action: string, testid: string, label: string, icon: string, enabled: boolean) =>
     `<button type="button" class="preview-step" data-action="${action}" data-testid="${testid}" aria-label="${label}" ${enabled ? "" : "disabled"}><span class="material-symbols-outlined" aria-hidden="true">${icon}</span></button>`;
