@@ -189,6 +189,8 @@ export interface ViewModel {
   owner: string;
   nav: NavId;
   sharedLinks?: SharedLink[];
+  /** Paths that open another file or folder. */
+  shortcutPaths?: string[];
   canBack?: boolean;
   canForward?: boolean;
   cwdLabel: string;
@@ -812,6 +814,13 @@ function renderNewMenu(): string {
     <button type="button" data-action="upload-camera"><span class="material-symbols-outlined" aria-hidden="true">photo_camera</span> Camera</button>
     <button type="button" data-action="new-felarumi">${felarumiSvg()} ProvenPen document</button>
     <button type="button" data-action="new-felanumio">${felanumioSvg()} ProvenGrid spreadsheet</button>
+    <div class="sheet-title">From a template</div>
+    <button type="button" data-action="new-template" data-template="meeting">Meeting notes</button>
+    <button type="button" data-action="new-template" data-template="proposal">Project proposal</button>
+    <button type="button" data-action="new-template" data-template="pen-blank">Blank document</button>
+    <button type="button" data-action="new-template" data-template="budget">Budget</button>
+    <button type="button" data-action="new-template" data-template="tasks">Task tracker</button>
+    <button type="button" data-action="new-template" data-template="grid-blank">Blank spreadsheet</button>
   </div>`;
 }
 
@@ -834,6 +843,7 @@ function renderFileMenu(actions: FileActions | undefined): string {
     ${item("rename", "edit", "Rename", none && !nested)}
     ${item("move", "drive_file_move", "Move to", none && !nested)}
     ${item("copy", "content_copy", "Make a copy", none && !nested)}
+    ${item("add-shortcut", "shortcut", "Add shortcut", none && !nested)}
     ${item("copy-name", "content_copy", "Copy name", none && !nested)}
     ${item("copy-path", "folder", "Copy path", none && !nested)}
     ${item("star", "star", a.starred ? "Unstar" : "Star", none && !nested)}
@@ -1219,7 +1229,8 @@ function renderEntry(entry: Stat, model: ViewModel, index = 0): string {
   const snippet = needle ? model.contentSnippets?.[entry.path] : "";
   const snippetHtml = snippet ? `<span class="content-hit" data-testid="content-hit">${highlightName(snippet, needle)}</span>` : "";
   const offlineBadge = model.offlinePaths?.includes(entry.path) ? `<span class="offline-badge" data-testid="offline-badge">Offline</span>` : "";
-  const name = `${icon}<span class="name">${highlightName(entry.name, model.query)}</span>${offlineBadge}${snippetHtml}${whereHtml}${adopted}${badge}${star}`;
+  const shortcut = model.shortcutPaths?.includes(entry.path) ? `<span class="shortcut-badge" data-testid="shortcut-badge">Shortcut</span>` : "";
+  const name = `${icon}<span class="name">${highlightName(entry.name, model.query)}</span>${offlineBadge}${shortcut}${snippetHtml}${whereHtml}${adopted}${badge}${star}`;
   const located = where ? ` · ${whereButton("where-link", "entry-where-line")}` : "";
   const body =
     model.view === "grid"
@@ -1380,6 +1391,7 @@ function renderContext(context: ContextState): string {
     ${item("rename", "edit", "Rename")}
     ${item("move", "drive_file_move", "Move to")}
     ${item("copy", "content_copy", "Make a copy")}
+    ${item("add-shortcut", "shortcut", "Add shortcut")}
     ${item("copy-name", "content_copy", "Copy name")}
     ${item("copy-path", "folder", "Copy path")}
     ${item("star", "star", context.starred ? "Unstar" : "Star")}
