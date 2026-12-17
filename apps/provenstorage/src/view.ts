@@ -663,6 +663,7 @@ function renderNav(model: ViewModel): string {
     <div class="storage storage-open ${runway.low ? "low" : ""}" data-testid="storage-runway" data-action="show-costs" role="button" tabindex="0" title="What it costs">
       <p class="runway-headline" data-testid="runway-headline">${runwayHtml(runway.headline, runway.datasetLabel)}</p>
       ${runway.detail ? `<p class="runway-detail" data-testid="runway-detail">${runwayHtml(runway.detail, runway.datasetLabel)}</p>` : ""}
+      <p class="storage-used" data-testid="storage-used">${escapeHtml(formatBytes(model.storageUsed))} stored</p>
       <p class="processing-fees" data-testid="processing-fees">Processing fees apply</p>
       ${runway.showAdd ? `<button type="button" class="primary slim" data-action="add-funds" data-testid="add-funds">Add funds</button>` : ""}
     </div>
