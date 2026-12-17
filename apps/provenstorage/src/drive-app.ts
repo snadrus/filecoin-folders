@@ -1589,6 +1589,7 @@ export class DriveApp {
     if (!trimmed) return;
     const next = joinPath(parentPath(path), trimmed);
     if (next === path) return;
+    this.retargetPlace(path, next);
     await this.stage([{ op: "mv", from: path, to: next }]);
     remapFelTargets(path, next);
     this.moveStarPrefix(path, next);
@@ -1723,6 +1724,15 @@ export class DriveApp {
     if (planned.length) void this.enqueue(() => this.reverseMoves(planned));
   }
 
+  /** Keeps the open folder and Back/Forward pointed at a path after it is renamed or moved. */
+  private retargetPlace(from: string, to: string): void {
+    const shift = (cwd: string) => remap(cwd, from, to);
+    if (this.cwd === from || this.cwd.startsWith(`${from}/`)) this.cwd = shift(this.cwd);
+    this.#past = this.#past.map((place) => ({ ...place, cwd: shift(place.cwd) }));
+    this.#future = this.#future.map((place) => ({ ...place, cwd: shift(place.cwd) }));
+    if (this.#left) this.#left = { ...this.#left, cwd: shift(this.#left.cwd) };
+  }
+
   /** Puts a move back where it came from. A name that is taken again gets a unique name. */
   private async reverseMoves(planned: { from: string; to: string }[]): Promise<void> {
     const view = await this.editingVolume();
@@ -1741,6 +1751,7 @@ export class DriveApp {
       }
       ops.push({ op: "mv", from: move.to, to: dest });
       done.push({ from: move.to, to: dest });
+      this.retargetPlace(move.to, dest);
     }
     await this.stage(ops);
     for (const move of done) {
@@ -3737,9 +3748,15 @@ if (action === "empty-trash") {
       }
       return;
     }
-    if (!typing && !this.dialog && event.key === "F2" && this.selected.length === 1 && this.volume && !this.mainnetBlocked) {
+    if (!typing && !this.dialog && event.key === "F2" && this.volume && !this.mainnetBlocked) {
+      const path = this.selected.length === 1
+        ? this.selected[0]!
+        : this.selected.length === 0 && this.nav === "drive" && this.cwd !== "/" && !isTrashPath(this.cwd)
+          ? this.cwd
+          : "";
+      if (!path) return;
       event.preventDefault();
-      void this.runContext("rename", [...this.selected], this.selected[0]!);
+      void this.runContext("rename", [path], path);
       return;
     }
     if (!typing && !this.dialog && !this.preview && this.root && !event.ctrlKey && !event.metaKey && !event.altKey && !event.shiftKey && event.key.length === 1 && /[a-z0-9]/i.test(event.key)) {
