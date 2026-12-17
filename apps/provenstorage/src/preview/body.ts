@@ -1,4 +1,5 @@
 import type { PreviewData } from "./build.js";
+import { isJsonName, isMarkdownName, prettyJson, renderMarkdown } from "./rich-text.js";
 
 function esc(text: string): string {
   return text.replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" })[c]!);
@@ -18,6 +19,8 @@ export function previewBodyHtml(p: PreviewData): string {
   if (p.kind === "audio" && p.url) {
     return `<div class="audio-preview"><span class="material-symbols-outlined audio-art" aria-hidden="true">music_note</span><audio controls preload="metadata" data-testid="preview-audio" aria-label="${name}" src="${p.url}"></audio></div>`;
   }
+  if (p.kind === "text" && isMarkdownName(p.name)) return `${note}<div class="markdown" data-testid="preview-markdown">${renderMarkdown(p.text ?? "")}</div>`;
+  if (p.kind === "text" && isJsonName(p.name)) return `${note}<pre data-testid="preview-json">${esc(prettyJson(p.text ?? ""))}</pre>`;
   if (p.kind === "text") return `${note}<pre data-testid="preview-text">${esc(p.text ?? "")}</pre>`;
   if (p.kind === "html") {
     if (p.renderUrl) {
