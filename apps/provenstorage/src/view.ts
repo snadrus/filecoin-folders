@@ -171,6 +171,8 @@ export interface ViewModel {
   fileActions?: FileActions;
   /** Share dialog. A link anyone can copy. No per-person roles. */
   share?: { name: string; url: string; note: string } | null;
+  /** Keyboard shortcut list (Ctrl+/). */
+  shortcutsOpen?: boolean;
   accountMenu: boolean;
   toolsMenu?: boolean;
   /** Export LimitedController confirm dialog (null = closed). */
@@ -299,6 +301,7 @@ function renderScreen(model: ViewModel): string {
     ${model.accountMenu ? renderAccount(model) : ""}
     ${model.context ? renderContext(model.context) : ""}
     ${model.share ? renderShare(model.share) : ""}
+    ${model.shortcutsOpen ? renderShortcuts() : ""}
     ${model.dialog ? renderDialog(model.dialog) : ""}
     ${model.preview ? renderPreview(model.preview) : ""}
     ${renderToasts(model.toasts)}
@@ -755,6 +758,49 @@ function renderShare(share: { name: string; url: string; note: string }): string
       ${link}
       <div class="dialog-actions">
         <button type="button" class="primary" data-action="close-share">Close</button>
+      </div>
+    </div>
+  </div>`;
+}
+
+const SHORTCUTS: [string, string][] = [
+  ["Search", "/"],
+  ["Find", "Ctrl+F"],
+  ["Keyboard shortcuts", "Ctrl+/"],
+  ["Share", "Ctrl+Alt+A"],
+  ["Move to trash", "Delete or #"],
+  ["Move selection", "↑ ↓, and ← → in grid"],
+  ["Toggle selection", "Space"],
+  ["Select all", "Ctrl+A"],
+  ["Open", "Enter"],
+  ["Open in a new tab", "Ctrl+Enter"],
+  ["Preview", "P"],
+  ["Rename", "F2"],
+  ["Star", "S"],
+  ["Move to", "Ctrl+Alt+M"],
+  ["Details", "I"],
+  ["List or grid", "V"],
+  ["New menu", "Alt+N"],
+  ["New folder", "Alt+C, then F"],
+  ["ProvenPen document", "Alt+C, then T"],
+  ["ProvenGrid spreadsheet", "Alt+C, then S"],
+  ["Upload file", "Alt+C, then U"],
+  ["Upload folder", "Alt+C, then I"],
+  ["Go to navigation", "Alt+G, then N"],
+  ["Undo move to trash", "Ctrl+Z"],
+];
+
+function renderShortcuts(): string {
+  const rows = SHORTCUTS.map(
+    ([label, keys]) => `<div>${escapeHtml(label)}</div><kbd>${escapeHtml(keys)}</kbd>`,
+  ).join("");
+  return `<div class="backdrop" data-testid="shortcuts-dialog">
+    <div class="dialog shortcuts-dialog" role="dialog" aria-modal="true" aria-label="Keyboard shortcuts">
+      <h2>Keyboard shortcuts</h2>
+      <p class="note">On a Mac, Command replaces Ctrl and Option replaces Alt.</p>
+      <div class="shortcut-list">${rows}</div>
+      <div class="dialog-actions">
+        <button type="button" class="primary" data-action="close-shortcuts">Close</button>
       </div>
     </div>
   </div>`;
