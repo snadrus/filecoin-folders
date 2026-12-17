@@ -2853,6 +2853,17 @@ if (action === "empty-trash") {
       else void panel.requestFullscreen();
       return;
     }
+    if (action === "playback-rate") {
+      const chosen = actionEl?.dataset.rate ?? "";
+      const rate = Number(chosen);
+      const media = this.root?.querySelector<HTMLMediaElement>("audio[data-testid=preview-audio], video[data-testid=preview-video]");
+      if (!media || !Number.isFinite(rate) || rate <= 0) return;
+      media.playbackRate = rate;
+      actionEl?.closest("[data-testid=rate-bar]")?.querySelectorAll<HTMLButtonElement>("[data-action=playback-rate]").forEach((button) => {
+        button.setAttribute("aria-pressed", button.dataset.rate === chosen ? "true" : "false");
+      });
+      return;
+    }
     if (action === "pdf-prev" || action === "pdf-next") {
       const preview = this.preview;
       if (!preview || preview.kind !== "pdf" || !preview.pdfPages) return;

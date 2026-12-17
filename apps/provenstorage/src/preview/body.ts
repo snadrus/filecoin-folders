@@ -7,6 +7,12 @@ function esc(text: string): string {
 
 const VIEWER_LABEL: Record<string, string> = { stl: "3D viewer", obj: "3D viewer", glb: "3D viewer", "3mf": "3D viewer", csv: "table", tsv: "table" };
 
+function rateButtons(): string {
+  return `<div class="rate-bar" data-testid="rate-bar" role="toolbar" aria-label="Playback speed">${[0.5, 1, 1.5, 2]
+    .map((rate) => `<button type="button" data-action="playback-rate" data-rate="${rate}" data-testid="rate-${String(rate).replace(".", "")}" aria-pressed="${rate === 1 ? "true" : "false"}">${rate}×</button>`)
+    .join("")}</div>`;
+}
+
 /** Body of the preview dialog for a loaded file. Plain strings; lazy viewers fill `[data-viewer-slot]` afterwards. */
 export function previewBodyHtml(p: PreviewData): string {
   const name = esc(p.name);
@@ -30,9 +36,9 @@ export function previewBodyHtml(p: PreviewData): string {
       : "";
     return `<iframe title="${name}" data-testid="preview-pdf" src="${src}"></iframe>${nav}<p class="preview-note">Can't see the PDF? <a href="${p.url}" target="_blank" rel="noreferrer" data-testid="preview-pdf-open">Open it in a new tab</a> or download it.</p>`;
   }
-  if (p.kind === "video" && p.url) return `<video controls playsinline preload="metadata" data-testid="preview-video" src="${p.url}"></video>`;
+  if (p.kind === "video" && p.url) return `<video controls playsinline preload="metadata" data-testid="preview-video" src="${p.url}"></video>${rateButtons()}`;
   if (p.kind === "audio" && p.url) {
-    return `<div class="audio-preview"><span class="material-symbols-outlined audio-art" aria-hidden="true">music_note</span><audio controls preload="metadata" data-testid="preview-audio" aria-label="${name}" src="${p.url}"></audio></div>`;
+    return `<div class="audio-preview"><span class="material-symbols-outlined audio-art" aria-hidden="true">music_note</span><audio controls preload="metadata" data-testid="preview-audio" aria-label="${name}" src="${p.url}"></audio>${rateButtons()}</div>`;
   }
   if (p.kind === "text" && isMarkdownName(p.name)) return `${note}<div class="markdown" data-testid="preview-markdown">${renderMarkdown(p.text ?? "")}</div>`;
   if (p.kind === "text" && isJsonName(p.name)) return `${note}<pre data-testid="preview-json">${esc(prettyJson(p.text ?? ""))}</pre>`;
