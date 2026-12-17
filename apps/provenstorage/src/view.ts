@@ -784,6 +784,7 @@ function renderFileMenu(actions: FileActions | undefined): string {
     ${item("move", "drive_file_move", "Move to", none && !nested)}
     ${item("copy", "content_copy", "Make a copy", none && !nested)}
     ${item("copy-name", "content_copy", "Copy name", none && !nested)}
+    ${item("copy-path", "folder", "Copy path", none && !nested)}
     ${item("star", "star", a.starred ? "Unstar" : "Star", none && !nested)}
     ${item("trash", "delete", "Move to trash", none && !nested)}
     ${a.directory ? "" : item("versions", "history", "Manage versions", none)}
@@ -1176,7 +1177,7 @@ function renderContext(context: ContextState): string {
     return `<div class="menu floating" data-menu="context" data-testid="context-menu" style="left:${context.x}px;top:${context.y}px">${title}${body}</div>`;
   }
   const trashItems = context.trash
-    ? `${item("restore", "restore_from_trash", "Restore")}${item("delete-forever", "delete_forever", "Delete forever")}${item("copy-name", "content_copy", "Copy name")}`
+    ? `${item("restore", "restore_from_trash", "Restore")}${item("delete-forever", "delete_forever", "Delete forever")}${item("copy-name", "content_copy", "Copy name")}${item("copy-path", "folder", "Copy path")}`
     : `${item("trash", "delete", "Move to trash")}`;
   if (context.trash) {
     // Like Drive's Trash: only restore, delete forever, or look at it.
@@ -1194,6 +1195,7 @@ function renderContext(context: ContextState): string {
     ${item("move", "drive_file_move", "Move to")}
     ${item("copy", "content_copy", "Make a copy")}
     ${item("copy-name", "content_copy", "Copy name")}
+    ${item("copy-path", "folder", "Copy path")}
     ${item("star", "star", context.starred ? "Unstar" : "Star")}
     ${trashItems}
     ${context.directory ? "" : item("versions", "history", "Manage versions")}
