@@ -132,7 +132,7 @@ export interface ControllerExportState {
 }
 
 interface DialogModel {
-  mode: "new-folder" | "rename" | "move" | "new-felarumi" | "new-felanumio" | "adopt";
+  mode: "new-folder" | "rename" | "move" | "new-felarumi" | "new-felanumio" | "adopt" | "empty-trash";
   note?: string;
   title: string;
   submit: string;
@@ -1564,6 +1564,23 @@ export class DriveApp {
     this.render();
   }
 
+  /** Deletes every top-level item in trash, including folders and what is inside them. */
+  private async emptyTrash(): Promise<void> {
+    const view = await this.editingVolume();
+    let names: string[] = [];
+    try {
+      names = (await view.ls(TRASH_PATH)).map((item) => item.name);
+    } catch (error) {
+      if (!(error instanceof NotFoundError)) throw error;
+    }
+    const paths = names.map((name) => `${TRASH_PATH}/${name}`);
+    if (!paths.length) return;
+    await this.deleteForever(paths);
+    this.cwd = TRASH_PATH;
+    this.toast("Trash emptied");
+    this.render();
+  }
+
   private moveStarPrefix(from: string, to: string): void {
     const next = new Set<string>();
     for (const star of this.stars) next.add(remap(star, from, to));
@@ -2111,6 +2128,17 @@ export class DriveApp {
         this.selected = [];
         await this.refresh();
       });
+      return;
+    }
+    if (action === "empty-trash") {
+      this.dialog = {
+        mode: "empty-trash",
+        title: "Empty trash?",
+        submit: "Empty trash",
+        value: "",
+        note: "Everything in trash will be deleted forever.",
+      };
+      this.render();
       return;
     }
     if (action === "view-list" || action === "view-grid") {
@@ -2934,6 +2962,11 @@ export class DriveApp {
       await this.adoptPieces(cids, base || "/");
       return;
     }
+    if (this.dialog.mode === "empty-trash") {
+      this.dialog = null;
+      await this.emptyTrash();
+      return;
+    }
     if (this.dialog.mode === "move" && this.dialog.paths) {
       const select = form.querySelector<HTMLSelectElement>("[data-testid=move-dest]");
       const dest = select ? decodeURIComponent(select.value) : (this.dialog.dest ?? "/");
@@ -3660,7 +3693,8 @@ export class DriveApp {
           title: this.dialog.title,
           submit: this.dialog.submit,
           value: this.dialog.value,
-          testid: this.dialog.mode === "move" ? "move-confirm" : "dialog-submit",
+          testid: this.dialog.mode === "move" ? "move-confirm" : this.dialog.mode === "empty-trash" ? "empty-trash-confirm" : "dialog-submit",
+          ...(this.dialog.mode === "empty-trash" ? { bare: true } : {}),
           folders: this.dialog.folders,
           dest: this.dialog.dest,
           ...(this.dialog.note ? { note: this.dialog.note } : {}),
