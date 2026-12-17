@@ -1043,7 +1043,16 @@ function renderSelectionBar(model: ViewModel): string {
   const body = actions.trash
     ? `${button("restore", "restore_from_trash", "Restore")}${button("delete-forever", "delete_forever", "Delete forever")}`
     : `${button("copy", "content_copy", "Make a copy")}${button("star", "star", actions.starred ? "Unstar" : "Star")}${button("move", "drive_file_move", "Move to")}${button("copy-link", "link", "Copy link")}${button("copy-name", "title", "Copy name")}${button("copy-path", "folder", "Copy path")}${button("trash", "delete", "Trash")}`;
-  return `<div class="selection-bar" data-testid="selection-bar" role="toolbar" aria-label="Selection actions"><span data-testid="batch-count">${model.selected.length} selected</span>${body}</div>`;
+  const chosen = new Set(model.selected);
+  let bytes = 0;
+  let files = 0;
+  for (const entry of model.entries) {
+    if (!chosen.has(entry.path) || entry.type === "dir") continue;
+    bytes += entry.size;
+    files += 1;
+  }
+  const size = files ? `<span data-testid="batch-size">${escapeHtml(formatBytes(bytes))}</span>` : "";
+  return `<div class="selection-bar" data-testid="selection-bar" role="toolbar" aria-label="Selection actions"><span data-testid="batch-count">${model.selected.length} selected</span>${size}${body}</div>`;
 }
 
 function renderSearchChips(model: ViewModel): string {
