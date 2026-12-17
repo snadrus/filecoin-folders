@@ -793,6 +793,7 @@ export class DriveApp {
 
   /** Selection changes patch the rows in place, so the toolbar count is patched too. */
   private paintCount(): void {
+    this.paintSelectAll();
     const tools = this.root?.querySelector(".tools");
     if (!tools) return;
     const existing = tools.querySelector<HTMLElement>("[data-testid=selection-count]");
@@ -811,6 +812,17 @@ export class DriveApp {
     node.dataset.testid = "selection-count";
     node.textContent = text;
     tools.insertBefore(node, tools.querySelector(".sort-label"));
+  }
+
+  private paintSelectAll(): void {
+    const box = this.root?.querySelector<HTMLElement>("[data-testid=select-all]");
+    if (!box) return;
+    const paths = this.entries.map((entry) => entry.path);
+    const n = paths.filter((path) => this.selected.includes(path)).length;
+    const state = !paths.length || n === 0 ? "false" : n === paths.length ? "true" : "mixed";
+    box.setAttribute("aria-checked", state);
+    const icon = box.querySelector(".material-symbols-outlined");
+    if (icon) icon.textContent = state === "true" ? "check_box" : state === "mixed" ? "indeterminate_check_box" : "check_box_outline_blank";
   }
 
   #refreshWaiting: Promise<void> | null = null;
@@ -2409,6 +2421,14 @@ if (action === "empty-trash") {
     if (action === "location-filter") {
       this.locationFilter = actionEl?.dataset.location === "folder" ? "folder" : "";
       void this.refresh();
+      return;
+    }
+    if (action === "select-all") {
+      const paths = this.entries.map((entry) => entry.path);
+      const all = paths.length > 0 && paths.every((path) => this.selected.includes(path));
+      this.selected = all ? [] : paths;
+      this.anchor = this.selected.at(-1) ?? null;
+      this.paintSelection();
       return;
     }
     if (action === "view-list" || action === "view-grid") {
