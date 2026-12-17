@@ -1501,6 +1501,9 @@ export class DriveApp {
     this.moveStarPrefix(path, next);
     this.mapOrigins(path, next);
     this.selected = this.selected.map((item) => remap(item, path, next));
+    this.#lastMoved = [{ from: path, to: next }];
+    this.toasts = this.toasts.filter((toast) => toast.action !== "undo-move");
+    this.toastAction(`“${baseName(path)}” renamed to “${trimmed}”`, "undo-move", "Undo");
     this.render();
   }
 

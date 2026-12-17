@@ -815,7 +815,7 @@ const SHORTCUTS: [string, string][] = [
   ["Go to Recent", "Alt+G, then R"],
   ["Go to Starred", "Alt+G, then S"],
   ["Go to Trash", "Alt+G, then T"],
-  ["Undo trash or a move", "Ctrl+Z"],
+  ["Undo trash, a move, or a rename", "Ctrl+Z"],
 ];
 
 function renderShortcuts(): string {
