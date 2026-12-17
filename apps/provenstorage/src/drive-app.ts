@@ -4137,6 +4137,46 @@ if (action === "empty-trash") {
         return;
       }
     }
+    const treeFocus = !typing && !this.dialog && !this.preview ? (event.target as HTMLElement | null)?.closest<HTMLElement>("[data-testid=folder-tree]") : null;
+    if (treeFocus && (event.key === "ArrowDown" || event.key === "ArrowUp" || event.key === "ArrowLeft" || event.key === "ArrowRight")) {
+      const rows = [...treeFocus.querySelectorAll<HTMLElement>("[data-testid=tree-node]")];
+      const current = (event.target as HTMLElement).closest<HTMLElement>("[data-testid=tree-node]");
+      const at = current ? rows.indexOf(current) : -1;
+      if (current && at >= 0) {
+        event.preventDefault();
+        const path = decodeURIComponent(current.dataset.path || "");
+        const expanded = current.getAttribute("aria-expanded") === "true";
+        const hasKids = current.hasAttribute("aria-expanded");
+        const focusNode = (encoded: string) => {
+          this.root?.querySelector<HTMLElement>(`[data-testid=tree-node][data-path="${encoded}"] [data-testid=tree-open]`)?.focus();
+        };
+        if (event.key === "ArrowRight" && hasKids && !expanded) {
+          this.#treeOpen.add(path);
+          this.render();
+          focusNode(encodeURIComponent(path));
+          return;
+        }
+        if (event.key === "ArrowLeft" && hasKids && expanded) {
+          this.#treeOpen.delete(path);
+          this.render();
+          focusNode(encodeURIComponent(path));
+          return;
+        }
+        if (event.key === "ArrowLeft") {
+          const depth = Number.parseInt(current.style.paddingLeft, 10);
+          for (let i = at - 1; i >= 0; i--) {
+            if (Number.parseInt(rows[i]!.style.paddingLeft, 10) < depth) {
+              rows[i]!.querySelector<HTMLElement>("[data-testid=tree-open]")?.focus();
+              return;
+            }
+          }
+          return;
+        }
+        const step = event.key === "ArrowDown" || event.key === "ArrowRight" ? 1 : -1;
+        rows[Math.max(0, Math.min(rows.length - 1, at + step))]?.querySelector<HTMLElement>("[data-testid=tree-open]")?.focus();
+        return;
+      }
+    }
     // Drive-style keyboard: arrows move the selection, Shift extends it, Enter opens, F2 renames.
     if (this.preview?.kind === "image" && !typing && !event.altKey && !event.ctrlKey && !event.metaKey && (event.key === "+" || event.key === "=" || event.key === "-" || event.key === "_")) {
       event.preventDefault();
