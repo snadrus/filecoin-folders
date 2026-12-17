@@ -167,7 +167,7 @@ button:disabled { cursor: default; opacity: 0.45; }
 .type-chips button { flex: 0 0 auto; height: 32px; padding: 0 12px; border-radius: 999px; border: 1px solid var(--line); background: transparent; }
 .type-chips button[aria-pressed="true"] { background: var(--accent, #1a73e8); color: #fff; border-color: transparent; }
 .crumbs { display: flex; align-items: center; gap: 4px; flex-wrap: wrap; }
-.crumbs button { border-radius: 6px; padding: 4px 6px; font-weight: 500; }
+.crumbs button, .crumbs [aria-current="page"] { border-radius: 6px; padding: 4px 6px; font-weight: 500; }
 .crumbs button:hover { background: var(--hover); }
 .crumb-sep { color: var(--muted); }
 .tools { display: flex; align-items: center; gap: 4px; }
@@ -455,7 +455,7 @@ button.where:hover, .where-link:hover { text-decoration: underline; }
   .toolbar { position: relative; flex-wrap: wrap; gap: 4px 8px; }
   .selection-count { position: absolute; left: 8px; top: 100%; z-index: 2; background: var(--surface); pointer-events: none; }
   .history button { width: 44px; height: 44px; }
-  .crumbs button { min-height: 40px; padding: 4px 8px; }
+  .crumbs button, .crumbs [aria-current="page"] { min-height: 40px; padding: 4px 8px; }
   .toolbar .tools { margin-left: auto; min-width: 0; flex-wrap: wrap; justify-content: flex-end; max-width: 100%; }
   .tools button { width: 44px; height: 44px; }
   .sort-label { font-size: 0; gap: 0; } /* keep the select, drop the "Sort" word */
