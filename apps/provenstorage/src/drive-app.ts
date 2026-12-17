@@ -2176,6 +2176,23 @@ export class DriveApp {
     this.render();
   }
 
+  /** Drive's Move dialog can make the destination folder before the move. */
+  private async addMoveFolder(): Promise<void> {
+    const dialog = this.dialog;
+    if (!dialog || dialog.mode !== "move") return;
+    const name = this.root?.querySelector<HTMLInputElement>("[data-testid=move-new-name]")?.value.trim() ?? "";
+    if (!name || name.includes("/") || name === "." || name === "..") {
+      this.toast("Enter a folder name.");
+      this.render();
+      return;
+    }
+    const path = joinPath(dialog.dest || "/", name);
+    dialog.folders = [...(dialog.folders ?? []).filter((folder) => folder.path !== path), { path, label: path }];
+    dialog.dest = path;
+    if (!this.staged.some((op) => op.op === "mkdir" && op.path === path)) await this.stage([{ op: "mkdir", path }]);
+    else this.render();
+  }
+
   private revokePreview(): void {
     revokePreviewUrls(this.preview);
     this.#enhancer.dispose();
@@ -2577,6 +2594,10 @@ if (action === "empty-trash") {
     if (action === "close-dialog") {
       this.dialog = null;
       this.render();
+      return;
+    }
+    if (action === "move-new-folder") {
+      void this.addMoveFolder();
       return;
     }
     if (action === "retry-open") {
@@ -4244,6 +4265,11 @@ if (action === "empty-trash") {
       window.setTimeout(cleanup, 400);
     });
     document.addEventListener("keydown", (event) => {
+      if (event.key === "Enter" && (event.target as HTMLElement | null)?.closest("input[data-testid=move-new-name]")) {
+        event.preventDefault();
+        void this.addMoveFolder();
+        return;
+      }
       if (event.key !== "Escape") return;
       if (this.controllerExport && !this.controllerExport.busy) this.controllerExport = null;
       else if (!this.newMenu && !this.fileMenu && !this.share && !this.shortcutsOpen && !this.accountMenu && !this.context && !this.dialog && !this.preview && !this.costsOpen && !this.drawerOpen) return;
