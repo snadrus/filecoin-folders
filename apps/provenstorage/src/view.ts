@@ -1,4 +1,6 @@
 import { CONTROLLER_EXPIRY_CHOICES } from "./limited-controller.js";
+import type { SharedLink } from "./shared-with-me.js";
+import { fileEventLabel, type FileEvent } from "./file-activity.js";
 import { visibilityBadge } from "./private/visibility.js";
 import { isDriveSource } from "./drive-pieces.js";
 import { LEGACY_NAME_KEY, SESSION_NAME_KEYS, WALLET_KEY, avatarHtml, cachedIdentity, isAddress, pickDisplayName, type ResolvedIdentity } from "provenperson/view";
@@ -29,6 +31,7 @@ import {
   locationFilterLabel,
   parentPath,
   statusCount,
+  type FolderBranch,
   recentGroup,
   isTrashPath,
   modifiedFilterLabel,
@@ -65,6 +68,8 @@ export interface PreviewState extends PreviewData {
   loading?: boolean;
   /** Image scale. 1 fits the preview. */
   zoom?: number;
+  /** Clockwise quarter-turns, in degrees. */
+  rotation?: number;
 }
 
 export interface DialogState {
@@ -100,6 +105,8 @@ export interface FileActions {
   place: boolean;
   /** The open folder is inside My Folders, so it can be renamed, moved, or trashed. */
   nested: boolean;
+  /** The one selected file already has an offline copy. */
+  offline?: boolean;
 }
 
 export interface ContextState {
@@ -108,6 +115,7 @@ export interface ContextState {
   trash: boolean;
   directory: boolean;
   starred: boolean;
+  offline?: boolean;
   /** Bottom-sheet heading on phones: the file name, or "N items". */
   title?: string;
   /** Loose pieces and UnixFS entries: actions launched from the row's ⋮. */
@@ -166,6 +174,8 @@ export interface ViewModel {
   /** Loose view still resolving pieces, e.g. "Reading pieces 3 of 12…". */
   looseProgress?: string;
   txlogOpen: boolean;
+  offlineOnly?: boolean;
+  offlinePaths?: string[];
   /** Phones/tablets: the nav is a drawer behind the app bar's menu button. */
   drawerOpen?: boolean;
   badges: Record<string, string>;
@@ -178,11 +188,25 @@ export interface ViewModel {
   encrypted: boolean;
   owner: string;
   nav: NavId;
+  sharedLinks?: SharedLink[];
+  sharedNote?: string;
+  sharedSettled?: boolean;
+  /** Paths that open another file or folder. */
+  shortcutPaths?: string[];
   canBack?: boolean;
   canForward?: boolean;
   cwdLabel: string;
   crumbs: { label: string; path: string }[];
   query: string;
+  filtering?: boolean;
+  advancedOpen?: boolean;
+  nameFilter?: string;
+  contentQuery?: string;
+  sizeFilter?: string;
+  modifiedFrom?: string;
+  modifiedTo?: string;
+  /** Path to a snippet from inside the file, for the current search. */
+  contentSnippets?: Record<string, string>;
   /** Search type chip. Ignored until there is a query. */
   typeFilter?: TypeFilter;
   /** Search modified chip. Ignored until there is a query. */
@@ -201,6 +225,8 @@ export interface ViewModel {
   stars: Set<string>;
   folderColors?: Record<string, string>;
   storageUsed: number;
+  /** Sidebar folder tree. Missing means the caller has no tree yet. */
+  folderTree?: FolderBranch[];
   newMenu: boolean;
   /** File menu in the list toolbar (Share and the other file actions). */
   fileMenu?: boolean;
@@ -235,12 +261,13 @@ export interface ViewModel {
     contains?: string;
     openedAt?: number;
     description?: string;
+    events?: FileEvent[];
   } | null;
   downloads: {
     active: { id: string; name: string; stage: string } | null;
     pending: { id: string; name: string }[];
     error: string | null;
-    finished: string[];
+    finished: { name: string; path?: string }[];
   };
   preview: PreviewState | null;
   /** Another file sits before or after the one in the preview. */
@@ -283,6 +310,7 @@ export interface ViewModel {
   stagedCount: number;
   restoreNote: string;
   autoSaveUploads: boolean;
+  convertOffice?: boolean;
   /** Non-blocking session renewal. `expired` waits for Renew before the action retries. */
   sessionPrompt: Exclude<SessionGate, "ok"> | null;
 }
@@ -330,9 +358,9 @@ function renderScreen(model: ViewModel): string {
     ${privateFallbackBanner(model)}
     ${renderNav(model)}
     ${renderDrawerScrim(model)}
-    <main class="workspace">
+    <main class="workspace" aria-label="Files">
       ${renderBrowser(model)}
-      ${model.details ? renderDetails(model.details, model.owner, model.stars.has(model.details.stat.path)) : ""}
+      ${model.details ? renderDetails(model.details, model.owner, model.stars.has(model.details.stat.path), model.query, model.offlinePaths?.includes(model.details.stat.path) ?? false) : ""}
     </main>
     <button class="fab" data-testid="new-fab" data-action="new-toggle" type="button" aria-label="New: folder, upload, ProvenPen or ProvenGrid" ${model.mainnetBlocked ? "disabled" : ""}><span class="material-symbols-outlined" aria-hidden="true">add</span></button>
     ${model.newMenu || model.context || model.accountMenu || model.fileMenu ? `<div class="sheet-scrim" data-testid="sheet-scrim" aria-hidden="true"></div>` : ""}
@@ -345,12 +373,12 @@ function renderScreen(model: ViewModel): string {
     ${model.context ? renderContext(model.context) : ""}
     ${model.share ? renderShare(model.share) : ""}
     ${model.shortcutsOpen ? renderShortcuts() : ""}
+    ${model.advancedOpen ? renderAdvancedSearch(model) : ""}
     ${model.dialog ? renderDialog(model.dialog) : ""}
     ${model.preview ? renderPreview(model.preview, Boolean(model.previewPrev), Boolean(model.previewNext)) : ""}
     ${renderToasts(model.toasts)}
-    ${renderUploads(model.uploads, model.uploadsOpen ?? null)}
+    ${renderUploads(model)}
     ${model.offline ? `<div class="offline-chip" data-testid="offline-chip" role="status">You're offline. You can browse what's loaded; reconnect to upload or save changes.</div>` : ""}
-    ${renderDownloads(model)}
   </div>`;
 }
 
@@ -431,7 +459,7 @@ function sponsoredSignIn(model: ViewModel): string {
   if (model.knownVisitor === false && canCreate)
     return `${createBox}
     <details class="have-drive" data-testid="have-drive" ${model.connectError || model.preferFullWallet ? "open" : ""}>
-      <summary data-testid="have-drive-link">I already have a drive</summary>
+      <summary data-testid="have-drive-link">I already have folders</summary>
       ${signInBox}
       ${advanced}
     </details>`;
@@ -625,7 +653,7 @@ function renderTop(model: ViewModel): string {
   const secondary = isWallet ? model.panel?.ens || shortAddress(model.owner) : "";
   const pending = txlogPending(model);
   const attention = model.activity.some((item) => item.status === "error");
-  return `<header class="topbar">
+  return `<header class="topbar" aria-label="ProvenStorage">
     <button type="button" class="menu-button" data-action="toggle-drawer" data-testid="menu-button" aria-label="Menu" aria-expanded="${model.drawerOpen ? "true" : "false"}">
       <span class="material-symbols-outlined menu-folder" aria-hidden="true">folder</span>
       ${pending || attention ? `<span class="menu-dot ${pending ? "" : "error"}" data-testid="menu-dot" aria-hidden="true"></span>` : ""}
@@ -634,9 +662,10 @@ function renderTop(model: ViewModel): string {
     <div class="brand">${logoSvg(28)} <span>ProvenStorage</span></div>
     <label class="search${model.query.trim() ? " has-query" : ""}" data-testid="search-box">
       <span class="material-symbols-outlined" aria-hidden="true">search</span>
-      <input data-testid="search" type="search" placeholder="Search in ProvenStorage" value="${escapeHtml(model.query)}" />
-      ${model.query.trim() ? `<button type="button" class="clear-search" data-action="clear-search" data-testid="clear-search" aria-label="Clear search"><span class="material-symbols-outlined" aria-hidden="true">close</span></button>` : ""}
+      <input data-testid="search" type="search" placeholder="Search in ProvenStorage" aria-label="Search in ProvenStorage" value="${escapeHtml(model.query)}" />
+      ${model.query.trim() || model.filtering ? `<button type="button" class="clear-search" data-action="clear-search" data-testid="clear-search" aria-label="Clear search"><span class="material-symbols-outlined" aria-hidden="true">close</span></button>` : ""}
     </label>
+    <button type="button" class="search-filter" data-action="advanced-open" data-testid="search-filter" aria-label="Advanced search" title="Advanced search"><span class="material-symbols-outlined" aria-hidden="true">tune</span></button>
     ${model.activityPending ? `<span class="activity-dot" data-testid="activity-indicator" title="Saving"></span>` : ""}
     ${renderStaged(model)}
     <button class="account" data-action="account" data-testid="account" type="button" title="${escapeHtml(isWallet ? model.owner : "")}">${who ? avatarHtml(who, 28) : identiconSvg(model.owner)}<span class="account-text"><span data-testid="account-label">${escapeHtml(label)}</span>${secondary ? `<small data-testid="account-address">${escapeHtml(secondary)}</small>` : ""}</span></button>
@@ -679,11 +708,14 @@ function renderNav(model: ViewModel): string {
     <button class="new" data-testid="new-button" data-action="new-toggle" type="button" ${model.mainnetBlocked ? "disabled" : ""}>
       <span class="material-symbols-outlined" aria-hidden="true">add</span> New
     </button>
-    <nav class="places">
+    <nav class="places" aria-label="Folders">
       ${navItem("drive", "folder", "My Folders", model.nav)}
+      ${renderFolderTree(model)}
       ${navItem("recent", "schedule", "Recent", model.nav)}
       ${navItem("starred", "star", "Starred", model.nav)}
+      ${navItem("shared", "group", "Shared with me", model.nav)}
       ${navItem("loose", "inventory_2", "Loose pieces", model.nav)}
+      ${navItem("storage", "database", "Storage", model.nav)}
       ${navItem("trash", "delete", "Trash", model.nav)}
     </nav>
     ${txlog}
@@ -745,6 +777,27 @@ function runwayHtml(text: string, datasetLabel: string): string {
   return `${escapeHtml(before ?? "")}<span data-testid="dataset-total">${escapeHtml(phrase)}</span>${escapeHtml(after ?? "")}`;
 }
 
+function renderFolderTree(model: ViewModel): string {
+  const nodes = model.folderTree ?? [];
+  if (!nodes.length) return "";
+  const rows = nodes
+    .map((node) => {
+      const twist = node.childCount
+        ? `<button type="button" class="tree-twist" data-action="tree-toggle" data-path="${encodeURIComponent(node.path)}" data-testid="tree-toggle" aria-expanded="${node.expanded ? "true" : "false"}" aria-label="${node.expanded ? "Collapse" : "Expand"} ${escapeHtml(node.name)}"><span class="material-symbols-outlined" aria-hidden="true">${node.expanded ? "expand_more" : "chevron_right"}</span></button>`
+        : `<span class="tree-twist" aria-hidden="true"></span>`;
+      const current = model.cwdLabel === node.path ? " current" : "";
+      const color = folderColorHex(model.folderColors?.[node.path] ?? "");
+      const tint = color ? ` style="color:${color}"` : "";
+      const expanded = node.childCount ? ` aria-expanded="${node.expanded ? "true" : "false"}"` : "";
+      return `<div class="tree-row${current}" role="treeitem"${expanded} data-testid="tree-node" data-path="${encodeURIComponent(node.path)}" data-type="dir" style="padding-left:${8 + node.depth * 16}px">
+        ${twist}
+        <button type="button" class="tree-open" data-action="tree-open" data-path="${encodeURIComponent(node.path)}" data-testid="tree-open"><span class="material-symbols-outlined"${tint} aria-hidden="true">folder</span><span class="tree-name">${escapeHtml(node.name)}</span></button>
+      </div>`;
+    })
+    .join("");
+  return `<div class="folder-tree" data-testid="folder-tree" role="tree" aria-label="Folder tree">${rows}</div>`;
+}
+
 function navItem(id: NavId, icon: string, label: string, current: NavId): string {
   return `<button type="button" class="place ${id === current ? "on" : ""}" data-testid="nav-${id}" data-action="nav" data-nav="${id}">
     <span class="material-symbols-outlined" aria-hidden="true">${icon}</span> ${label}
@@ -756,7 +809,7 @@ function renderDrawerScrim(model: ViewModel): string {
 }
 
 function renderNewMenu(): string {
-  return `<div class="menu anchored" data-menu="new" data-testid="new-menu">
+  return `<div class="menu anchored" data-menu="new" data-testid="new-menu" role="menu" aria-label="Create new">
     <div class="sheet-title">Create new</div>
     <button type="button" data-action="new-folder"><span class="material-symbols-outlined" aria-hidden="true">create_new_folder</span> New folder</button>
     <button type="button" data-action="upload-file"><span class="material-symbols-outlined" aria-hidden="true">upload_file</span> File upload</button>
@@ -764,6 +817,13 @@ function renderNewMenu(): string {
     <button type="button" data-action="upload-camera"><span class="material-symbols-outlined" aria-hidden="true">photo_camera</span> Camera</button>
     <button type="button" data-action="new-felarumi">${felarumiSvg()} ProvenPen document</button>
     <button type="button" data-action="new-felanumio">${felanumioSvg()} ProvenGrid spreadsheet</button>
+    <div class="sheet-title">From a template</div>
+    <button type="button" data-action="new-template" data-template="meeting">Meeting notes</button>
+    <button type="button" data-action="new-template" data-template="proposal">Project proposal</button>
+    <button type="button" data-action="new-template" data-template="pen-blank">Blank document</button>
+    <button type="button" data-action="new-template" data-template="budget">Budget</button>
+    <button type="button" data-action="new-template" data-template="tasks">Task tracker</button>
+    <button type="button" data-action="new-template" data-template="grid-blank">Blank spreadsheet</button>
   </div>`;
 }
 
@@ -782,16 +842,18 @@ function renderFileMenu(actions: FileActions | undefined): string {
     : `${item("share", "share", "Share", !a.canShare)}
     ${item("open-tab", "tab", "Open in new tab", none && !place)}
     ${item("download", "download", "Download", none && !place)}
+    ${item("toggle-offline", "offline_pin", a.offline ? "Remove offline copy" : "Make available offline", a.directory || (none && !place))}
     ${item("rename", "edit", "Rename", none && !nested)}
     ${item("move", "drive_file_move", "Move to", none && !nested)}
     ${item("copy", "content_copy", "Make a copy", none && !nested)}
+    ${item("add-shortcut", "shortcut", "Add shortcut", none && !nested)}
     ${item("copy-name", "content_copy", "Copy name", none && !nested)}
     ${item("copy-path", "folder", "Copy path", none && !nested)}
     ${item("star", "star", a.starred ? "Unstar" : "Star", none && !nested)}
     ${item("trash", "delete", "Move to trash", none && !nested)}
     ${a.directory ? "" : item("versions", "history", "Manage versions", none)}
     ${item("details", "info", "Details", none && !place)}`;
-  return `<div class="menu file-menu" data-menu="file" data-testid="file-menu-panel" role="menu">${body}</div>`;
+  return `<div class="menu file-menu" data-menu="file" data-testid="file-menu-panel" role="menu" aria-label="File">${body}</div>`;
 }
 
 /** Copy-link dialog. General access is the link itself; there is no Viewer / Commenter / Editor list. */
@@ -820,7 +882,7 @@ const SHORTCUTS: [string, string][] = [
   ["Find", "Ctrl+F"],
   ["Keyboard shortcuts", "Ctrl+/"],
   ["Tools", "Ctrl+Shift+S"],
-  ["Share", "Ctrl+Alt+A"],
+  ["Share", ". or Ctrl+Alt+A"],
   ["Copy link", "Ctrl+Alt+L"],
   ["Move to trash", "Delete or #"],
   ["Move selection", "↑ ↓, and ← → in grid"],
@@ -844,7 +906,7 @@ const SHORTCUTS: [string, string][] = [
   ["Open folder menu", "Alt+Shift+A"],
   ["Star", "S or Ctrl+Alt+S"],
   ["Download", "Shift+D"],
-  ["Move to", "Ctrl+Alt+M"],
+  ["Move to", "Z or Ctrl+Alt+M"],
   ["Details", "I, Alt+Enter, or Alt+V, then D"],
   ["Close details", "Esc"],
   ["Activity", "Alt+V, then A"],
@@ -858,10 +920,10 @@ const SHORTCUTS: [string, string][] = [
   ["ProvenGrid spreadsheet", "Alt+C, then S"],
   ["Upload file", "Alt+C, then U"],
   ["Upload folder", "Alt+C, then I"],
-  ["Go to My Folders", "Alt+G, then N or D"],
-  ["Go to Recent", "Alt+G, then R"],
-  ["Go to Starred", "Alt+G, then S"],
-  ["Go to Trash", "Alt+G, then T"],
+  ["Go to My Folders", "G or Alt+G, then N or D"],
+  ["Go to Recent", "G or Alt+G, then R"],
+  ["Go to Starred", "G or Alt+G, then S"],
+  ["Go to Trash", "G or Alt+G, then T"],
   ["Go to files", "Alt+G, then I"],
   ["Page content", "Alt+G, then C"],
   ["Go to downloads", "Alt+G, then A"],
@@ -870,7 +932,7 @@ const SHORTCUTS: [string, string][] = [
   ["Back", "Alt+Left"],
   ["Forward", "Alt+Right"],
   ["Parent folder", "Alt+Up"],
-  ["Undo trash, a move, or a rename", "Ctrl+Z"],
+  ["Undo the last move, rename, trash, or star", "Ctrl+Z"],
   ["Redo a move or a rename", "Ctrl+Y"],
   ["Jump to a name", "Type the name"],
   ["Play or pause", "Space while previewing"],
@@ -895,10 +957,24 @@ function renderShortcuts(): string {
 function countLabel(model: ViewModel): string {
   if (model.selected.length) {
     const text = model.selected.length === 1 ? "1 selected" : `${model.selected.length} selected`;
-    return `<span class="selection-count" data-testid="selection-count">${text}</span>`;
+    return `<span class="selection-count" data-testid="selection-count" role="status" aria-live="polite" aria-atomic="true">${text}</span>`;
   }
   const text = statusCount(model.entries, model.query);
-  return text ? `<span class="selection-count" data-testid="item-count">${escapeHtml(text)}</span>` : "";
+  return text ? `<span class="selection-count" data-testid="item-count" role="status" aria-live="polite" aria-atomic="true">${escapeHtml(text)}</span>` : "";
+}
+
+/** Combined size of the files in view. Hidden while a selection is showing its own total. */
+function viewBytes(model: ViewModel): string {
+  if (model.selected.length || model.nav === "loose") return "";
+  let bytes = 0;
+  let files = 0;
+  for (const entry of model.entries) {
+    if (entry.type === "dir") continue;
+    bytes += entry.size;
+    files += 1;
+  }
+  if (!files) return "";
+  return `<span class="selection-count" data-testid="view-bytes">${escapeHtml(formatBytes(bytes))}</span>`;
 }
 
 function renderRows(model: ViewModel): string {
@@ -915,8 +991,51 @@ function renderRows(model: ViewModel): string {
     .join("");
 }
 
+function renderSharedPanel(model: ViewModel): string {
+  const links = model.sharedLinks ?? [];
+  const form = `<form class="shared-add" data-testid="shared-add"><input data-testid="shared-input" name="link" type="url" placeholder="Paste a share link" autocomplete="off" /><button type="submit">Add</button></form>`;
+  const rows = links
+    .map(
+      (link) => `<div class="shared-row" data-testid="shared-row">
+        <span class="shared-name" data-testid="shared-name">${escapeHtml(link.name)}</span>
+        <span data-testid="shared-kind">${escapeHtml(link.kind)}</span>
+        <time data-testid="shared-opened">${escapeHtml(formatWhen(link.openedAt))}</time>
+        <a data-testid="shared-open" href="${escapeHtml(link.url)}" target="_blank" rel="noreferrer">Open</a>
+        <button type="button" data-action="shared-copy" data-url="${encodeURIComponent(link.url)}" data-testid="shared-copy">Copy link</button>
+        <button type="button" data-action="shared-remove" data-url="${encodeURIComponent(link.url)}" data-testid="shared-remove">Remove</button>
+      </div>`,
+    )
+    .join("");
+  const empty = links.length
+    ? ""
+    : `<p class="empty" data-testid="empty" role="status">Nothing shared with you yet</p><p class="empty-hint">Paste a share link to keep it here.</p>`;
+  const note = model.sharedNote ? `<p class="note" data-testid="shared-note">${escapeHtml(model.sharedNote)}</p>` : "";
+  return `<div class="shared-panel" data-testid="shared-panel" data-settled="${model.sharedSettled ? "1" : "0"}">${form}${note}${rows}${empty}</div>`;
+}
+
+function renderAdvancedSearch(model: ViewModel): string {
+  const typeOptions = TYPE_FILTERS.map((filter) => `<option value="${filter}" ${filter === (model.typeFilter ?? "") ? "selected" : ""}>${escapeHtml(typeFilterLabel(filter))}</option>`).join("");
+  const modifiedOptions = MODIFIED_FILTERS.map((filter) => `<option value="${filter}" ${filter === (model.modifiedFilter ?? "") ? "selected" : ""}>${escapeHtml(modifiedFilterLabel(filter))}</option>`).join("");
+  const location = model.locationFilter ?? "";
+  const loc = (value: string, label: string) => `<option value="${value}" ${location === value ? "selected" : ""}>${label}</option>`;
+  const size = model.sizeFilter ?? "";
+  const sized = (value: string, label: string) => `<option value="${value}" ${size === value ? "selected" : ""}>${label}</option>`;
+  return `<div class="backdrop" data-testid="advanced-search"><form class="dialog advanced-search" data-testid="advanced-form" role="dialog" aria-modal="true" aria-label="Advanced search">
+    <h2>Advanced search</h2>
+    <label class="field">File type<select data-testid="advanced-type">${typeOptions}</select></label>
+    <label class="field">Item name<input data-testid="advanced-name" value="${escapeHtml(model.nameFilter ?? "")}" /></label>
+    <label class="field">Words inside text files<input data-testid="advanced-words" value="${escapeHtml(model.contentQuery ?? "")}" /></label>
+    <label class="field">Date modified<select data-testid="advanced-modified">${modifiedOptions}</select></label>
+    <label class="field">From<input type="date" data-testid="advanced-from" value="${escapeHtml(model.modifiedFrom ?? "")}" /></label>
+    <label class="field">To<input type="date" data-testid="advanced-to" value="${escapeHtml(model.modifiedTo ?? "")}" /></label>
+    <label class="field">Location<select data-testid="advanced-location">${loc("", "Anywhere")}${loc("folder", "This folder")}${loc("starred", "Starred")}${loc("trash", "Trash")}</select></label>
+    <label class="field">Size<select data-testid="advanced-size">${sized("", "Any size")}${sized("small", "Under 1 MB")}${sized("medium", "1–10 MB")}${sized("large", "Over 10 MB")}</select></label>
+    <div class="dialog-actions"><button type="button" data-action="advanced-close">Cancel</button><button type="submit" class="primary" data-testid="advanced-apply">Search</button></div>
+  </form></div>`;
+}
+
 function renderBrowser(model: ViewModel): string {
-  const crumbs = model.query.trim()
+  const crumbs = model.query.trim() || model.filtering
     ? `<span data-testid="search-crumb" aria-current="page">Search results</span>`
     : model.crumbs
     .map((crumb, index) => {
@@ -931,7 +1050,7 @@ function renderBrowser(model: ViewModel): string {
     })
     .join("");
   const rows = renderRows(model);
-  const filled = model.nav === "loose" ? model.loose.length : model.entries.length;
+  const filled = model.nav === "shared" ? 1 : model.nav === "loose" ? model.loose.length : model.entries.length;
   const empty =
     model.loadState === "error"
       ? `<div class="empty" data-testid="load-error" role="alert">Could not load your folders from Filecoin. Your files are safe on chain.${model.loadError ? ` <small>${escapeHtml(model.loadError)}</small>` : ""} <button type="button" data-action="retry-load" data-testid="retry-load">Retry</button></div>`
@@ -959,7 +1078,7 @@ function renderBrowser(model: ViewModel): string {
         <button type="button" data-testid="back" data-action="back" aria-label="Back" title="Back" ${model.canBack ? "" : "disabled"}><span class="material-symbols-outlined" aria-hidden="true">arrow_back</span></button>
         <button type="button" data-testid="forward" data-action="forward" aria-label="Forward" title="Forward" ${model.canForward ? "" : "disabled"}><span class="material-symbols-outlined" aria-hidden="true">arrow_forward</span></button>
       </div>
-      <nav class="crumbs" data-testid="breadcrumbs">${crumbs}</nav>
+      <nav class="crumbs" data-testid="breadcrumbs" aria-label="${model.query.trim() ? "Search results" : "Folder path"}">${crumbs}</nav>
       <div class="tools">
         <div class="file-slot">
           <button type="button" class="file-menu-button" data-testid="file-menu" data-action="file-toggle" aria-haspopup="menu" aria-expanded="${model.fileMenu ? "true" : "false"}" aria-label="File">
@@ -969,6 +1088,7 @@ function renderBrowser(model: ViewModel): string {
         </div>
         ${model.nav === "trash" && model.entries.length ? `<button type="button" class="empty-trash" data-testid="empty-trash" data-action="empty-trash">Empty trash</button>` : ""}
         ${countLabel(model)}
+        ${viewBytes(model)}
         ${selectAllButton(model)}
         <label class="sort-label">Sort
           <select data-testid="sort-select" data-action="sort-select">
@@ -980,16 +1100,20 @@ function renderBrowser(model: ViewModel): string {
         </label>
         <button type="button" data-testid="sort-dir" data-action="sort-dir" title="Reverse sort" aria-label="Reverse sort"><span class="material-symbols-outlined" aria-hidden="true">${model.sortDir < 0 ? "arrow_downward" : "arrow_upward"}</span></button>
         <button type="button" data-testid="folders-on-top" data-action="folders-on-top" aria-pressed="${model.foldersFirst !== false}" title="Folders on top" aria-label="Folders on top"><span class="material-symbols-outlined" aria-hidden="true">folder</span></button>
+        <button type="button" data-testid="offline-filter" data-action="offline-filter" aria-pressed="${model.offlineOnly ? "true" : "false"}" title="Offline" aria-label="Offline"><span class="material-symbols-outlined" aria-hidden="true">offline_pin</span></button>
         <button type="button" data-testid="view-list" data-action="view-list" aria-pressed="${model.view === "list"}" title="List" aria-label="List view"><span class="material-symbols-outlined" aria-hidden="true">view_list</span></button>
         <button type="button" data-testid="view-grid" data-action="view-grid" aria-pressed="${model.view === "grid"}" title="Grid" aria-label="Grid view"><span class="material-symbols-outlined" aria-hidden="true">grid_view</span></button>
         <button type="button" data-testid="details-toggle" data-action="details-toggle" aria-pressed="${model.details ? "true" : "false"}" title="Info" aria-label="Info"><span class="material-symbols-outlined" aria-hidden="true">info</span></button>
       </div>
     </div>
-    ${model.query.trim() ? renderSearchChips(model) : ""}
+    ${renderSelectionBar(model)}
+    ${model.query.trim() || model.filtering || model.nav === "storage" ? renderSearchChips(model) : ""}
     ${blocked}
     ${renderParticipantCopies(model)}
     ${
-      model.view === "list"
+      model.nav === "shared"
+        ? renderSharedPanel(model)
+        : model.view === "list"
         ? `<div class="list" role="table" aria-label="Files">
             <div class="row head ${model.nav === "loose" ? "loose-head" : "files-head"}" role="row">
               ${sortHead("name", "Name", model)}
@@ -1007,6 +1131,26 @@ function renderBrowser(model: ViewModel): string {
   </section>`;
 }
 
+function renderSelectionBar(model: ViewModel): string {
+  const actions = model.fileActions;
+  if (!model.selected.length || !actions) return "";
+  const button = (action: string, icon: string, label: string) =>
+    `<button type="button" data-action="${action}" data-testid="batch-${action}"><span class="material-symbols-outlined" aria-hidden="true">${icon}</span> ${label}</button>`;
+  const body = actions.trash
+    ? `${button("restore", "restore_from_trash", "Restore")}${button("delete-forever", "delete_forever", "Delete forever")}`
+    : `${button("copy", "content_copy", "Make a copy")}${button("download", "download", "Download")}${button("star", "star", actions.starred ? "Unstar" : "Star")}${button("move", "drive_file_move", "Move to")}${button("copy-link", "link", "Copy link")}${button("copy-name", "title", "Copy name")}${button("copy-path", "folder", "Copy path")}${button("trash", "delete", "Trash")}`;
+  const chosen = new Set(model.selected);
+  let bytes = 0;
+  let files = 0;
+  for (const entry of model.entries) {
+    if (!chosen.has(entry.path) || entry.type === "dir") continue;
+    bytes += entry.size;
+    files += 1;
+  }
+  const size = files ? `<span data-testid="batch-size">${escapeHtml(formatBytes(bytes))}</span>` : "";
+  return `<div class="selection-bar" data-testid="selection-bar" role="toolbar" aria-label="Selection actions"><span data-testid="batch-count">${model.selected.length} selected</span>${size}${body}</div>`;
+}
+
 function renderSearchChips(model: ViewModel): string {
   const types = TYPE_FILTERS.map((filter) => {
     const on = filter === (model.typeFilter ?? "");
@@ -1020,7 +1164,8 @@ function renderSearchChips(model: ViewModel): string {
     const on = filter === (model.locationFilter ?? "");
     return `<button type="button" data-action="location-filter" data-location="${filter}" data-testid="location-${filter || "any"}" aria-pressed="${on ? "true" : "false"}">${escapeHtml(locationFilterLabel(filter))}</button>`;
   }).join("");
-  return `<div class="type-chips" data-testid="type-chips" role="toolbar" aria-label="Search filters">${types}${modified}${locations}</div>`;
+  const label = model.nav === "storage" && !model.query.trim() ? "Storage filters" : "Search filters";
+  return `<div class="type-chips" data-testid="type-chips" role="toolbar" aria-label="${label}">${types}${modified}${locations}</div>`;
 }
 
 function selectAllButton(model: ViewModel): string {
@@ -1077,17 +1222,25 @@ function renderEntry(entry: Stat, model: ViewModel, index = 0): string {
   const adopted = entry.type === "file" && entry.format === "unixfs"
     ? `<span class="badge fcdrive-badge" data-testid="adopted-badge" title="Referenced from a Filecoin Drive piece; stored unencrypted">Filecoin Drive · plaintext</span>`
     : "";
-  const where = model.nav === "recent" || model.nav === "starred" || model.query.trim() ? locationOf(entry.path) : "";
+  const where = model.nav === "recent" || model.nav === "starred" || model.nav === "storage" || model.query.trim() ? locationOf(entry.path) : "";
+  const trashQuick = model.nav === "storage" && entry.type === "file"
+    ? `<button type="button" class="row-trash" data-action="storage-trash" data-testid="storage-trash" aria-label="Move ${escapeHtml(entry.name)} to trash"><span class="material-symbols-outlined" aria-hidden="true">delete</span></button>`
+    : "";
   const whereButton = (className: string, testid: string) =>
     `<button type="button" class="${className}" data-testid="${testid}" data-action="open-where" data-path="${encodeURIComponent(parentPath(entry.path))}" aria-label="Show this folder">${highlightName(where, model.query)}</button>`;
   const whereHtml = where ? whereButton("where", "entry-where") : "";
-  const name = `${icon}<span class="name">${highlightName(entry.name, model.query)}</span>${whereHtml}${adopted}${badge}${star}`;
+  const needle = model.contentQuery?.trim() || model.query.trim();
+  const snippet = needle ? model.contentSnippets?.[entry.path] : "";
+  const snippetHtml = snippet ? `<span class="content-hit" data-testid="content-hit">${highlightName(snippet, needle)}</span>` : "";
+  const offlineBadge = model.offlinePaths?.includes(entry.path) ? `<span class="offline-badge" data-testid="offline-badge">Offline</span>` : "";
+  const shortcut = model.shortcutPaths?.includes(entry.path) ? `<span class="shortcut-badge" data-testid="shortcut-badge">Shortcut</span>` : "";
+  const name = `${icon}<span class="name">${highlightName(entry.name, model.query)}</span>${offlineBadge}${shortcut}${snippetHtml}${whereHtml}${adopted}${badge}${star}`;
   const located = where ? ` · ${whereButton("where-link", "entry-where-line")}` : "";
   const body =
     model.view === "grid"
       ? name
       : `<span class="cell name-cell">${name}</span><span class="cell meta-line">${escapeHtml(formatWhen(entry.mtime))}${entry.type === "dir" ? "" : ` · ${escapeHtml(formatBytes(entry.size))}`}${located}</span><span class="cell mtime">${escapeHtml(formatWhen(entry.mtime))}</span><span class="cell size">${entry.type === "dir" ? "—" : escapeHtml(formatBytes(entry.size))}</span>`;
-  const more = `<button type="button" class="row-more" data-action="row-more" data-testid="row-more" aria-label="More actions for ${escapeHtml(entry.name)}"><span class="material-symbols-outlined" aria-hidden="true">more_vert</span></button>`;
+  const more = `${trashQuick}<button type="button" class="row-more" data-action="row-more" data-testid="row-more" aria-label="More actions for ${escapeHtml(entry.name)}"><span class="material-symbols-outlined" aria-hidden="true">more_vert</span></button>`;
   const inner = model.view === "grid" ? `<div class="grid-cell" role="gridcell">${body}${more}</div>` : `${body}${more}`;
   return `<div class="entry ${model.view}" role="row" data-testid="entry" tabindex="${focusTarget ? 0 : -1}" aria-selected="${selected ? "true" : "false"}" aria-label="${escapeHtml(entry.name)}" data-path="${encodeURIComponent(entry.path)}" data-type="${entry.type}" data-kind="${kind}" data-selected="${selected ? "true" : "false"}" data-drop="${drop}" data-cut="${cut}" data-saving="${badge ? "true" : "false"}" draggable="true">${inner}</div>`;
 }
@@ -1185,7 +1338,9 @@ function renderEmpty(model: ViewModel): string {
     loose: ["inventory_2", "Pieces in this dataset that no folder points to show up here — for example files saved with Filecoin Drive. Select them and use “Add to folders” to file them without re-uploading."],
     trash: ["delete", "Items you remove stay here until you delete them forever."],
     starred: ["star", "Star files to find them here quickly."],
+    shared: ["group", "Paste a share link to keep it here."],
     recent: ["schedule", "Files you open or change show up here."],
+    storage: ["database", "Files are listed with the largest first. Move one to trash to free space."],
   };
   // The first thing a new visitor does is upload: one click here instead of New, then Upload files.
   const firstUpload = model.nav === "drive" && !model.query.trim() && !model.mainnetBlocked;
@@ -1194,15 +1349,17 @@ function renderEmpty(model: ViewModel): string {
     ? `<div class="empty-actions"${model.newMenu ? ` aria-hidden="true"` : ""}><button type="button" class="primary empty-upload" data-action="upload-file" data-testid="empty-upload"><span class="material-symbols-outlined" aria-hidden="true">upload_file</span> Upload files</button><button type="button" class="empty-new" data-action="new-folder" data-testid="empty-new-folder"><span class="material-symbols-outlined" aria-hidden="true">create_new_folder</span> New folder</button></div>`
     : "";
   return `<div class="empty-state"><span class="material-symbols-outlined empty-icon" aria-hidden="true">${icon}</span>
-    <p class="empty" data-testid="empty">${model.nav === "loose" && !model.query.trim() ? `No loose pieces${model.looseSummary ? `<small class="empty-stats">${escapeHtml(model.looseSummary)}</small>` : ""}` : escapeHtml(emptyCopy(model))}</p><p class="empty-hint">${escapeHtml(line)}</p>${actions}</div>`;
+    <p class="empty" data-testid="empty" role="status">${model.nav === "loose" && !model.query.trim() ? `No loose pieces${model.looseSummary ? `<small class="empty-stats">${escapeHtml(model.looseSummary)}</small>` : ""}` : escapeHtml(emptyCopy(model))}</p><p class="empty-hint">${escapeHtml(line)}</p>${actions}</div>`;
 }
 
 function emptyCopy(model: ViewModel): string {
-  if (model.query.trim()) return "No matching files";
+  if (model.query.trim()) return "No results";
   if (model.nav === "trash") return "Trash is empty";
   if (model.nav === "starred") return "No starred items";
+  if (model.nav === "shared") return "Nothing shared with you yet";
   if (model.nav === "recent") return "Nothing recent";
   if (model.nav === "loose") return model.looseSummary ? `No loose pieces (${model.looseSummary})` : "No loose pieces";
+  if (model.nav === "storage") return "No files yet";
   return "This folder is empty";
 }
 
@@ -1217,26 +1374,28 @@ function renderContext(context: ContextState): string {
         ? `<a class="menu-link" href="${escapeHtml(it.href)}" target="_blank" rel="noreferrer"${attrs}><span class="material-symbols-outlined" aria-hidden="true">${it.icon}</span> ${escapeHtml(it.label)}</a>`
         : `<button type="button" data-action="${it.action ?? ""}"${attrs}><span class="material-symbols-outlined" aria-hidden="true">${it.icon}</span> ${escapeHtml(it.label)}</button>`;
     }).join("");
-    return `<div class="menu floating" data-menu="context" data-testid="context-menu" style="left:${context.x}px;top:${context.y}px">${title}${body}</div>`;
+    return `<div class="menu floating" data-menu="context" data-testid="context-menu" role="menu" aria-label="Actions" style="left:${context.x}px;top:${context.y}px">${title}${body}</div>`;
   }
   const trashItems = context.trash
     ? `${item("restore", "restore_from_trash", "Restore")}${item("delete-forever", "delete_forever", "Delete forever")}${item("copy-name", "content_copy", "Copy name")}${item("copy-path", "folder", "Copy path")}`
     : `${item("trash", "delete", "Move to trash")}`;
   if (context.trash) {
     // Like Drive's Trash: only restore, delete forever, or look at it.
-    return `<div class="menu floating" data-menu="context" data-testid="context-menu" style="left:${context.x}px;top:${context.y}px">
+    return `<div class="menu floating" data-menu="context" data-testid="context-menu" role="menu" aria-label="Actions" style="left:${context.x}px;top:${context.y}px">
     ${title}${trashItems}
     ${item("details", "info", "Details")}
   </div>`;
   }
-  return `<div class="menu floating" data-menu="context" data-testid="context-menu" style="left:${context.x}px;top:${context.y}px">
+  return `<div class="menu floating" data-menu="context" data-testid="context-menu" role="menu" aria-label="Actions" style="left:${context.x}px;top:${context.y}px">
     ${title}${item("open", "open_in_new", "Open")}
     ${item("open-tab", "tab", "Open in new tab")}
     ${item("share", "share", "Share")}
     ${item("download", "download", "Download")}
+    ${context.directory ? "" : item("toggle-offline", "offline_pin", context.offline ? "Remove offline copy" : "Make available offline")}
     ${item("rename", "edit", "Rename")}
     ${item("move", "drive_file_move", "Move to")}
     ${item("copy", "content_copy", "Make a copy")}
+    ${item("add-shortcut", "shortcut", "Add shortcut")}
     ${item("copy-name", "content_copy", "Copy name")}
     ${item("copy-path", "folder", "Copy path")}
     ${item("star", "star", context.starred ? "Unstar" : "Star")}
@@ -1279,7 +1438,7 @@ function fileKind(stat: { type: string; name: string; mime?: string }): string {
   return "File";
 }
 
-function renderDetails(details: ViewModel["details"] & object, owner: string, starred: boolean): string {
+function renderDetails(details: ViewModel["details"] & object, owner: string, starred: boolean, query: string, offline: boolean): string {
   const isWallet = /^0x[0-9a-fA-F]{40}$/.test(owner);
   const who = isWallet ? personOf(owner) : null;
   const ownerLabel = who?.displayName || (owner ? shortAddress(owner) : "You");
@@ -1295,8 +1454,8 @@ function renderDetails(details: ViewModel["details"] & object, owner: string, st
         )
         .join("")
     : `<li>No commits for this item yet</li>`;
-  return `<aside class="details" data-testid="details">
-    <header><h2>${escapeHtml(details.stat.name)}</h2><span class="detail-actions">${isTrashPath(details.stat.path) || details.stat.path === "/" ? "" : `<button type="button" class="detail-star" data-action="star-details" data-testid="star-details" aria-pressed="${starred ? "true" : "false"}" aria-label="${starred ? "Remove from Starred" : "Add to Starred"}"><span class="material-symbols-outlined${starred ? " filled" : ""}" aria-hidden="true">star</span></button>`}<button type="button" data-action="download-details" data-testid="download-details" aria-label="Download"><span class="material-symbols-outlined" aria-hidden="true">download</span></button>${isTrashPath(details.stat.path) ? "" : `<button type="button" data-action="rename-details" data-testid="rename-details" aria-label="Rename"><span class="material-symbols-outlined" aria-hidden="true">edit</span></button>`}<button type="button" data-action="close-details" aria-label="Close details"><span class="material-symbols-outlined" aria-hidden="true">close</span></button></span></header>
+  return `<aside class="details" data-testid="details" aria-label="Details">
+    <header><h2>${highlightName(details.stat.name, query)}</h2><span class="detail-actions">${isTrashPath(details.stat.path) || details.stat.path === "/" ? "" : `<button type="button" class="detail-star" data-action="star-details" data-testid="star-details" aria-pressed="${starred ? "true" : "false"}" aria-label="${starred ? "Remove from Starred" : "Add to Starred"}"><span class="material-symbols-outlined${starred ? " filled" : ""}" aria-hidden="true">star</span></button>`}${isTrashPath(details.stat.path) || details.stat.path === "/" ? "" : `<button type="button" data-action="link-details" data-testid="link-details" aria-label="Copy link"><span class="material-symbols-outlined" aria-hidden="true">link</span></button>`}<button type="button" data-action="download-details" data-testid="download-details" aria-label="Download"><span class="material-symbols-outlined" aria-hidden="true">download</span></button>${details.stat.type === "dir" ? "" : `<button type="button" data-action="toggle-offline" data-testid="offline-details" aria-pressed="${offline ? "true" : "false"}" aria-label="${offline ? "Remove offline copy" : "Make available offline"}"><span class="material-symbols-outlined" aria-hidden="true">offline_pin</span></button>`}${isTrashPath(details.stat.path) ? "" : `<button type="button" data-action="rename-details" data-testid="rename-details" aria-label="Rename"><span class="material-symbols-outlined" aria-hidden="true">edit</span></button>`}<button type="button" data-action="close-details" aria-label="Close details"><span class="material-symbols-outlined" aria-hidden="true">close</span></button></span></header>
     <p class="meta">${escapeHtml(fileKind(details.stat))} · ${details.stat.type === "dir" ? "—" : escapeHtml(formatBytes(details.stat.size))}</p>
     <dl class="detail-facts" data-testid="detail-facts">
       <dt>Type</dt><dd data-testid="detail-type">${escapeHtml(fileKind(details.stat))}</dd>
@@ -1304,12 +1463,18 @@ function renderDetails(details: ViewModel["details"] & object, owner: string, st
       <dt>Created</dt><dd data-testid="detail-created">${escapeHtml(created)}</dd>
       <dt>Modified</dt><dd data-testid="detail-modified">${escapeHtml(modified)}</dd>
       <dt>Opened</dt><dd data-testid="detail-opened">${escapeHtml(details.openedAt ? formatWhen(details.openedAt) : "—")}</dd>
-      <dt>Location</dt><dd data-testid="detail-location"><button type="button" class="where-link" data-action="open-location" data-path="${encodeURIComponent(parentPath(details.stat.path))}" data-select="${encodeURIComponent(details.stat.path)}">${escapeHtml(locationOf(details.stat.path))}</button></dd>
+      <dt>Location</dt><dd data-testid="detail-location"><button type="button" class="where-link" data-action="open-location" data-path="${encodeURIComponent(parentPath(details.stat.path))}" data-select="${encodeURIComponent(details.stat.path)}">${highlightName(locationOf(details.stat.path), query)}</button></dd>
       <dt>Description</dt><dd><textarea class="detail-description" data-testid="detail-description" rows="3" maxlength="2000" placeholder="Add a description">${escapeHtml(details.description ?? "")}</textarea></dd>
       ${details.contains ? `<dt>Contains</dt><dd data-testid="detail-contains">${escapeHtml(details.contains)}</dd>` : ""}
     </dl>
     <label>Activity</label>
     <ul class="activity-log" data-testid="activity">
+      ${(details.events ?? [])
+        .map(
+          (event) =>
+            `<li data-testid="activity-${event.kind}">${escapeHtml(fileEventLabel(event))} · ${escapeHtml(formatWhen(event.when))}</li>`,
+        )
+        .join("")}
       <li data-testid="activity-modified">You modified this · ${escapeHtml(modified)}</li>
       <li data-testid="activity-created">You created this · ${escapeHtml(created)}</li>
     </ul>
@@ -1342,13 +1507,18 @@ function renderDetails(details: ViewModel["details"] & object, owner: string, st
   </aside>`;
 }
 
-function renderDownloads(model: ViewModel): string {
+function downloadRows(model: ViewModel): string {
   const queue = model.downloads;
-  if (!queue.active && !queue.pending.length && !queue.error && !queue.finished.length) return "";
   const active = queue.active
     ? `<p data-testid="download-active">${escapeHtml(queue.active.name)} · ${escapeHtml(queue.active.stage)}</p>`
     : "";
-  const finished = queue.finished.map((name) => `<p data-testid="download-finished">${escapeHtml(name)}</p>`).join("");
+  const finished = queue.finished
+    .map((item) =>
+      item.path
+        ? `<p data-testid="download-finished"><button type="button" data-action="open-download" data-path="${encodeURIComponent(item.path)}" data-testid="open-download">${escapeHtml(item.name)}</button></p>`
+        : `<p data-testid="download-finished">${escapeHtml(item.name)}</p>`,
+    )
+    .join("");
   const pending = queue.pending
     .map(
       (item) =>
@@ -1356,7 +1526,7 @@ function renderDownloads(model: ViewModel): string {
     )
     .join("");
   const error = queue.error ? `<p class="error" data-testid="download-error">${escapeHtml(queue.error)}</p>` : "";
-  return `<section class="download-queue" data-testid="download-queue">${active}${finished}${error}<ul>${pending}</ul></section>`;
+  return `${active}${finished}${error}<ul>${pending}</ul>`;
 }
 
 function renderDialog(dialog: DialogState): string {
@@ -1397,19 +1567,25 @@ function renderPreview(preview: PreviewState, prev: boolean, next: boolean): str
   else if (preview.unavailable) body = `<div class="unavailable" data-testid="preview-unavailable" role="alert"><p><strong>This file is unavailable right now.</strong> Its storage providers didn't answer. Your file is still recorded on chain.</p><button type="button" class="primary" data-action="retry-open" data-path="${escapeHtml(preview.unavailable)}" data-testid="retry-open">Retry</button></div>`;
   else body = previewBodyHtml(preview);
   const zoom = preview.zoom ?? 1;
+  const rotation = preview.rotation ?? 0;
   const image = preview.kind === "image" && !preview.loading && !preview.unavailable;
-  if (image && zoom > 1) {
-    body = body.replace("<img ", `<img style="width:${Math.round(zoom * 100)}%;max-width:none;height:auto;max-height:none" `);
+  if (image && (zoom > 1 || rotation)) {
+    const width = zoom > 1 ? `width:${Math.round(zoom * 100)}%;max-width:none;height:auto;max-height:none;` : "";
+    const turn = rotation ? `transform:rotate(${rotation}deg);` : "";
+    body = body.replace("<img ", `<img style="${width}${turn}" `);
   }
+  const copyButton = preview.kind === "text" && preview.text !== undefined
+    ? `<button type="button" data-action="preview-copy" data-testid="preview-copy" aria-label="Copy text"><span class="material-symbols-outlined" aria-hidden="true">content_copy</span></button>`
+    : "";
   const zoomButtons = image
-    ? `<button type="button" data-action="preview-zoom" data-dir="out" data-testid="preview-zoom-out" aria-label="Zoom out" ${zoom <= 1 ? "disabled" : ""}><span class="material-symbols-outlined" aria-hidden="true">remove</span></button><button type="button" data-action="preview-zoom" data-dir="in" data-testid="preview-zoom-in" aria-label="Zoom in" ${zoom >= 3 ? "disabled" : ""}><span class="material-symbols-outlined" aria-hidden="true">add</span></button>`
+    ? `<button type="button" data-action="preview-zoom" data-dir="out" data-testid="preview-zoom-out" aria-label="Zoom out" ${zoom <= 1 ? "disabled" : ""}><span class="material-symbols-outlined" aria-hidden="true">remove</span></button><button type="button" data-action="preview-zoom" data-dir="in" data-testid="preview-zoom-in" aria-label="Zoom in" ${zoom >= 3 ? "disabled" : ""}><span class="material-symbols-outlined" aria-hidden="true">add</span></button><button type="button" data-action="preview-rotate" data-testid="preview-rotate" aria-label="Rotate"><span class="material-symbols-outlined" aria-hidden="true">rotate_right</span></button>`
     : "";
   const step = (action: string, testid: string, label: string, icon: string, enabled: boolean) =>
     `<button type="button" class="preview-step" data-action="${action}" data-testid="${testid}" aria-label="${label}" ${enabled ? "" : "disabled"}><span class="material-symbols-outlined" aria-hidden="true">${icon}</span></button>`;
   return `<div class="backdrop preview-backdrop" data-testid="preview">
     ${step("preview-prev", "preview-prev", "Previous", "chevron_left", prev)}
     <div class="preview" role="dialog" aria-label="${escapeHtml(preview.name)}">
-      <header><h2>${escapeHtml(preview.name)}</h2><span class="preview-actions">${zoomButtons}${previewActionsHtml(preview)}<button type="button" data-action="close-preview" aria-label="Close preview"><span class="material-symbols-outlined" aria-hidden="true">close</span></button></span></header>
+      <header><h2>${escapeHtml(preview.name)}</h2><span class="preview-actions">${zoomButtons}${copyButton}${previewActionsHtml(preview)}<button type="button" data-action="preview-print" data-testid="preview-print" aria-label="Print"><span class="material-symbols-outlined" aria-hidden="true">print</span></button><button type="button" data-action="preview-tab" data-testid="preview-tab" aria-label="Open in a new tab"><span class="material-symbols-outlined" aria-hidden="true">open_in_new</span></button><button type="button" data-action="preview-fullscreen" data-testid="preview-fullscreen" aria-label="Full screen"><span class="material-symbols-outlined" aria-hidden="true">fullscreen</span></button><button type="button" data-action="close-preview" aria-label="Close preview"><span class="material-symbols-outlined" aria-hidden="true">close</span></button></span></header>
       <div class="preview-body${image ? " preview-body-image" : ""}${image && zoom > 1 ? " zoomed" : ""}">${body}</div>
     </div>
     ${step("preview-next", "preview-next", "Next", "chevron_right", next)}
@@ -1486,6 +1662,7 @@ function renderAccount(model: ViewModel): string {
     ${renderDatasetSection(model)}
     ${setup}
     <label class="check"><input data-testid="autosave-uploads" type="checkbox" ${model.autoSaveUploads ? "checked" : ""}/> Auto-save uploads</label>
+    <label class="check"><input data-testid="convert-office" type="checkbox" ${model.convertOffice ? "checked" : ""}/> Convert Word, Excel, and CSV into ProvenPen and ProvenGrid</label>
     ${renderTools(model)}
   </div>`;
 }
@@ -1522,14 +1699,14 @@ function renderControllerExport(model: ViewModel): string {
     <div class="costs-modal controller-modal" role="dialog" aria-modal="true" aria-labelledby="controller-title" data-testid="controller-export">
       <button type="button" class="close" data-action="controller-cancel" data-testid="controller-close" aria-label="Close"${disabled}>×</button>
       <h2 id="controller-title">Export LimitedController</h2>
-      <p class="lede">This downloads a file with a new key for this drive, plus the API address, this wallet, the main dataset, and the private-folder keys needed to upload and download private files.</p>
-      <p class="note" data-testid="controller-warning"><strong>Anyone who holds the file can add and remove files in this drive until the key expires, and can read and write your private files</strong> (the private-folder key does not expire with the controller key). It cannot withdraw USDFC. Keep it as private as a password.</p>
+      <p class="lede">This downloads a file with a new key for these folders, plus the API address, this wallet, the main dataset, and the private-folder keys needed to upload and download private files.</p>
+      <p class="note" data-testid="controller-warning"><strong>Anyone who holds the file can add and remove files in these folders until the key expires, and can read and write your private files</strong> (the private-folder key does not expire with the controller key). It cannot withdraw USDFC. Keep it as private as a password.</p>
       <label class="check">Key expires after
         <select name="controller-expiry" data-testid="controller-expiry"${disabled}>${options}</select>
       </label>
       <label class="check"><input type="checkbox" name="controller-owner" data-testid="controller-owner"${state.includeOwner ? " checked" : ""}${disabled}/> Include owner key (full control)</label>
       ${state.includeOwner
-        ? `<p class="note danger-note" role="alert" data-testid="controller-owner-warning"><strong>Whoever holds the file gets full owner control of this drive with no expiry.</strong> That includes the raw passkey output and the owner signing key. USDFC still cannot be withdrawn (the contract refuses). Treat this file like your passkey.</p>`
+        ? `<p class="note danger-note" role="alert" data-testid="controller-owner-warning"><strong>Whoever holds the file gets full owner control of these folders with no expiry.</strong> That includes the raw passkey output and the owner signing key. USDFC still cannot be withdrawn (the contract refuses). Treat this file like your passkey.</p>`
         : `<p class="note" data-testid="controller-owner-note">The owner key is not included. The controller can change files until it expires, including private files, but it cannot act as the passkey owner.</p>`}
       ${state.error ? `<p class="note error" role="alert" data-testid="controller-error">${escapeHtml(state.error)}</p>` : ""}
       ${state.busy ? `<p class="note" role="status" data-testid="controller-busy"><span class="spinner" aria-hidden="true"></span> Waiting for your passkey, then the chain…</p>` : ""}
@@ -1561,35 +1738,47 @@ function renderCosts(): string {
 function renderToasts(toasts: ToastRow[]): string {
   if (!toasts.length) return "";
   return `<div class="toasts" data-testid="toasts" aria-live="polite">${toasts
-    .map((toast) => `<div class="toast" data-testid="toast">${escapeHtml(toast.text)}${toast.action ? `<button type="button" class="toast-action" data-action="${escapeHtml(toast.action)}" data-testid="toast-action">${escapeHtml(toast.actionLabel ?? "Open")}</button>` : ""}<button type="button" data-action="dismiss-toast" data-id="${toast.id}" aria-label="Dismiss">×</button></div>`)
+    .map((toast) => `<div class="toast" data-testid="toast" role="status">${escapeHtml(toast.text)}${toast.action ? `<button type="button" class="toast-action" data-action="${escapeHtml(toast.action)}" data-testid="toast-action">${escapeHtml(toast.actionLabel ?? "Open")}</button>` : ""}<button type="button" data-action="dismiss-toast" data-id="${toast.id}" aria-label="Dismiss">×</button></div>`)
     .join("")}</div>`;
 }
 
-function renderUploads(uploads: UploadRow[], open: boolean | null): string {
-  if (!uploads.length) return "";
+function renderUploads(model: ViewModel): string {
+  const uploads = model.uploads;
+  const queue = model.downloads;
+  const hasDownloads = Boolean(queue.active || queue.pending.length || queue.error || queue.finished.length);
+  if (!uploads.length && !hasDownloads) return "";
   const active = uploads.some((item) => item.status === "uploading");
   const failed = uploads.filter((item) => item.status === "error").length;
   const done = uploads.filter((item) => item.status === "done").length;
   const waiting = uploads.filter((item) => item.status === "waiting").length;
+  const downloaded = queue.finished.length;
   const title = active
     ? `Uploading ${uploads.filter((item) => item.status === "uploading").length}`
-    : waiting
-      ? `${waiting} upload${waiting === 1 ? "" : "s"} waiting for wallet setup`
-      : failed
-      ? `${failed} upload${failed === 1 ? "" : "s"} failed`
-      : `${done} upload${done === 1 ? "" : "s"} complete`;
-  const expanded = open ?? (active || waiting > 0 || failed > 0);
-  const toggle = `<button type="button" data-action="toggle-uploads" data-testid="toggle-uploads" aria-expanded="${expanded}" aria-label="${expanded ? "Collapse" : "Expand"} uploads"><span class="material-symbols-outlined" aria-hidden="true">${expanded ? "expand_more" : "expand_less"}</span></button>`;
-  return `<section class="uploads" data-testid="upload-panel" data-collapsed="${expanded ? "false" : "true"}">
-    <header><span data-testid="upload-title">${title}</span><span class="upload-actions">${toggle}<button type="button" data-action="dismiss-uploads" aria-label="Close uploads">×</button></span></header>
-    ${!expanded ? "" : uploads
-      .map(
-        (item) => `<div class="upload-row" data-status="${item.status}">
-          <span>${escapeHtml(item.name)}</span>${item.status === "waiting" ? `<span class="note" data-testid="upload-waiting">Waiting for wallet setup</span>` : item.status === "uploading" ? `<span class="note" data-testid="upload-note">Saving to Filecoin, about a minute. Keep this page open.</span>` : ""}
+    : queue.active
+      ? `Downloading ${queue.active.name}`
+      : waiting
+        ? `${waiting} upload${waiting === 1 ? "" : "s"} waiting for wallet setup`
+        : failed
+          ? `${failed} upload${failed === 1 ? "" : "s"} failed`
+          : queue.error
+            ? "A download failed"
+            : [done ? `${done} upload${done === 1 ? "" : "s"} complete` : "", downloaded ? `${downloaded} download${downloaded === 1 ? "" : "s"} complete` : ""].filter(Boolean).join(", ") || "Transfers";
+  const expanded = (model.uploadsOpen ?? null) ?? (active || waiting > 0 || failed > 0 || Boolean(queue.active) || queue.pending.length > 0 || Boolean(queue.error));
+  const toggle = `<button type="button" data-action="toggle-uploads" data-testid="toggle-uploads" aria-expanded="${expanded}" aria-label="${expanded ? "Collapse" : "Expand"} transfers"><span class="material-symbols-outlined" aria-hidden="true">${expanded ? "expand_more" : "expand_less"}</span></button>`;
+  const uploadRows = !expanded
+    ? ""
+    : uploads
+        .map(
+          (item) => `<div class="upload-row" data-status="${item.status}">
+          ${item.status === "done" ? `<button type="button" data-action="open-upload" data-path="${encodeURIComponent(item.id)}" data-testid="open-upload">${escapeHtml(item.name)}</button>` : `<span>${escapeHtml(item.name)}</span>`}${item.status === "waiting" ? `<span class="note" data-testid="upload-waiting">Waiting for wallet setup</span>` : item.status === "uploading" ? `<span class="note" data-testid="upload-note">Saving to Filecoin, about a minute. Keep this page open.</span>` : ""}
           <progress value="${item.progress}" max="100"></progress>
         </div>`,
-      )
-      .join("")}
+        )
+        .join("");
+  const downloads = hasDownloads ? `<div class="download-queue" data-testid="download-queue">${expanded ? downloadRows(model) : ""}</div>` : "";
+  return `<section class="uploads" data-testid="upload-panel" data-collapsed="${expanded ? "false" : "true"}">
+    <header><span data-testid="upload-title">${title}</span><span class="upload-actions">${toggle}<button type="button" data-action="dismiss-uploads" aria-label="Close transfers">×</button></span></header>
+    ${uploadRows}${downloads}
   </section>`;
 }
 

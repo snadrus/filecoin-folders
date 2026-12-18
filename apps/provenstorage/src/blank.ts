@@ -35,6 +35,42 @@ export function blankBytes(kind: FelKind, title: string): Uint8Array {
   return new TextEncoder().encode(JSON.stringify(doc));
 }
 
+export interface TemplateSpec {
+  id: string;
+  kind: FelKind;
+  title: string;
+  paragraphs?: string[];
+  headers?: string[];
+}
+
+/** Starter files for the New menu. Blank ones match the empty editor snapshots. */
+export const TEMPLATES: TemplateSpec[] = [
+  { id: "meeting", kind: "felarumi", title: "Meeting notes", paragraphs: ["Agenda", "Notes", "Actions"] },
+  { id: "proposal", kind: "felarumi", title: "Project proposal", paragraphs: ["Goal", "Plan", "Risks"] },
+  { id: "pen-blank", kind: "felarumi", title: "Blank document", paragraphs: [""] },
+  { id: "budget", kind: "felanumio", title: "Budget", headers: ["Item", "Amount", "Notes"] },
+  { id: "tasks", kind: "felanumio", title: "Task tracker", headers: ["Task", "Owner", "Status"] },
+  { id: "grid-blank", kind: "felanumio", title: "Blank spreadsheet", headers: [] },
+];
+
+export function templateById(id: string): TemplateSpec | undefined {
+  return TEMPLATES.find((spec) => spec.id === id);
+}
+
+export function templateBytes(spec: TemplateSpec): Uint8Array {
+  if (spec.kind === "felarumi") {
+    const lines = spec.paragraphs?.length ? spec.paragraphs : [""];
+    const doc = { v: 1, type: "doc", title: spec.title, content: lines.map((text) => ({ type: "paragraph", text })) };
+    return new TextEncoder().encode(JSON.stringify(doc));
+  }
+  const cells: Record<string, string> = {};
+  (spec.headers ?? []).forEach((header, index) => {
+    cells[`${String.fromCharCode(65 + index)}1`] = header;
+  });
+  const sheet = { v: 1, type: "sheet", title: spec.title, sheets: [{ name: "Sheet1", cells }] };
+  return new TextEncoder().encode(JSON.stringify(sheet));
+}
+
 /** The known editor extension on `name`, or "" if it has none. */
 export function knownExt(name: string): string {
   const lower = name.toLowerCase();

@@ -1,6 +1,6 @@
 import type { Stat } from "fil-folders";
 
-export type NavId = "drive" | "recent" | "starred" | "trash" | "loose";
+export type NavId = "drive" | "recent" | "starred" | "shared" | "trash" | "loose" | "storage";
 export type ViewMode = "list" | "grid";
 export type SortKey = "name" | "owner" | "mtime" | "size" | "opened";
 export type FelKind = "felarumi" | "felanumio";
@@ -62,7 +62,7 @@ export function matchesQuery(entry: { name: string; path: string }, query: strin
 }
 
 /** Search type chips, in the order they appear. Empty is "Any type". */
-export const TYPE_FILTERS = ["", "folder", "document", "spreadsheet", "image", "pdf"] as const;
+export const TYPE_FILTERS = ["", "folder", "document", "spreadsheet", "image", "pdf", "video", "audio"] as const;
 export type TypeFilter = (typeof TYPE_FILTERS)[number];
 
 const TYPE_LABEL: Record<TypeFilter, string> = {
@@ -72,6 +72,8 @@ const TYPE_LABEL: Record<TypeFilter, string> = {
   spreadsheet: "Spreadsheets",
   image: "Images",
   pdf: "PDFs",
+  video: "Videos",
+  audio: "Audio",
 };
 
 export function typeFilterLabel(filter: TypeFilter): string {
@@ -86,6 +88,8 @@ export function matchesType(entry: { name: string; type: string; mime?: string }
   if (entry.type === "dir") return false;
   if (filter === "pdf") return mime === "application/pdf" || name.endsWith(".pdf");
   if (filter === "image") return mime.startsWith("image/") || /\.(png|jpe?g|gif|webp|svg)$/.test(name);
+  if (filter === "video") return mime.startsWith("video/") || /\.(mp4|webm|mov|mkv)$/.test(name);
+  if (filter === "audio") return mime.startsWith("audio/") || /\.(mp3|wav|m4a|ogg)$/.test(name);
   if (filter === "spreadsheet") return felKind(entry.name) === "felanumio" || name.endsWith(".csv");
   return felKind(entry.name) === "felarumi" || mime.startsWith("text/") || name.endsWith(".md") || name.endsWith(".txt");
 }
@@ -107,11 +111,13 @@ export function modifiedFilterLabel(filter: ModifiedFilter): string {
 
 /** Search location chips. Empty is the whole set of folders. */
 export const LOCATION_FILTERS = ["", "folder"] as const;
-export type LocationFilter = (typeof LOCATION_FILTERS)[number];
+export type LocationFilter = (typeof LOCATION_FILTERS)[number] | "starred" | "trash";
 
 const LOCATION_LABEL: Record<LocationFilter, string> = {
   "": "Anywhere",
   folder: "This folder",
+  starred: "Starred",
+  trash: "Trash",
 };
 
 export function locationFilterLabel(filter: LocationFilter): string {
@@ -120,10 +126,39 @@ export function locationFilterLabel(filter: LocationFilter): string {
 
 /** "This folder" keeps the open folder and what is inside it. */
 export function matchesLocation(path: string, cwd: string, filter: LocationFilter): boolean {
+  if (filter === "trash") return isTrashPath(path);
   if (filter !== "folder") return true;
   const base = !cwd || cwd === "/" ? "" : cwd.replace(/\/$/, "");
   if (!base) return true;
   return path === base || path.startsWith(`${base}/`);
+}
+
+export type SizeFilter = "" | "small" | "medium" | "large";
+
+const MB = 1024 * 1024;
+
+/** Size bands for advanced search. Folders have no byte size, so a band keeps files only. */
+export function matchesSize(type: string, size: number, filter: SizeFilter): boolean {
+  if (!filter) return true;
+  if (type !== "file") return false;
+  if (filter === "small") return size < MB;
+  if (filter === "medium") return size >= MB && size < 10 * MB;
+  return size >= 10 * MB;
+}
+
+/** Inclusive calendar dates (yyyy-mm-dd). An empty bound is open. */
+export function matchesDateRange(mtime: number, from: string, to: string, now = Date.now()): boolean {
+  if (!from && !to) return true;
+  const when = mtime > 0 && mtime < 10_000_000_000 ? mtime * 1000 : mtime || now;
+  if (from) {
+    const start = Date.parse(`${from}T00:00:00`);
+    if (!Number.isNaN(start) && when < start) return false;
+  }
+  if (to) {
+    const end = Date.parse(`${to}T23:59:59.999`);
+    if (!Number.isNaN(end) && when > end) return false;
+  }
+  return true;
 }
 
 export function matchesModified(mtime: number, filter: ModifiedFilter, now = Date.now()): boolean {
@@ -238,7 +273,9 @@ export function copyName(name: string): string {
 export function breadcrumbs(nav: NavId, cwd: string, rootLabel = "My Folders"): { label: string; path: string }[] {
   if (nav === "recent") return [{ label: "Recent", path: "" }];
   if (nav === "starred") return [{ label: "Starred", path: "" }];
+  if (nav === "shared") return [{ label: "Shared with me", path: "" }];
   if (nav === "loose") return [{ label: "Loose pieces", path: "" }];
+  if (nav === "storage") return [{ label: "Storage", path: "" }];
   if (nav === "trash") {
     const crumbs = [{ label: "Trash", path: TRASH_PATH }];
     if (cwd === TRASH_PATH || !cwd.startsWith(`${TRASH_PATH}/`)) return crumbs;
@@ -417,4 +454,42 @@ export function toBigInt(value: unknown): bigint {
   if (typeof value === "number") return Number.isFinite(value) ? BigInt(Math.trunc(value)) : 0n;
   if (typeof value === "string" && /^-?\d+$/.test(value.trim())) return BigInt(value.trim());
   return 0n;
+}
+
+/** One folder in the sidebar tree. Children are listed only while `expanded` is set. */
+export interface FolderBranch {
+  path: string;
+  name: string;
+  depth: number;
+  childCount: number;
+  expanded: boolean;
+}
+
+/** Folders under My Folders, indented. Trash is left out. A folder's children show when its path is in `open`. */
+export function folderBranches(
+  entries: readonly { path: string; name: string; type: string }[],
+  open: ReadonlySet<string>,
+): FolderBranch[] {
+  const byParent = new Map<string, { path: string; name: string }[]>();
+  for (const entry of entries) {
+    if (entry.type !== "dir" || entry.path === "/" || isTrashPath(entry.path)) continue;
+    const parent = parentPath(entry.path);
+    const list = byParent.get(parent) ?? [];
+    list.push({ path: entry.path, name: entry.name });
+    byParent.set(parent, list);
+  }
+  for (const list of byParent.values()) {
+    list.sort((a, b) => a.name.localeCompare(b.name, undefined, { numeric: true, sensitivity: "base" }));
+  }
+  const out: FolderBranch[] = [];
+  const walk = (parent: string, depth: number) => {
+    for (const dir of byParent.get(parent) ?? []) {
+      const children = byParent.get(dir.path) ?? [];
+      const expanded = open.has(dir.path);
+      out.push({ path: dir.path, name: dir.name, depth, childCount: children.length, expanded });
+      if (expanded) walk(dir.path, depth + 1);
+    }
+  };
+  walk("/", 0);
+  return out;
 }

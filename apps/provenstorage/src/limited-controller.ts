@@ -80,7 +80,7 @@ export const PRIVATE_INCLUDED_NOTE =
   "This bundle includes the private-folder keys. Anyone with this file can read and write your private files. The group key does not expire when the controller key does, so treat the file like a password.";
 export const OWNER_PRF_LABEL = "trefolders/private-owner/v1";
 export const OWNER_INCLUDED_NOTE =
-  "This bundle includes the raw passkey PRF output and the owner signing key. The holder has full owner control of this drive with no expiry. USDFC still cannot be withdrawn (the contract refuses).";
+  "This bundle includes the raw passkey PRF output and the owner signing key. The holder has full owner control of these folders with no expiry. USDFC still cannot be withdrawn (the contract refuses).";
 export const OWNER_NOT_INCLUDED_NOTE =
   "The owner key (raw passkey PRF output and owner signing key) is not in this bundle. The controller key can add and remove files until it expires and can read and write private files, but it cannot act as the passkey owner.";
 
@@ -178,7 +178,7 @@ export function buildControllerBundle(input: ControllerBundleInput): LimitedCont
       : { included: false, note: OWNER_NOT_INCLUDED_NOTE },
     relay: controllerRelay({ sponsorUrl: input.sponsorUrl, chainId: input.chainId, account: input.account }),
     notes: [
-      "Anyone holding this file can add and remove files in this drive until the controller key expires. It can never withdraw USDFC.",
+      "Anyone holding this file can add and remove files in these folders until the controller key expires. It can never withdraw USDFC.",
       "Registry commits go through Execute(FolderRegistry.commit) signed by the controller key and relayed by the sponsor API (/execute); piece adds and removals are signed by the controller key for the storage provider.",
       "Session/controller keys may also Execute arbitrary value=0 contract calls through /execute (any target except USDFC, Filecoin Pay, SessionKeyRegistry, and fund-moving selectors). See `relay`.",
       ...(input.ownerMaterial ? [OWNER_INCLUDED_NOTE] : []),
