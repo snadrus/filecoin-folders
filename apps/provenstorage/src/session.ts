@@ -94,21 +94,28 @@ export function observeRegistry(inner: Registry): { registry: Registry; cas: Cas
   };
 }
 
+/** E2E private volume: a fixed key, no wallet signature. Production never takes this path. */
+function e2ePrivate(): boolean {
+  return import.meta.env.VITE_E2E === "1" && typeof location !== "undefined" && new URLSearchParams(location.search).get("private") === "1";
+}
+
 export async function openMockSession(volumeName = DEFAULT_VOLUME): Promise<Session & { registry: MemoryRegistry }> {
   const registry = new MemoryRegistry(E2E_OWNER);
   const observed = observeRegistry(registry);
+  const encrypted = e2ePrivate();
   const volume = await openVolume({
     storage: new MemoryStorage(),
     registry: observed.registry,
     owner: E2E_OWNER,
     name: volumeName,
+    ...(encrypted ? { encryption: { key: new Uint8Array(32).fill(7), perFileKeys: true as const } } : {}),
   });
   if (import.meta.env.VITE_E2E === "1") await restoreMemoryVolume(volume, E2E_OWNER, volumeName);
   return {
     volume,
     owner: E2E_OWNER,
     chain: "calibration",
-    encrypted: false,
+    encrypted,
     volumeName,
     cas: observed.cas,
     registry,

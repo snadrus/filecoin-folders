@@ -1,11 +1,44 @@
 import { NotFoundError, type Stat, type Volume } from "fil-folders";
 import { namespacedStorageKey, readNamespacedStorage, writeNamespacedStorage } from "@provenstorage/sponsored-client";
+import { isHiddenMetaPath } from "./shared-with-me.js";
 
 interface SavedFile {
   path: string;
   mime?: string;
   b64?: string;
   dir?: boolean;
+  /** App metadata is sealed so a share link is not plaintext in this snapshot. */
+  sealed?: boolean;
+}
+
+const SEAL = new TextEncoder().encode("fifolders-e2e-meta-wrap-v1");
+
+async function sealKey(): Promise<CryptoKey> {
+  const raw = await crypto.subtle.digest("SHA-256", SEAL);
+  return crypto.subtle.importKey("raw", raw, "AES-GCM", false, ["encrypt", "decrypt"]);
+}
+
+async function sealBytes(plain: Uint8Array): Promise<Uint8Array> {
+  const key = await sealKey();
+  const iv = crypto.getRandomValues(new Uint8Array(12));
+  const copy = new ArrayBuffer(plain.byteLength);
+  new Uint8Array(copy).set(plain);
+  const cipher = new Uint8Array(await crypto.subtle.encrypt({ name: "AES-GCM", iv }, key, copy));
+  const out = new Uint8Array(iv.byteLength + cipher.byteLength);
+  out.set(iv, 0);
+  out.set(cipher, iv.byteLength);
+  return out;
+}
+
+async function openSealed(bytes: Uint8Array): Promise<Uint8Array> {
+  const key = await sealKey();
+  const iv = bytes.subarray(0, 12);
+  const data = bytes.subarray(12);
+  const copy = new ArrayBuffer(data.byteLength);
+  new Uint8Array(copy).set(data);
+  const ivCopy = new ArrayBuffer(iv.byteLength);
+  new Uint8Array(ivCopy).set(iv);
+  return new Uint8Array(await crypto.subtle.decrypt({ name: "AES-GCM", iv: ivCopy }, key, copy));
 }
 
 function key(owner: string, volumeName: string): string {
@@ -38,6 +71,18 @@ export function saveView(owner: string, volumeName: string, view: SavedView): vo
   localStorage.setItem(viewKey(owner, volumeName), JSON.stringify(view));
 }
 
+let snapshot: Promise<void> = Promise.resolve();
+
+/** One snapshot at a time, so a later save is not overwritten by an earlier walk. */
+export function queueMemorySnapshot(volume: Volume, owner: string, volumeName: string): Promise<void> {
+  const run = snapshot.then(() => persistMemoryVolume(volume, owner, volumeName));
+  snapshot = run.then(
+    () => undefined,
+    () => undefined,
+  );
+  return run;
+}
+
 export async function persistMemoryVolume(volume: Volume, owner: string, volumeName: string): Promise<void> {
   const saved: SavedFile[] = [];
   for (const entry of await walkAll(volume, "/")) {
@@ -46,7 +91,8 @@ export async function persistMemoryVolume(volume: Volume, owner: string, volumeN
       continue;
     }
     const bytes = await volume.get(entry.path);
-    saved.push({ path: entry.path, mime: entry.mime || "application/octet-stream", b64: bytesToB64(bytes) });
+    const stored = isHiddenMetaPath(entry.path) ? await sealBytes(bytes) : bytes;
+    saved.push({ path: entry.path, mime: entry.mime || "application/octet-stream", b64: bytesToB64(stored), ...(isHiddenMetaPath(entry.path) ? { sealed: true } : {}) });
   }
   localStorage.setItem(key(owner, volumeName), JSON.stringify(saved));
 }
@@ -71,7 +117,8 @@ export async function restoreMemoryVolume(volume: Volume, owner: string, volumeN
         continue;
       }
       if (!file.b64) continue;
-      await draft.put(file.path, b64ToBytes(file.b64), { mime: file.mime });
+      const bytes = b64ToBytes(file.b64);
+      await draft.put(file.path, file.sealed ? await openSealed(bytes) : bytes, { mime: file.mime });
     }
   });
 }

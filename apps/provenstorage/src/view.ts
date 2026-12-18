@@ -189,6 +189,8 @@ export interface ViewModel {
   owner: string;
   nav: NavId;
   sharedLinks?: SharedLink[];
+  sharedNote?: string;
+  sharedSettled?: boolean;
   /** Paths that open another file or folder. */
   shortcutPaths?: string[];
   canBack?: boolean;
@@ -1007,7 +1009,8 @@ function renderSharedPanel(model: ViewModel): string {
   const empty = links.length
     ? ""
     : `<p class="empty" data-testid="empty" role="status">Nothing shared with you yet</p><p class="empty-hint">Paste a share link to keep it here.</p>`;
-  return `<div class="shared-panel" data-testid="shared-panel">${form}${rows}${empty}</div>`;
+  const note = model.sharedNote ? `<p class="note" data-testid="shared-note">${escapeHtml(model.sharedNote)}</p>` : "";
+  return `<div class="shared-panel" data-testid="shared-panel" data-settled="${model.sharedSettled ? "1" : "0"}">${form}${note}${rows}${empty}</div>`;
 }
 
 function renderAdvancedSearch(model: ViewModel): string {

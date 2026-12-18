@@ -9,7 +9,7 @@ import { intentionallyLeaving } from "./intentional-nav.js";
 import { DEFAULT_VOLUME_LABEL } from "./volume-names.js";
 import { PieceUnavailableError } from "./piece-fallback.js";
 import { askUploadConflict } from "./upload-conflict.js";
-import { describeShareUrl, dropShare, pageLooksShared, rememberShare, type SharedLink } from "./shared-with-me.js";
+import { SHARED_META_PATH, SHARED_PRIVATE_NOTE, describeShareUrl, dropShare, isHiddenMetaPath, pageLooksShared, parseSharedList, rememberShare, scrubSharedStorage, type SharedLink } from "./shared-with-me.js";
 import { dropOffline, listOffline, loadOffline, saveOffline } from "./offline-cache.js";
 import { convertOfficeFile } from "./office-convert.js";
 import { addShortcut, dropShortcuts, folderPath, shortcutPath, shortcutsIn, type FolderShortcut } from "./shortcuts.js";
@@ -106,7 +106,7 @@ import {
   STAGED_TOO_BIG,
   type StagedOp,
 } from "./staged.js";
-import { loadSavedView, persistMemoryVolume, saveView } from "./volume-persist.js";
+import { loadSavedView, queueMemorySnapshot, saveView } from "./volume-persist.js";
 import { COPIES_KEY, copyTarget, dropCopy, loadCopies } from "./participant-copies.js";
 import { sharePageUrl } from "./share/share-page.js";
 import { privateFolderShareMaker, privateShareMaker } from "./private/share-hook.js";
@@ -284,6 +284,9 @@ export class DriveApp {
   origins: Record<string, string> = {};
   fileEvents: FileEvent[] = [];
   sharedLinks: SharedLink[] = [];
+  sharedNote = "";
+  sharedSettled = false;
+  #sharedWrite: Promise<void> = Promise.resolve();
   folderShortcuts: FolderShortcut[] = [];
   storageUsed = 0;
   busy = false;
@@ -1010,9 +1013,12 @@ export class DriveApp {
     this.folderColors = readJson<Record<string, string>>(this.colorKey()) ?? {};
     this.origins = readJson<Record<string, string>>(this.originKey()) ?? {};
     this.fileEvents = readJson<FileEvent[]>(this.activityKey()) ?? [];
-    this.sharedLinks = readJson<SharedLink[]>(this.sharedKey()) ?? [];
     this.folderShortcuts = readJson<FolderShortcut[]>(this.shortcutKey()) ?? [];
-    this.rememberPageShare();
+    this.scrubSharedStorage();
+    this.sharedLinks = [];
+    this.sharedNote = this.encrypted ? "" : SHARED_PRIVATE_NOTE;
+    this.sharedSettled = false;
+    void this.hydrateShared();
     if (this.owner) {
       const saved = loadSavedView(this.owner, this.volumeName);
       if (saved) {
@@ -1056,12 +1062,9 @@ export class DriveApp {
     return namespacedStorageKey(`fifolders:file-activity:${this.owner.toLowerCase()}:${this.volumeName}`);
   }
 
-  private sharedKey(): string {
-    return namespacedStorageKey("fifolders:shared-with-me");
-  }
-
-  private writeShared(): void {
-    localStorage.setItem(this.sharedKey(), JSON.stringify(this.sharedLinks));
+  private scrubSharedStorage(): void {
+    if (typeof localStorage === "undefined") return;
+    scrubSharedStorage(localStorage);
   }
 
   private shortcutKey(): string {
@@ -1078,15 +1081,90 @@ export class DriveApp {
 
   /** Remember a share link the person opened or pasted. Returns false when the text is not a link. */
   private rememberShared(raw: string): boolean {
-    if (!describeShareUrl(raw)) return false;
-    this.sharedLinks = rememberShare(this.sharedLinks, raw);
-    this.writeShared();
+    if (!this.applyShared(raw)) return false;
+    this.queueSharedWrite();
     return true;
   }
 
-  private rememberPageShare(): void {
-    if (typeof location === "undefined" || !pageLooksShared(location.href)) return;
-    this.rememberShared(location.href);
+  private applyShared(raw: string, openedAt = Date.now()): boolean {
+    if (!describeShareUrl(raw, openedAt)) return false;
+    this.sharedLinks = rememberShare(this.sharedLinks, raw, openedAt);
+    return true;
+  }
+
+  /** Read the private-volume file, then remember the open page. Public volumes stay in memory. */
+  private hydrateShared(): Promise<void> {
+    const run = this.#sharedWrite.then(() => this.readShared());
+    this.#sharedWrite = run.then(
+      () => undefined,
+      () => undefined,
+    );
+    return run;
+  }
+
+  private async readShared(): Promise<void> {
+    this.scrubSharedStorage();
+    let previous = "";
+    if (this.encrypted && this.volume) {
+      try {
+        previous = new TextDecoder().decode(await this.volume.get(SHARED_META_PATH));
+        for (const link of [...parseSharedList(previous)].reverse()) this.applyShared(link.url, link.openedAt);
+      } catch {
+        previous = "";
+      }
+      this.sharedNote = "";
+    } else {
+      this.sharedNote = SHARED_PRIVATE_NOTE;
+    }
+    if (typeof location !== "undefined" && pageLooksShared(location.href)) this.applyShared(location.href);
+    const next = JSON.stringify(this.sharedLinks);
+    if (this.encrypted && this.volume && next !== previous && (this.sharedLinks.length > 0 || previous)) {
+      try {
+        await this.persistShared();
+      } catch (error) {
+        this.toast(errorText(error));
+      }
+    }
+    this.sharedSettled = true;
+    this.render();
+  }
+
+  private queueSharedWrite(): void {
+    this.sharedSettled = false;
+    const run = this.#sharedWrite.then(async () => {
+      try {
+        await this.persistShared();
+      } catch (error) {
+        this.toast(errorText(error));
+      }
+    });
+    this.#sharedWrite = run.then(
+      () => {
+        this.sharedSettled = true;
+        this.render();
+      },
+      () => {
+        this.sharedSettled = true;
+        this.render();
+      },
+    );
+  }
+
+  /**
+   * Private (and already-unlocked encrypted) volumes store the list in a hidden file.
+   * The volume encrypts it. A public volume has no wallet-derived key without a new
+   * signature, so the list stays in memory for this session.
+   */
+  private async persistShared(): Promise<void> {
+    this.scrubSharedStorage();
+    if (!this.encrypted || !this.volume) {
+      this.sharedNote = SHARED_PRIVATE_NOTE;
+      return;
+    }
+    this.sharedNote = "";
+    const bytes = new TextEncoder().encode(JSON.stringify(this.sharedLinks));
+    await this.volume.put(SHARED_META_PATH, bytes, { mime: "application/json" });
+    if (import.meta.env.VITE_E2E === "1") await queueMemorySnapshot(this.volume, this.owner, this.volumeName);
   }
 
   private writeStars(): void {
@@ -1197,7 +1275,7 @@ export class DriveApp {
       this.loadState = "ok";
       this.loadError = "";
       this.saveCurrentView();
-      if (import.meta.env.VITE_E2E === "1") await persistMemoryVolume(this.volume, this.owner, this.volumeName);
+      if (import.meta.env.VITE_E2E === "1") await queueMemorySnapshot(this.volume, this.owner, this.volumeName);
     } catch (error) {
       if (isSessionPermissionError(error)) {
         if (!this.sessionPrompt) this.txlogOpen = true;
@@ -1261,7 +1339,7 @@ export class DriveApp {
       if (!(error instanceof NotFoundError)) throw error;
       if ((this.cwd || "/") !== "/") throw error;
     }
-    if ((this.cwd || "/") === "/") items = items.filter((entry) => entry.name !== ".trash");
+    if ((this.cwd || "/") === "/") items = items.filter((entry) => entry.name !== ".trash" && !isHiddenMetaPath(entry.path));
     const links = shortcutsIn(this.folderShortcuts, this.cwd || "/").map((shortcut) => ({
       name: shortcut.name,
       path: shortcutPath(shortcut),
@@ -1380,6 +1458,7 @@ export class DriveApp {
     }
     const out: Stat[] = [];
     for (const entry of entries) {
+      if (isHiddenMetaPath(entry.path)) continue;
       out.push(entry);
       if (entry.type === "dir") out.push(...(await this.walk(entry.path)));
     }
@@ -1893,7 +1972,7 @@ export class DriveApp {
   private foldersFrom(tree: { path: string; name: string; type: string }[]): { path: string; name: string; type: string }[] {
     const dirs = new Map<string, { path: string; name: string; type: string }>();
     for (const entry of tree) {
-      if (entry.type === "dir" && entry.path !== "/" && !isTrashPath(entry.path)) dirs.set(entry.path, { path: entry.path, name: entry.name, type: "dir" });
+      if (entry.type === "dir" && entry.path !== "/" && !isTrashPath(entry.path) && !isHiddenMetaPath(entry.path)) dirs.set(entry.path, { path: entry.path, name: entry.name, type: "dir" });
     }
     for (const op of this.staged) {
       if (op.op !== "mkdir" || !op.path || op.path === "/" || isTrashPath(op.path) || dirs.has(op.path)) continue;
@@ -3060,7 +3139,7 @@ export class DriveApp {
     if (action === "shared-remove") {
       const url = decodeURIComponent(actionEl?.dataset.url ?? "");
       this.sharedLinks = dropShare(this.sharedLinks, url);
-      this.writeShared();
+      this.queueSharedWrite();
       this.render();
       return;
     }
@@ -6010,6 +6089,8 @@ if (action === "empty-trash") {
       owner: this.owner,
       nav: this.nav,
       sharedLinks: this.sharedLinks,
+      sharedNote: this.sharedNote,
+      sharedSettled: this.sharedSettled,
       shortcutPaths: this.folderShortcuts.map((shortcut) => shortcutPath(shortcut)),
       canBack: this.#past.length > 0,
       canForward: this.#future.length > 0,
