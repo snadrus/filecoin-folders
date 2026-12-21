@@ -17,7 +17,7 @@ export interface ActiveDownload {
 export class DownloadQueue {
   active: ActiveDownload | null = null;
   pending: { id: string; name: string }[] = [];
-  finished: string[] = [];
+  finished: { name: string; path?: string }[] = [];
   error: string | null = null;
   scope: string | undefined;
   onChange: () => void = () => undefined;
@@ -84,7 +84,10 @@ export class DownloadQueue {
             this.error = `${job.name}: ${cause instanceof Error ? cause.message : "Unable to download the file"}`;
           }
         } finally {
-          if (ok && generation === this.#generation) this.finished = [...this.finished, job.name].slice(-3);
+          if (ok && generation === this.#generation) {
+            const path = job.id.startsWith("zip:") ? undefined : job.id;
+            this.finished = [...this.finished, { name: job.name, ...(path ? { path } : {}) }].slice(-3);
+          }
           if (this.active?.id === job.id) this.active = null;
           this.onChange();
         }
