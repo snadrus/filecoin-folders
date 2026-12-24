@@ -17,3 +17,5 @@
 /felanumio     /provengrid/       301
 /deck/*        /provendeck/:splat 301
 /deck          /provendeck/       301
+/pdf/*         /provensign/:splat 301
+/pdf           /provensign/       301

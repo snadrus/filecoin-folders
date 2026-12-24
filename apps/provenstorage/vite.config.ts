@@ -1,5 +1,5 @@
-import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
-import { resolve } from "node:path";
+import { createReadStream, existsSync, mkdirSync, readFileSync, statSync, writeFileSync } from "node:fs";
+import { extname, resolve } from "node:path";
 import { defineConfig, type Plugin } from "vite";
 import { DEMO_PRIMER_SLUG } from "./sponsor/demo-primer.js";
 
@@ -30,9 +30,49 @@ function networkSitePlugin(): Plugin {
 // libProven connector (/provenconnect/). Built only when VITE_PROVENCONNECT=1 (Calibration first; mainnet once it passes).
 const provenconnect: Record<string, string> = process.env.VITE_PROVENCONNECT === "1" ? { provenconnect: resolve(__dirname, "provenconnect/index.html") } : {};
 
+const EDITOR_MIME: Record<string, string> = {
+  ".html": "text/html; charset=utf-8",
+  ".js": "text/javascript; charset=utf-8",
+  ".mjs": "text/javascript; charset=utf-8",
+  ".css": "text/css; charset=utf-8",
+  ".svg": "image/svg+xml",
+  ".wasm": "application/wasm",
+};
+
+/** Serve staged `/provensign/` (and the other editors) from dist during e2e, when Pages staging has run. */
+function stagedEditorsPlugin(): Plugin {
+  const dist = resolve(__dirname, "dist");
+  return {
+    name: "provenstorage-staged-editors",
+    configureServer(server) {
+      server.middlewares.use((req, res, next) => {
+        const raw = (req.url || "").split("?")[0] || "";
+        if (!/^\/(provensign|provenpen|provengrid|provendeck)(\/|$)/.test(raw)) {
+          next();
+          return;
+        }
+        const rel = raw.replace(/^\/+/, "");
+        let file = resolve(dist, rel);
+        if (file !== dist && !file.startsWith(dist + "/")) {
+          next();
+          return;
+        }
+        if (existsSync(file) && statSync(file).isDirectory()) file = resolve(file, "index.html");
+        if (!existsSync(file) || !statSync(file).isFile()) {
+          next();
+          return;
+        }
+        res.statusCode = 200;
+        res.setHeader("content-type", EDITOR_MIME[extname(file)] || "application/octet-stream");
+        createReadStream(file).pipe(res);
+      });
+    },
+  };
+}
+
 export default defineConfig({
   base: "./",
-  plugins: [networkSitePlugin()],
+  plugins: [networkSitePlugin(), stagedEditorsPlugin()],
   server: { host: "127.0.0.1", port: 4173 },
   build: {
     target: "es2022",

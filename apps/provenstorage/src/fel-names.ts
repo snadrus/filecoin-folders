@@ -45,6 +45,7 @@ export function felTarget(origin: string, title: string | undefined): { from: st
   const current = known?.path ?? origin;
   const clean = (title ?? "").trim();
   if (!clean || clean === known?.title) return { from: current, to: current };
+  if (/\.pdf$/i.test(origin) || /\.pdf$/i.test(current)) return { from: current, to: current };
   const name = felFileName(clean, felKindOfPath(origin), knownExt(current) || undefined);
   if (!name) return { from: current, to: current };
   const dir = current.slice(0, current.lastIndexOf("/")) || "/";

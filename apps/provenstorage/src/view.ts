@@ -107,6 +107,8 @@ export interface FileActions {
   nested: boolean;
   /** The one selected file already has an offline copy. */
   offline?: boolean;
+  /** The one selected file is a PDF that ProvenSign can open. */
+  pdf?: boolean;
 }
 
 export interface ContextState {
@@ -116,6 +118,8 @@ export interface ContextState {
   directory: boolean;
   starred: boolean;
   offline?: boolean;
+  /** The target file is a PDF that ProvenSign can open. */
+  pdf?: boolean;
   /** Bottom-sheet heading on phones: the file name, or "N items". */
   title?: string;
   /** Loose pieces and UnixFS entries: actions launched from the row's ⋮. */
@@ -845,6 +849,7 @@ function renderFileMenu(actions: FileActions | undefined): string {
     ${item("delete-forever", "delete_forever", "Delete forever", none)}
     ${item("details", "info", "Details", none)}`
     : `${item("share", "share", "Share", !a.canShare)}
+    ${a.pdf ? item("annotate-sign", "draw", "Annotate & sign") : ""}
     ${item("open-tab", "tab", "Open in new tab", none && !place)}
     ${item("download", "download", "Download", none && !place)}
     ${item("toggle-offline", "offline_pin", a.offline ? "Remove offline copy" : "Make available offline", a.directory || (none && !place))}
@@ -1395,6 +1400,7 @@ function renderContext(context: ContextState): string {
   }
   return `<div class="menu floating" data-menu="context" data-testid="context-menu" role="menu" aria-label="Actions" style="left:${context.x}px;top:${context.y}px">
     ${title}${item("open", "open_in_new", "Open")}
+    ${context.pdf ? item("annotate-sign", "draw", "Annotate & sign") : ""}
     ${item("open-tab", "tab", "Open in new tab")}
     ${item("share", "share", "Share")}
     ${item("download", "download", "Download")}
@@ -1588,12 +1594,15 @@ function renderPreview(preview: PreviewState, prev: boolean, next: boolean): str
   const zoomButtons = image
     ? `<button type="button" data-action="preview-zoom" data-dir="out" data-testid="preview-zoom-out" aria-label="Zoom out" ${zoom <= 1 ? "disabled" : ""}><span class="material-symbols-outlined" aria-hidden="true">remove</span></button><button type="button" data-action="preview-zoom" data-dir="in" data-testid="preview-zoom-in" aria-label="Zoom in" ${zoom >= 3 ? "disabled" : ""}><span class="material-symbols-outlined" aria-hidden="true">add</span></button><button type="button" data-action="preview-rotate" data-testid="preview-rotate" aria-label="Rotate"><span class="material-symbols-outlined" aria-hidden="true">rotate_right</span></button>`
     : "";
+  const annotate = preview.kind === "pdf" && !preview.loading && !preview.unavailable
+    ? `<button type="button" data-action="annotate-sign" data-testid="annotate-sign">Annotate &amp; sign</button>`
+    : "";
   const step = (action: string, testid: string, label: string, icon: string, enabled: boolean) =>
     `<button type="button" class="preview-step" data-action="${action}" data-testid="${testid}" aria-label="${label}" ${enabled ? "" : "disabled"}><span class="material-symbols-outlined" aria-hidden="true">${icon}</span></button>`;
   return `<div class="backdrop preview-backdrop" data-testid="preview">
     ${step("preview-prev", "preview-prev", "Previous", "chevron_left", prev)}
     <div class="preview" role="dialog" aria-label="${escapeHtml(preview.name)}">
-      <header><h2>${escapeHtml(preview.name)}</h2><span class="preview-actions">${zoomButtons}${copyButton}${previewActionsHtml(preview)}<button type="button" data-action="preview-print" data-testid="preview-print" aria-label="Print"><span class="material-symbols-outlined" aria-hidden="true">print</span></button><button type="button" data-action="preview-tab" data-testid="preview-tab" aria-label="Open in a new tab"><span class="material-symbols-outlined" aria-hidden="true">open_in_new</span></button><button type="button" data-action="preview-fullscreen" data-testid="preview-fullscreen" aria-label="Full screen"><span class="material-symbols-outlined" aria-hidden="true">fullscreen</span></button><button type="button" data-action="close-preview" aria-label="Close preview"><span class="material-symbols-outlined" aria-hidden="true">close</span></button></span></header>
+      <header><h2>${escapeHtml(preview.name)}</h2><span class="preview-actions">${annotate}${zoomButtons}${copyButton}${previewActionsHtml(preview)}<button type="button" data-action="preview-print" data-testid="preview-print" aria-label="Print"><span class="material-symbols-outlined" aria-hidden="true">print</span></button><button type="button" data-action="preview-tab" data-testid="preview-tab" aria-label="Open in a new tab"><span class="material-symbols-outlined" aria-hidden="true">open_in_new</span></button><button type="button" data-action="preview-fullscreen" data-testid="preview-fullscreen" aria-label="Full screen"><span class="material-symbols-outlined" aria-hidden="true">fullscreen</span></button><button type="button" data-action="close-preview" aria-label="Close preview"><span class="material-symbols-outlined" aria-hidden="true">close</span></button></span></header>
       <div class="preview-body${image ? " preview-body-image" : ""}${image && zoom > 1 ? " zoomed" : ""}">${body}</div>
     </div>
     ${step("preview-next", "preview-next", "Next", "chevron_right", next)}

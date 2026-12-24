@@ -3,8 +3,8 @@
 set -euo pipefail
 root="$(cd "$(dirname "$0")/.." && pwd)"
 port="${STORIES_PORT:-4183}"
-# Pages pin: snadrus/collab-edit p2p head with ProvenDeck Phases 1–6.
-COLLAB_REF="${COLLAB_REF:-acd50eb60aa1d93c6172cf86e4309fe003e8a225}"
+# Pages pin: snadrus/collab-edit p2p head with ProvenSign Phases 1–6.
+COLLAB_REF="${COLLAB_REF:-0632bf4a1f01aa945b7369fba17d9b05e90380d5}"
 collab="${COLLAB_DIR:-$root/../collab-edit}"
 if [ "${SKIP_BUILD:-0}" != "1" ]; then
   (cd "$collab" && BUILD_ONLY=1 node --disable-warning=ExperimentalWarning --experimental-strip-types p2p/serve.ts >/dev/null)

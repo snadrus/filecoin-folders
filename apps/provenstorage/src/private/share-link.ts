@@ -43,7 +43,7 @@ export async function makeVolumeFileShare(input: {
     labels,
     file: { cid: info.contentCid, iv: info.iv, key: info.fileKey, name, size: info.size, ...(info.mime ? { mime: info.mime } : {}) },
   });
-  const editor = /\.(pspen|fipen|trepen|felarumi)$/i.test(name) ? "provenpen/" : /\.(psgrid|figrid|tregrid|felanumio)$/i.test(name) ? "provengrid/" : /\.(psdeck|pptx)$/i.test(name) ? "provendeck/" : "";
+  const editor = /\.(pspen|fipen|trepen|felarumi)$/i.test(name) ? "provenpen/" : /\.(psgrid|figrid|tregrid|felanumio)$/i.test(name) ? "provengrid/" : /\.(psdeck|pptx)$/i.test(name) ? "provendeck/" : /\.pdf$/i.test(name) ? "provensign/" : "";
   if (editor) {
     // ProvenPen / ProvenGrid open the saved version straight from the fragment (`fp=`), next to any room secret.
     const url = new URL("../" + editor, sharePageBase(input.base, input.chain));
