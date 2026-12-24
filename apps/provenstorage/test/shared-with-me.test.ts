@@ -10,6 +10,8 @@ describe("shared with me", () => {
     expect(share).toMatchObject({ name: "notes.txt", kind: "Document", openedAt: 5 });
     expect(share?.url).toContain("#fp=secret");
     expect(shareKind("Budget.psgrid")).toBe("Spreadsheet");
+    expect(shareKind("Pitch.psdeck")).toBe("Presentation");
+    expect(pageLooksShared("https://cal.scionbase.ai/provendeck/?name=Pitch.psdeck#fp=secret")).toBe(true);
     expect(describeShareUrl("not a link")).toBeNull();
   });
 

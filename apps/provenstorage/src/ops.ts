@@ -110,6 +110,10 @@ export function isBlankFelContent(raw: string): boolean {
       const sheets = parsed.sheets ?? [];
       return sheets.every((sheet) => !sheet.cells || Object.keys(sheet.cells).length === 0);
     }
+    if (parsed.type === "deck") {
+      const slides = (parsed as { slides?: { objects?: { text?: { text?: string } }[] }[] }).slides ?? [];
+      return slides.every((slide) => (slide.objects ?? []).every((obj) => !obj.text?.text || obj.text.text === "\n"));
+    }
   } catch {
     return false;
   }

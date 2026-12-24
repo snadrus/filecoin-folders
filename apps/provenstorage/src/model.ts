@@ -3,7 +3,7 @@ import type { Stat } from "fil-folders";
 export type NavId = "drive" | "recent" | "starred" | "shared" | "trash" | "loose" | "storage";
 export type ViewMode = "list" | "grid";
 export type SortKey = "name" | "owner" | "mtime" | "size" | "opened";
-export type FelKind = "felarumi" | "felanumio";
+export type FelKind = "felarumi" | "felanumio" | "feladeck";
 
 export const TRASH_PATH = "/.trash";
 export const METER_CAP = 5 * 1024 * 1024 * 1024;
@@ -91,6 +91,7 @@ export function matchesType(entry: { name: string; type: string; mime?: string }
   if (filter === "video") return mime.startsWith("video/") || /\.(mp4|webm|mov|mkv)$/.test(name);
   if (filter === "audio") return mime.startsWith("audio/") || /\.(mp3|wav|m4a|ogg)$/.test(name);
   if (filter === "spreadsheet") return felKind(entry.name) === "felanumio" || name.endsWith(".csv");
+  if (filter === "document") return felKind(entry.name) === "felarumi" || felKind(entry.name) === "feladeck" || mime.startsWith("text/") || name.endsWith(".md") || name.endsWith(".txt") || name.endsWith(".pptx");
   return felKind(entry.name) === "felarumi" || mime.startsWith("text/") || name.endsWith(".md") || name.endsWith(".txt");
 }
 
@@ -246,6 +247,7 @@ export function felKind(name: string): FelKind | null {
   const lower = name.toLowerCase();
   if (lower.endsWith(".pspen") || lower.endsWith(".fipen") || lower.endsWith(".trepen") || lower.endsWith(".felarumi")) return "felarumi";
   if (lower.endsWith(".psgrid") || lower.endsWith(".figrid") || lower.endsWith(".tregrid") || lower.endsWith(".felanumio")) return "felanumio";
+  if (lower.endsWith(".psdeck") || lower.endsWith(".pptx")) return "feladeck";
   return null;
 }
 
@@ -348,6 +350,8 @@ const MIME_BY_EXT: Record<string, string> = {
   txt: "text/plain",
   md: "text/markdown",
   json: "application/json",
+  psdeck: "application/vnd.feladeck+json",
+  pptx: "application/vnd.openxmlformats-officedocument.presentationml.presentation",
   csv: "text/csv",
   svg: "image/svg+xml",
   png: "image/png",
@@ -413,10 +417,10 @@ export function appLink(
   kind: FelKind,
   pieceCid: string,
   name: string,
-  bases: Record<FelKind, string>,
+  bases: { felarumi: string; felanumio: string; feladeck?: string },
   extra: AppLinkExtra = {},
 ): string {
-  const raw = bases[kind].trim();
+  const raw = (bases[kind] || (kind === "feladeck" ? "./provendeck/" : "")).trim();
   const href = extra.href || (typeof location !== "undefined" ? location.href : "https://provenstorage.scionbase.ai/");
   const url = new URL(raw, href);
   url.searchParams.set("fifolders", "1");

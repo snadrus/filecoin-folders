@@ -4,7 +4,7 @@ import path from "node:path";
 import { fileURLToPath } from "node:url";
 
 const dist = path.resolve(process.argv[2] || "apps/provenstorage/dist");
-const routes = ["/", "/identity/", "/provenclub/", "/person/", "/slack/callback/", "/wallet/", "/trepen/", "/tregrid/", "/felarumi/", "/felanumio/", "/fipen/", "/figrid/", "/ficlub/", "/fideploy/", "/provendeploy/", "/proofpen/", "/proofgrid/", "/provenpen/", "/provengrid/"];
+const routes = ["/", "/identity/", "/provenclub/", "/person/", "/slack/callback/", "/wallet/", "/trepen/", "/tregrid/", "/felarumi/", "/felanumio/", "/fipen/", "/figrid/", "/ficlub/", "/fideploy/", "/provendeploy/", "/proofpen/", "/proofgrid/", "/provenpen/", "/provengrid/", "/provendeck/", "/deck/"];
 
 function localFile(urlPath) {
   const clean = decodeURIComponent(urlPath.split("?")[0]);
@@ -51,6 +51,7 @@ for (const [file, needle] of [
   ["tregrid/index.html", "/provengrid/"],
   ["proofpen/index.html", "/provenpen/"],
   ["proofgrid/index.html", "/provengrid/"],
+  ["deck/index.html", "/provendeck/"],
   ["ficlub/index.html", "/provenclub/"],
   ["fideploy/index.html", "/provendeploy/"],
   ["404.html", "/provenpen"],
@@ -60,6 +61,10 @@ for (const [file, needle] of [
   ["404.html", "/tregrid"],
   ["provenpen/favicon.svg", "#0090FF"],
   ["provengrid/favicon.svg", "#178F4B"],
+  ["provendeck/favicon.svg", "#C5221F"],
+  ["provendeck/index.html", "ProvenDeck"],
+  ["provendeck/index.html", "provendeck-host.js"],
+  ["provendeck/app.js", "blankDeck"],
   ["_redirects", "/proofpen/*"],
   ["_redirects", "/provenpen/:splat"],
   ["_redirects", "/trepen/*"],
@@ -67,6 +72,8 @@ for (const [file, needle] of [
   ["_redirects", "/figrid"],
   ["_redirects", "/felarumi"],
   ["_redirects", "/felanumio"],
+  ["_redirects", "/deck"],
+  ["404.html", "/provendeck"],
 ]) {
   const full = path.join(dist, file);
   if (!fs.existsSync(full)) {
