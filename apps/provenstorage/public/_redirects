@@ -15,3 +15,5 @@
 /felarumi      /provenpen/        301
 /felanumio/*   /provengrid/:splat 301
 /felanumio     /provengrid/       301
+/deck/*        /provendeck/:splat 301
+/deck          /provendeck/       301

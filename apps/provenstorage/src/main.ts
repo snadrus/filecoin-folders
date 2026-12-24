@@ -6,6 +6,7 @@ import { DriveApp, type DriveAppOptions } from "./drive-app.js";
 import { readNetworkPreference } from "./network.js";
 import { prepareOnboarding, resumeOnboarding } from "./onboarding-controller.js";
 import { felBases, openMockSession, storedVolumeName, type Session } from "./session.js";
+import { installDeckHost } from "./deck-host.js";
 import { installSaveTrace } from "./save-trace.js";
 import { isSponsored } from "./sponsored.js";
 import { applyTheme } from "./theme.js";
@@ -31,6 +32,7 @@ function optionsFrom(session: Session, previous: DriveApp): DriveAppOptions {
     removalAdapters: session.removalAdapters,
     felarumiUrl: previous.felarumiUrl,
     felanumioUrl: previous.felanumioUrl,
+    feladeckUrl: previous.feladeckUrl,
     encryptPref: session.encrypted,
     onConnect: previous.onConnect,
     onDisconnect: previous.onDisconnect,
@@ -53,6 +55,7 @@ try {
     cas: { takeMerged: () => false },
     felarumiUrl: bases.felarumi,
     felanumioUrl: bases.felanumio,
+    feladeckUrl: bases.feladeck,
     encryptPref: false,
   });
 } catch (error) {
@@ -68,12 +71,14 @@ try {
     cas: { takeMerged: () => false },
     felarumiUrl: bases.felarumi,
     felanumioUrl: bases.felanumio,
+    feladeckUrl: bases.feladeck,
     encryptPref: false,
   });
 }
 
 // Mount first so the UI is always visible; resume runs behind it and may show the renew banner.
 app.mount(root);
+installDeckHost(app);
 if (import.meta.env.VITE_E2E === "1") (window as unknown as { __ffapp?: DriveApp }).__ffapp = app;
 // Background failures (wallet extensions, SDK polling) are reported, never fatal.
 window.addEventListener("error", (event) => app.reportBackgroundError(event.error ?? event.message));

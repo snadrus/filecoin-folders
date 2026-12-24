@@ -129,6 +129,7 @@ export interface DriveAppOptions {
   cas: CasObserver;
   felarumiUrl: string;
   felanumioUrl: string;
+  feladeckUrl?: string;
   encryptPref?: boolean;
   panel?: WalletPanel | null;
   /** `create`: "Create a new storage folder" — passkey, then straight to Checkout. */
@@ -199,6 +200,7 @@ export class DriveApp {
   cas: CasObserver;
   felarumiUrl: string;
   felanumioUrl: string;
+  feladeckUrl: string;
   encryptPref: boolean;
   onConnect?: DriveAppOptions["onConnect"];
   onSetupAction?: DriveAppOptions["onSetupAction"];
@@ -422,6 +424,7 @@ export class DriveApp {
     this.cas = options.cas;
     this.felarumiUrl = options.felarumiUrl;
     this.felanumioUrl = options.felanumioUrl;
+    this.feladeckUrl = options.feladeckUrl || "./provendeck/";
     this.encryptPref = options.encryptPref ?? false;
     this.onConnect = options.onConnect;
     this.onSetupAction = options.onSetupAction;
@@ -1202,23 +1205,32 @@ export class DriveApp {
     return "/";
   }
 
-  /** A starter ProvenPen or ProvenGrid file in the open folder. */
+  /** A starter ProvenPen, ProvenGrid, or ProvenDeck file. Presentations land in /ProvenDeck. */
   private async createTemplate(id: string): Promise<void> {
     const spec = templateById(id);
     if (!spec) return;
     this.newMenu = false;
-    const dir = this.destDir();
+    const dir = spec.kind === "feladeck" ? "/ProvenDeck" : this.destDir();
     const requested = felFileName(spec.title, spec.kind);
     const taken = new Set(this.entries.filter((entry) => parentPath(entry.path) === dir).map((entry) => entry.name));
     const name = uniqueName(requested, taken);
     const path = joinPath(dir, name);
     const bytes = templateBytes(spec);
-    this.entries = this.order([...this.entries, { name, path, type: "file", size: bytes.byteLength, mtime: Date.now(), mime: "application/json" }]);
-    this.selected = [path];
-    this.anchor = path;
+    const mime = spec.kind === "feladeck" ? "application/vnd.feladeck+json" : "application/json";
+    const here = this.cwd || "/";
+    if (parentPath(path) === here) {
+      this.entries = this.order([...this.entries, { name, path, type: "file", size: bytes.byteLength, mtime: Date.now(), mime }]);
+      this.selected = [path];
+      this.anchor = path;
+    } else if (spec.kind === "feladeck" && here === "/" && !this.entries.some((entry) => entry.path === "/ProvenDeck")) {
+      this.entries = this.order([...this.entries, { name: "ProvenDeck", path: "/ProvenDeck", type: "dir", size: 0, mtime: Date.now() }]);
+    }
     this.render();
     try {
-      await this.enqueue(() => this.stage([{ op: "put", path, bytes: bytesToB64(bytes), mime: "application/json" }], { autosave: true }));
+      const staged: StagedOp[] = [];
+      if (spec.kind === "feladeck") staged.push({ op: "mkdir", path: "/ProvenDeck" });
+      staged.push({ op: "put", path, bytes: bytesToB64(bytes), mime });
+      await this.enqueue(() => this.stage(staged, { autosave: true }));
       this.noteFileEvent(path, "uploaded");
     } catch (error) {
       this.toast(errorText(error));
@@ -1238,7 +1250,7 @@ export class DriveApp {
     else this.render();
   }
 
-  private viewVolume(): Volume | null {
+  viewVolume(): Volume | null {
     return this.#draft ?? this.volume;
   }
 
@@ -1903,7 +1915,9 @@ export class DriveApp {
       return;
     }
     // Like Drive's New: the doc lives in the folder you are in, and saving fills that same item.
-    const dir = this.nav === "drive" ? this.cwd || "/" : "/";
+    // New presentations default to /ProvenDeck unless the person is already browsing that folder.
+    const here = this.nav === "drive" ? this.cwd || "/" : "/";
+    const dir = kind === "feladeck" ? (here === "/ProvenDeck" || here.startsWith("/ProvenDeck/") ? here : "/ProvenDeck") : here;
     const taken = new Set([
       ...loadOps()
         .filter((op) => op.path && parentPath(op.path) === dir)
@@ -1912,7 +1926,7 @@ export class DriveApp {
     ]);
     const name = uniqueName(requested, taken);
     const path = joinPath(dir, name);
-    const url = appLink(kind, "", name, { felarumi: this.felarumiUrl, felanumio: this.felanumioUrl }, {
+    const url = appLink(kind, "", name, { felarumi: this.felarumiUrl, felanumio: this.felanumioUrl, feladeck: this.feladeckUrl }, {
       path,
       volume: this.volumeName,
       owner: this.owner,
@@ -1929,7 +1943,7 @@ export class DriveApp {
       volume: this.volumeName,
       owner: this.owner,
       stage: "pending",
-      mime: "application/json",
+      mime: kind === "feladeck" ? "application/vnd.feladeck+json" : "application/json",
       size: 0,
     });
     this.entries = this.mergePending(this.entries);
@@ -3272,10 +3286,10 @@ if (action === "empty-trash") {
       this.render();
       return;
     }
-    if (action === "new-felarumi" || action === "new-felanumio") {
+    if (action === "new-felarumi" || action === "new-felanumio" || action === "new-feladeck") {
       this.newMenu = false;
       // No name prompt: the editor's title names the file once it saves.
-      const kind: FelKind = action === "new-felanumio" ? "felanumio" : "felarumi";
+      const kind: FelKind = action === "new-felanumio" ? "felanumio" : action === "new-feladeck" ? "feladeck" : "felarumi";
       this.openNewFel(kind, defaultFelTitle(kind));
       return;
     }
@@ -4195,6 +4209,11 @@ if (action === "empty-trash") {
       writeNamespacedStorage("fifolders:figrid-url", target.value);
       return;
     }
+    if (target.dataset.testid === "feladeck-url") {
+      this.feladeckUrl = target.value;
+      writeNamespacedStorage("fifolders:fideck-url", target.value);
+      return;
+    }
     if (target.dataset.testid === "dialog-input" && this.dialog && this.dialog.mode !== "move") {
       this.dialog.value = target.value;
       return;
@@ -4292,6 +4311,7 @@ if (action === "empty-trash") {
       if (key === "f") this.dialog = { mode: "new-folder", title: "New folder", submit: "Create", value: "" };
       else if (key === "t") this.openNewFel("felarumi", defaultFelTitle("felarumi"));
       else if (key === "s") this.openNewFel("felanumio", defaultFelTitle("felanumio"));
+      else if (key === "p") this.openNewFel("feladeck", defaultFelTitle("feladeck"));
       else if (key === "u") this.pickFiles(false);
       else if (key === "i") this.pickFiles(true);
       else return true;
@@ -5306,6 +5326,8 @@ if (action === "empty-trash") {
     if (felarumi) this.felarumiUrl = felarumi.value;
     const felanumio = root.querySelector<HTMLInputElement>("[data-testid=felanumio-url]");
     if (felanumio) this.felanumioUrl = felanumio.value;
+    const feladeck = root.querySelector<HTMLInputElement>("[data-testid=feladeck-url]");
+    if (feladeck) this.feladeckUrl = feladeck.value;
     const dialogInput = root.querySelector<HTMLInputElement>("[data-testid=dialog-input]");
     if (dialogInput && this.dialog && this.dialog.mode !== "move") this.dialog.value = dialogInput.value;
     const note = root.querySelector<HTMLTextAreaElement>("[data-testid=detail-description]");
@@ -5677,7 +5699,7 @@ if (action === "empty-trash") {
     const byPath = new Map(entries.map((entry) => [entry.path, entry]));
     const cwd = this.cwd || "/";
     if (cwd === "/" && this.nav === "drive") {
-      for (const name of ["TrePen", "TreGrid", "FiPen", "FiGrid", "Felarumi", "Felanumio"]) {
+      for (const name of ["TrePen", "TreGrid", "ProvenDeck", "FiPen", "FiGrid", "Felarumi", "Felanumio"]) {
         const path = `/${name}`;
         if (ops.some((op) => op.path?.startsWith(`${path}/`)) && !byPath.has(path)) {
           byPath.set(path, { name, path, type: "dir", size: 0, mtime: Date.now() });
@@ -5766,7 +5788,7 @@ if (action === "empty-trash") {
         const parent = parentPath(path);
         if (parent !== "/") await draft.mkdir(parent);
         if (renameFrom) await draft.mv(renameFrom, path);
-        return draft.put(path, next, { mime: "application/json" });
+        return draft.put(path, next, { mime: path.toLowerCase().endsWith(".psdeck") ? "application/vnd.feladeck+json" : "application/json" });
       });
       // Optimistic tx returns once the registry commit is broadcast. Wait until the commit lands (or rolls back) before
       // telling ProvenPen the file is saved; the provider's pieces/added confirmation keeps running in the background and a
@@ -5930,7 +5952,7 @@ if (action === "empty-trash") {
     const name = stat.path.split("/").pop() || stat.name;
     const kind = felKind(name);
     if (!kind) return;
-    const url = appLink(kind, stat.pieceCid ?? "", name, { felarumi: this.felarumiUrl, felanumio: this.felanumioUrl }, {
+    const url = appLink(kind, stat.pieceCid ?? "", name, { felarumi: this.felarumiUrl, felanumio: this.felanumioUrl, feladeck: this.feladeckUrl }, {
       path: stat.path,
       volume: this.volumeName,
       owner: this.owner,
@@ -6162,6 +6184,7 @@ if (action === "empty-trash") {
       dragging: this.dragging,
       felarumiUrl: this.felarumiUrl,
       felanumioUrl: this.felanumioUrl,
+      feladeckUrl: this.feladeckUrl,
       connectError: this.connectError,
       wallets: this.wallets,
       walletRdns: this.walletRdns,

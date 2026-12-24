@@ -256,6 +256,7 @@ describe("DriveApp", () => {
       root.querySelector<HTMLButtonElement>("[data-testid=new-button]")!.click();
       expect(root.querySelector("[data-action=new-felarumi]")?.textContent).toContain("ProvenPen document");
       expect(root.querySelector("[data-action=new-felanumio]")?.textContent).toContain("ProvenGrid spreadsheet");
+      expect(root.querySelector("[data-action=new-feladeck]")?.textContent).toContain("ProvenDeck presentation");
       root.querySelector<HTMLButtonElement>("[data-action=new-felarumi]")!.click();
       expect(root.querySelector("[data-testid=dialog-input]")).toBeNull();
       await app.settled;
@@ -277,6 +278,53 @@ describe("DriveApp", () => {
       const sheetUrl = new URL(opened[1] ?? "");
       expect(sheetUrl.origin).toBe("https://felanumio.example");
       expect(sheetUrl.searchParams.get("path")).toBe("/Untitled spreadsheet.psgrid");
+
+      root.querySelector<HTMLButtonElement>("[data-testid=new-button]")!.click();
+      root.querySelector<HTMLButtonElement>("[data-action=new-feladeck]")!.click();
+      await app.settled;
+      expect(entry(root, "ProvenDeck")).toBeTruthy();
+      const deckUrl = new URL(opened[2] ?? "");
+      expect(deckUrl.pathname).toContain("provendeck");
+      expect(deckUrl.searchParams.get("path")).toBe("/ProvenDeck/Untitled presentation.psdeck");
+      expect(deckUrl.searchParams.get("name")).toBe("Untitled presentation.psdeck");
+    } finally {
+      window.open = previous;
+    }
+  });
+
+  it("opens a .psdeck and a .pptx in ProvenDeck", async () => {
+    const opened: string[] = [];
+    const previous = window.open;
+    window.open = ((url?: string | URL) => {
+      opened.push(String(url));
+      return null;
+    }) as typeof window.open;
+    try {
+      const session = await openMockSession();
+      await session.volume.mkdir("/ProvenDeck");
+      await session.volume.put("/ProvenDeck/Pitch.psdeck", new TextEncoder().encode("{}"), { mime: "application/vnd.feladeck+json" });
+      await session.volume.put("/Slides.pptx", new Uint8Array([0x50, 0x4b]), { mime: "application/vnd.openxmlformats-officedocument.presentationml.presentation" });
+      const root = document.createElement("div");
+      document.body.appendChild(root);
+      const app = new DriveApp({
+        volume: session.volume,
+        owner: session.owner,
+        chain: "calibration",
+        encrypted: false,
+        volumeName: session.volumeName,
+        cas: session.cas,
+        felarumiUrl: "https://felarumi.example",
+        felanumioUrl: "https://felanumio.example",
+        feladeckUrl: "https://feladeck.example",
+      });
+      app.mount(root);
+      await app.settled;
+      entry(root, "Slides.pptx")!.dispatchEvent(new MouseEvent("dblclick", { bubbles: true }));
+      entry(root, "ProvenDeck")!.dispatchEvent(new MouseEvent("dblclick", { bubbles: true }));
+      await app.settled;
+      entry(root, "Pitch.psdeck")!.dispatchEvent(new MouseEvent("dblclick", { bubbles: true }));
+      expect(opened.some((href) => href.includes("feladeck.example") && href.includes("Pitch.psdeck"))).toBe(true);
+      expect(opened.some((href) => href.includes("feladeck.example") && href.includes("Slides.pptx"))).toBe(true);
     } finally {
       window.open = previous;
     }

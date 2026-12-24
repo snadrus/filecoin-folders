@@ -18,6 +18,17 @@ export function felarumiSvg(): string {
   </svg>`;
 }
 
+/** Original ProvenDeck mark. A folded-corner page in red with a 16:9 slide. */
+export function feladeckSvg(): string {
+  return `<svg class="fel-icon" viewBox="0 0 32 32" aria-hidden="true">
+    <path fill="#C5221F" d="M6 4h13l7 7v17H6z"/>
+    <path fill="#F8D7D6" d="M19 4v7h7z"/>
+    <rect x="9" y="14" width="14" height="8" rx="1" fill="#fff"/>
+    <rect x="11" y="16" width="6" height="1.6" fill="#C5221F"/>
+    <rect x="11" y="18.6" width="10" height="1.4" fill="#E8A0A0"/>
+  </svg>`;
+}
+
 /** Original ProvenGrid mark. A folded-corner page in green with a 3 by 3 grid. */
 export function felanumioSvg(): string {
   return `<svg class="fel-icon" viewBox="0 0 32 32" aria-hidden="true">

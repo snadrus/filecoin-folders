@@ -12,6 +12,7 @@ if (!fs.existsSync(path.join(editorDist, "index.html"))) {
 
 const servedPen = path.join(site, "provenpen");
 const servedGrid = path.join(site, "provengrid");
+const servedDeck = path.join(site, "provendeck");
 const legacyDoc = path.join(site, "felarumi");
 const legacySheet = path.join(site, "felanumio");
 // Former editor paths. They keep working as one-hop redirects that carry the query string and hash.
@@ -21,8 +22,9 @@ const trepen = path.join(site, "trepen");
 const tregrid = path.join(site, "tregrid");
 const proofPen = path.join(site, "proofpen");
 const proofGrid = path.join(site, "proofgrid");
-for (const dir of [servedPen, servedGrid, legacyDoc, legacySheet, oldPen, oldGrid, trepen, tregrid, proofPen, proofGrid]) fs.rmSync(dir, { recursive: true, force: true });
-copyTree(editorDist, servedPen, (name) => name === "sheets");
+const legacyDeck = path.join(site, "deck");
+for (const dir of [servedPen, servedGrid, servedDeck, legacyDoc, legacySheet, legacyDeck, oldPen, oldGrid, trepen, tregrid, proofPen, proofGrid]) fs.rmSync(dir, { recursive: true, force: true });
+copyTree(editorDist, servedPen, (name) => name === "sheets" || name === "deck");
 copyTree(path.join(editorDist, "fonts"), path.join(servedGrid, "fonts"));
 copyTree(path.join(editorDist, "ui"), path.join(servedGrid, "ui"));
 for (const name of fs.readdirSync(editorDist)) {
@@ -37,19 +39,43 @@ const sheetJs = fs
   .replace(/(\bfrom\s*|\bimport\s*\(?\s*)(["'])\.\.\//g, "$1$2./");
 fs.writeFileSync(path.join(servedGrid, "app.js"), sheetJs);
 
+if (!fs.existsSync(path.join(editorDist, "deck/index.html"))) {
+  console.error(`missing ProvenDeck build at ${path.join(editorDist, "deck")}`);
+  process.exit(1);
+}
+copyTree(editorDist, servedDeck, (name) => name === "sheets" || name === "deck" || name === "index.html");
+copyTree(path.join(editorDist, "fonts"), path.join(servedDeck, "fonts"));
+copyTree(path.join(editorDist, "ui"), path.join(servedDeck, "ui"));
+fs.copyFileSync(path.join(editorDist, "deck/app.css"), path.join(servedDeck, "app.css"));
+const deckJs = fs
+  .readFileSync(path.join(editorDist, "deck/app.js"), "utf8")
+  .replace(/(\bfrom\s*|\bimport\s*\(?\s*)(["'])\.\.\//g, "$1$2./");
+fs.writeFileSync(path.join(servedDeck, "app.js"), deckJs);
+if (fs.existsSync(path.join(editorDist, "p2p.js"))) fs.copyFileSync(path.join(editorDist, "p2p.js"), path.join(servedDeck, "p2p.js"));
+
 const trepenSvg = fs.readFileSync(path.join(root, "apps/provenstorage/public/trepen.svg"));
 const tregridSvg = fs.readFileSync(path.join(root, "apps/provenstorage/public/tregrid.svg"));
+const tredeckSvg = fs.readFileSync(path.join(root, "apps/provenstorage/public/tredeck.svg"));
 fs.writeFileSync(path.join(servedPen, "trepen.svg"), trepenSvg);
 fs.writeFileSync(path.join(servedPen, "favicon.svg"), trepenSvg);
 fs.writeFileSync(path.join(servedGrid, "tregrid.svg"), tregridSvg);
 fs.writeFileSync(path.join(servedGrid, "favicon.svg"), tregridSvg);
+fs.writeFileSync(path.join(servedDeck, "tredeck.svg"), tredeckSvg);
+fs.writeFileSync(path.join(servedDeck, "favicon.svg"), tredeckSvg);
+const hostSrc = path.join(root, "apps/provenstorage/public/provendeck-host.js");
+if (fs.existsSync(hostSrc)) fs.copyFileSync(hostSrc, path.join(servedDeck, "provendeck-host.js"));
+else if (fs.existsSync(path.join(site, "provendeck-host.js"))) fs.copyFileSync(path.join(site, "provendeck-host.js"), path.join(servedDeck, "provendeck-host.js"));
 
 fs.writeFileSync(path.join(servedPen, "index.html"), brandDoc(relativize(fs.readFileSync(path.join(servedPen, "index.html"), "utf8"), "./", "../provengrid/")));
 fs.writeFileSync(
   path.join(servedGrid, "index.html"),
   brandSheet(relativize(fs.readFileSync(path.join(editorDist, "sheets/index.html"), "utf8"), "../provenpen/", "./")),
 );
-for (const dir of [servedPen, servedGrid]) {
+fs.writeFileSync(
+  path.join(servedDeck, "index.html"),
+  brandDeck(relativizeDeck(fs.readFileSync(path.join(editorDist, "deck/index.html"), "utf8"))),
+);
+for (const dir of [servedPen, servedGrid, servedDeck]) {
   const css = path.join(dir, "fonts/fonts.css");
   if (fs.existsSync(css)) {
     fs.writeFileSync(css, fs.readFileSync(css, "utf8").replaceAll("url(/fonts/", "url(").replaceAll('url("/fonts/', 'url("'));
@@ -65,6 +91,7 @@ for (const [dir, title, target] of [
   [tregrid, "ProvenGrid", "/provengrid/"],
   [proofPen, "ProvenPen", "/provenpen/"],
   [proofGrid, "ProvenGrid", "/provengrid/"],
+  [legacyDeck, "ProvenDeck", "/provendeck/"],
 ]) {
   fs.mkdirSync(dir, { recursive: true });
   fs.writeFileSync(path.join(dir, "index.html"), redirectPage(title, target));
@@ -78,7 +105,7 @@ fs.writeFileSync(
 <script>
 (function () {
   var path = location.pathname;
-  var rules = [["/felanumio", "/provengrid"], ["/felarumi", "/provenpen"], ["/figrid", "/provengrid"], ["/fipen", "/provenpen"], ["/tregrid", "/provengrid"], ["/trepen", "/provenpen"], ["/proofgrid", "/provengrid"], ["/proofpen", "/provenpen"], ["/provengrid", "/provengrid"], ["/provenpen", "/provenpen"]];
+  var rules = [["/felanumio", "/provengrid"], ["/felarumi", "/provenpen"], ["/figrid", "/provengrid"], ["/fipen", "/provenpen"], ["/tregrid", "/provengrid"], ["/trepen", "/provenpen"], ["/proofgrid", "/provengrid"], ["/proofpen", "/provenpen"], ["/deck", "/provendeck"], ["/provengrid", "/provengrid"], ["/provenpen", "/provenpen"], ["/provendeck", "/provendeck"]];
   var from = "";
   var to = "";
   for (var i = 0; i < rules.length; i++) {
@@ -128,6 +155,32 @@ function brandDoc(html) {
     .replaceAll('href="favicon.png"', 'href="favicon.svg"')
     .replaceAll('href="icon.png"', 'href="favicon.svg"')
     .replaceAll('src="logo.png"', 'src="trepen.svg"');
+}
+
+function relativizeDeck(html) {
+  return html
+    .replaceAll('href="/deck/app.css"', 'href="app.css"')
+    .replaceAll('src="/deck/app.js"', 'src="app.js"')
+    .replaceAll('src="/p2p.js"', 'src="p2p.js"')
+    .replaceAll('href="/provendeck/"', 'href="./"')
+    .replaceAll('="/', '="')
+    .replaceAll("='/", "='");
+}
+
+function brandDeck(html) {
+  let next = html
+    .replaceAll('href="favicon.png" type="image/png"', 'href="favicon.svg" type="image/svg+xml"')
+    .replaceAll('href="favicon.png"', 'href="favicon.svg"')
+    .replaceAll('src="logo.png"', 'src="tredeck.svg"')
+    .replaceAll('src="/tredeck.svg"', 'src="tredeck.svg"')
+    .replaceAll('src="tredeck.svg"', 'src="tredeck.svg"');
+  if (!next.includes("provendeck-host.js")) {
+    next = next.replace("</body>", '  <script src="provendeck-host.js"></script>\n</body>');
+  }
+  if (!next.includes('rel="icon"')) {
+    next = next.replace("<head>", '<head>\n  <link rel="icon" href="favicon.svg" type="image/svg+xml">');
+  }
+  return next;
 }
 
 function brandSheet(html) {

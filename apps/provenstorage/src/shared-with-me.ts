@@ -37,6 +37,7 @@ export function shareKind(name: string): string {
   const lower = name.toLowerCase();
   if (/\.(pspen|fipen|trepen|felarumi|md|txt|docx?)$/.test(lower)) return "Document";
   if (/\.(psgrid|figrid|tregrid|felanumio|csv|xlsx?)$/.test(lower)) return "Spreadsheet";
+  if (/\.(psdeck|pptx)$/.test(lower)) return "Presentation";
   if (/\.(png|jpe?g|gif|webp|svg)$/.test(lower)) return "Image";
   if (lower.endsWith(".pdf")) return "PDF";
   if (/\.(mp4|webm|mov|mkv)$/.test(lower)) return "Video";
