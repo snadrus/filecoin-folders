@@ -119,6 +119,7 @@ import { saveBytes } from "./preview/download.js";
 import { zipStore } from "./zip-store.js";
 import { DEFAULT_CONTROLLER_EXPIRY_ID, downloadControllerBundle, expirySecondsFor, type LimitedControllerBundle } from "./limited-controller.js";
 import { PreviewEnhancer } from "./preview/enhance.js";
+import { decodeFelSave, isPdfPath, pdfAppLink } from "./pdf-save.js";
 
 export interface DriveAppOptions {
   volume: Volume | null;
@@ -130,6 +131,7 @@ export interface DriveAppOptions {
   felarumiUrl: string;
   felanumioUrl: string;
   feladeckUrl?: string;
+  provensignUrl?: string;
   encryptPref?: boolean;
   panel?: WalletPanel | null;
   /** `create`: "Create a new storage folder" — passkey, then straight to Checkout. */
@@ -201,6 +203,7 @@ export class DriveApp {
   felarumiUrl: string;
   felanumioUrl: string;
   feladeckUrl: string;
+  provensignUrl: string;
   encryptPref: boolean;
   onConnect?: DriveAppOptions["onConnect"];
   onSetupAction?: DriveAppOptions["onSetupAction"];
@@ -425,6 +428,7 @@ export class DriveApp {
     this.felarumiUrl = options.felarumiUrl;
     this.felanumioUrl = options.felanumioUrl;
     this.feladeckUrl = options.feladeckUrl || "./provendeck/";
+    this.provensignUrl = options.provensignUrl || "./provensign/";
     this.encryptPref = options.encryptPref ?? false;
     this.onConnect = options.onConnect;
     this.onSetupAction = options.onSetupAction;
@@ -2681,6 +2685,7 @@ export class DriveApp {
       place,
       nested,
       offline: one ? this.offlinePaths.has(one.path) : false,
+      pdf: Boolean(one && one.type === "file" && isPdfPath(one.name)),
     };
   }
 
@@ -3393,6 +3398,13 @@ if (action === "empty-trash") {
       if (path) void this.openInNewTab(path);
       return;
     }
+    if (action === "annotate-sign") {
+      const path = this.#previewPath || (this.selected.length === 1 ? this.selected[0]! : "");
+      const entry = path ? this.entries.find((item) => item.path === path) : undefined;
+      if (entry && isPdfPath(entry.name)) this.openPdf(entry);
+      this.render();
+      return;
+    }
     if (action === "details-toggle") {
       const path = this.selected.length === 1 ? this.selected[0]! : this.selected.length === 0 && this.nav === "drive" && !isTrashPath(this.cwd) ? this.cwd || "/" : "";
       if (this.details && (!path || this.details.stat.path === path)) {
@@ -3581,6 +3593,11 @@ if (action === "empty-trash") {
       this.context = null;
       if (action === "open" && target && felKind(target.name)) {
         this.openFel(target);
+        this.render();
+        return;
+      }
+      if (action === "annotate-sign" && target && isPdfPath(target.name)) {
+        this.openPdf(target);
         this.render();
         return;
       }
@@ -3856,6 +3873,11 @@ if (action === "empty-trash") {
     const entry = this.entries.find((item) => item.path === target);
     if (action === "open" && entry && felKind(entry.name)) {
       this.openFel(entry);
+      this.render();
+      return;
+    }
+    if (action === "annotate-sign" && entry && isPdfPath(entry.name)) {
+      this.openPdf(entry);
       this.render();
       return;
     }
@@ -5759,7 +5781,8 @@ if (action === "empty-trash") {
       if (op.kind !== "fel-save" || !op.path || !op.content || isBlankFelContent(op.content)) continue;
       const target = felTarget(op.path, op.title);
       const path = target.to;
-      const next = new TextEncoder().encode(op.content);
+      const decoded = decodeFelSave(path, op.content);
+      const next = decoded.bytes;
       try {
         const current = await volume.get(path);
         if (sameBytes(current, next)) {
@@ -5788,7 +5811,7 @@ if (action === "empty-trash") {
         const parent = parentPath(path);
         if (parent !== "/") await draft.mkdir(parent);
         if (renameFrom) await draft.mv(renameFrom, path);
-        return draft.put(path, next, { mime: path.toLowerCase().endsWith(".psdeck") ? "application/vnd.feladeck+json" : "application/json" });
+        return draft.put(path, next, { mime: decoded.mime });
       });
       // Optimistic tx returns once the registry commit is broadcast. Wait until the commit lands (or rolls back) before
       // telling ProvenPen the file is saved; the provider's pieces/added confirmation keeps running in the background and a
@@ -5957,6 +5980,17 @@ if (action === "empty-trash") {
       volume: this.volumeName,
       owner: this.owner,
     });
+    window.open(url, "_blank", "noopener");
+  }
+
+  private openPdf(stat: Pick<Stat, "name" | "path" | "pieceCid">): void {
+    const name = stat.path.split("/").pop() || stat.name;
+    if (!isPdfPath(name)) return;
+    const url = pdfAppLink(stat.pieceCid ?? "", name, {
+      path: stat.path,
+      volume: this.volumeName,
+      owner: this.owner,
+    }, this.provensignUrl);
     window.open(url, "_blank", "noopener");
   }
 
@@ -6160,6 +6194,7 @@ if (action === "empty-trash") {
             directory: target?.type === "dir" || this.context.target === this.cwd,
             starred: this.context.paths.every((path) => this.stars.has(path)),
             offline: this.offlinePaths.has(this.context.target),
+            pdf: Boolean(target && target.type === "file" && isPdfPath(target.name)),
             title: this.context.title || (this.context.paths.length > 1 ? `${this.context.paths.length} items` : baseName(this.context.target)),
             ...(this.context.items ? { items: this.context.items } : {}),
           }

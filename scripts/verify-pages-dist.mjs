@@ -4,7 +4,7 @@ import path from "node:path";
 import { fileURLToPath } from "node:url";
 
 const dist = path.resolve(process.argv[2] || "apps/provenstorage/dist");
-const routes = ["/", "/identity/", "/provenclub/", "/person/", "/slack/callback/", "/wallet/", "/trepen/", "/tregrid/", "/felarumi/", "/felanumio/", "/fipen/", "/figrid/", "/ficlub/", "/fideploy/", "/provendeploy/", "/proofpen/", "/proofgrid/", "/provenpen/", "/provengrid/", "/provendeck/", "/deck/"];
+const routes = ["/", "/identity/", "/provenclub/", "/person/", "/slack/callback/", "/wallet/", "/trepen/", "/tregrid/", "/felarumi/", "/felanumio/", "/fipen/", "/figrid/", "/ficlub/", "/fideploy/", "/provendeploy/", "/proofpen/", "/proofgrid/", "/provenpen/", "/provengrid/", "/provendeck/", "/provensign/", "/deck/", "/pdf/"];
 
 function localFile(urlPath) {
   const clean = decodeURIComponent(urlPath.split("?")[0]);
@@ -52,6 +52,7 @@ for (const [file, needle] of [
   ["proofpen/index.html", "/provenpen/"],
   ["proofgrid/index.html", "/provengrid/"],
   ["deck/index.html", "/provendeck/"],
+  ["pdf/index.html", "/provensign/"],
   ["ficlub/index.html", "/provenclub/"],
   ["fideploy/index.html", "/provendeploy/"],
   ["404.html", "/provenpen"],
@@ -65,6 +66,11 @@ for (const [file, needle] of [
   ["provendeck/index.html", "ProvenDeck"],
   ["provendeck/index.html", "provendeck-host.js"],
   ["provendeck/app.js", "blankDeck"],
+  ["provensign/favicon.svg", "#C5221F"],
+  ["provensign/index.html", "ProvenSign"],
+  ["provensign/index.html", "provenpdf-host.js"],
+  ["provensign/app.js", "pdf.worker"],
+  ["provensign/pdf.worker.min.mjs", "pdfjs"],
   ["_redirects", "/proofpen/*"],
   ["_redirects", "/provenpen/:splat"],
   ["_redirects", "/trepen/*"],
@@ -73,7 +79,9 @@ for (const [file, needle] of [
   ["_redirects", "/felarumi"],
   ["_redirects", "/felanumio"],
   ["_redirects", "/deck"],
+  ["_redirects", "/pdf"],
   ["404.html", "/provendeck"],
+  ["404.html", "/provensign"],
 ]) {
   const full = path.join(dist, file);
   if (!fs.existsSync(full)) {
@@ -152,7 +160,7 @@ console.log(`verified ${routes.join(", ")} with no missing assets`);
 
 function typeOf(file) {
   if (file.endsWith(".html")) return "text/html";
-  if (file.endsWith(".js")) return "text/javascript";
+  if (file.endsWith(".js") || file.endsWith(".mjs")) return "text/javascript";
   if (file.endsWith(".css")) return "text/css";
   return "application/octet-stream";
 }

@@ -7,6 +7,7 @@ import { readNetworkPreference } from "./network.js";
 import { prepareOnboarding, resumeOnboarding } from "./onboarding-controller.js";
 import { felBases, openMockSession, storedVolumeName, type Session } from "./session.js";
 import { installDeckHost } from "./deck-host.js";
+import { installPdfHost } from "./pdf-host.js";
 import { installSaveTrace } from "./save-trace.js";
 import { isSponsored } from "./sponsored.js";
 import { applyTheme } from "./theme.js";
@@ -79,6 +80,7 @@ try {
 // Mount first so the UI is always visible; resume runs behind it and may show the renew banner.
 app.mount(root);
 installDeckHost(app);
+installPdfHost(app);
 if (import.meta.env.VITE_E2E === "1") (window as unknown as { __ffapp?: DriveApp }).__ffapp = app;
 // Background failures (wallet extensions, SDK polling) are reported, never fatal.
 window.addEventListener("error", (event) => app.reportBackgroundError(event.error ?? event.message));
