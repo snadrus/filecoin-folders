@@ -8,7 +8,7 @@ on:
       collab_ref:
         description: collab-edit ref to build (branch, tag, or commit)
         required: false
-        default: 0632bf4a1f01aa945b7369fba17d9b05e90380d5
+        default: 7bc9fb7f9f49207ef50885ba9e2d407caecfed35
         type: string
   repository_dispatch:
     types: [collab-edit]
@@ -24,7 +24,7 @@ concurrency:
 
 env:
   COLLAB_REPO: snadrus/collab-edit
-  COLLAB_REF: 0632bf4a1f01aa945b7369fba17d9b05e90380d5
+  COLLAB_REF: 7bc9fb7f9f49207ef50885ba9e2d407caecfed35
 
 jobs:
   build:
@@ -47,7 +47,7 @@ jobs:
       - run: pnpm --filter fil-folders build
       - run: pnpm --filter provenperson build
       - run: pnpm --filter @provenstorage/sponsored-client build
-      - name: Build ProvenPen, ProvenGrid, ProvenDeck, and ProvenSign
+      - name: Build ProvenPen, ProvenGrid, ProvenDeck, ProvenSign, and ProvenBoard
         working-directory: collab-edit
         run: |
           if [ ! -f p2p/src/host-base.ts ]; then

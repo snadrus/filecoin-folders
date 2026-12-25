@@ -128,7 +128,7 @@ describe("Pages staging for ProvenDeck", () => {
     const pages = readFileSync(resolve(root, ".github/workflows/pages.yml"), "utf8");
     const stage = readFileSync(resolve(root, "scripts/stage-editors.mjs"), "utf8");
     const verify = readFileSync(resolve(root, "scripts/verify-pages-dist.mjs"), "utf8");
-    expect(pages).toContain("0632bf4a1f01aa945b7369fba17d9b05e90380d5");
+    expect(pages).toContain("7bc9fb7f9f49207ef50885ba9e2d407caecfed35");
     expect(stage).toContain("provendeck");
     expect(stage).toContain("provendeck-host.js");
     expect(verify).toContain("/provendeck/");

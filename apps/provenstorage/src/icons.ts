@@ -29,6 +29,17 @@ export function feladeckSvg(): string {
   </svg>`;
 }
 
+/** Original ProvenBoard mark. A folded-corner page with a sticky and a connector. */
+export function felaboardSvg(): string {
+  return `<svg class="fel-icon" viewBox="0 0 32 32" aria-hidden="true">
+    <path fill="#C5221F" d="M6 4h13l7 7v17H6z"/>
+    <path fill="#F8D7D6" d="M19 4v7h7z"/>
+    <rect x="9" y="13" width="7" height="7" rx="1" fill="#FDE293"/>
+    <rect x="17" y="18" width="7" height="6" rx="1" fill="#fff"/>
+    <path fill="none" stroke="#fff" stroke-width="1.4" d="M16 16.5h3.2v3"/>
+  </svg>`;
+}
+
 /** Original ProvenGrid mark. A folded-corner page in green with a 3 by 3 grid. */
 export function felanumioSvg(): string {
   return `<svg class="fel-icon" viewBox="0 0 32 32" aria-hidden="true">

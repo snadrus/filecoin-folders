@@ -27,10 +27,11 @@ function save(book: Record<string, FelAlias>): void {
 }
 
 export function defaultFelTitle(kind: FelKind): string {
-  return kind === "felarumi" ? "Untitled document" : kind === "felanumio" ? "Untitled spreadsheet" : "Untitled presentation";
+  return kind === "felarumi" ? "Untitled document" : kind === "felanumio" ? "Untitled spreadsheet" : kind === "felaboard" ? "Untitled board" : "Untitled presentation";
 }
 
 export function felKindOfPath(path: string): FelKind {
+  if (/\.psboard$/i.test(path)) return "felaboard";
   if (/\.(psdeck|pptx)$/i.test(path)) return "feladeck";
   return /\.(psgrid|figrid|tregrid|felanumio)$/i.test(path) ? "felanumio" : "felarumi";
 }

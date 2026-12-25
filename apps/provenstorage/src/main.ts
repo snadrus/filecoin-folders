@@ -8,6 +8,7 @@ import { prepareOnboarding, resumeOnboarding } from "./onboarding-controller.js"
 import { felBases, openMockSession, storedVolumeName, type Session } from "./session.js";
 import { installDeckHost } from "./deck-host.js";
 import { installPdfHost } from "./pdf-host.js";
+import { installBoardHost } from "./board-host.js";
 import { installSaveTrace } from "./save-trace.js";
 import { isSponsored } from "./sponsored.js";
 import { applyTheme } from "./theme.js";
@@ -34,6 +35,7 @@ function optionsFrom(session: Session, previous: DriveApp): DriveAppOptions {
     felarumiUrl: previous.felarumiUrl,
     felanumioUrl: previous.felanumioUrl,
     feladeckUrl: previous.feladeckUrl,
+    provenboardUrl: previous.provenboardUrl,
     encryptPref: session.encrypted,
     onConnect: previous.onConnect,
     onDisconnect: previous.onDisconnect,
@@ -57,6 +59,7 @@ try {
     felarumiUrl: bases.felarumi,
     felanumioUrl: bases.felanumio,
     feladeckUrl: bases.feladeck,
+    provenboardUrl: bases.felaboard,
     encryptPref: false,
   });
 } catch (error) {
@@ -73,6 +76,7 @@ try {
     felarumiUrl: bases.felarumi,
     felanumioUrl: bases.felanumio,
     feladeckUrl: bases.feladeck,
+    provenboardUrl: bases.felaboard,
     encryptPref: false,
   });
 }
@@ -81,6 +85,7 @@ try {
 app.mount(root);
 installDeckHost(app);
 installPdfHost(app);
+installBoardHost(app);
 if (import.meta.env.VITE_E2E === "1") (window as unknown as { __ffapp?: DriveApp }).__ffapp = app;
 // Background failures (wallet extensions, SDK polling) are reported, never fatal.
 window.addEventListener("error", (event) => app.reportBackgroundError(event.error ?? event.message));

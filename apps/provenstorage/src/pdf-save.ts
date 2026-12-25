@@ -41,7 +41,13 @@ export function decodeFelSave(path: string, content: string): { bytes: Uint8Arra
       /* a raw PDF string is not valid JSON */
     }
   }
-  const mime = path.toLowerCase().endsWith(".psdeck") ? "application/vnd.feladeck+json" : isPdfPath(path) ? PDF_MIME : "application/json";
+  const mime = path.toLowerCase().endsWith(".psboard")
+    ? "application/vnd.felaboard+json"
+    : path.toLowerCase().endsWith(".psdeck")
+      ? "application/vnd.feladeck+json"
+      : isPdfPath(path)
+        ? PDF_MIME
+        : "application/json";
   return { bytes: new TextEncoder().encode(content), mime };
 }
 

@@ -300,6 +300,7 @@ export async function peekDrive(app: DriveApp, io: OnboardingIO, encrypt = app.e
       felarumiUrl: app.felarumiUrl,
       felanumioUrl: app.felanumioUrl,
       feladeckUrl: app.feladeckUrl,
+      provenboardUrl: app.provenboardUrl,
       ...(app.panel ? { panel: app.panel } : {}),
     });
     return true;
@@ -428,6 +429,7 @@ function sessionToOptions(app: DriveApp, session: Session, panel: WalletPanel) {
     felarumiUrl: app.felarumiUrl,
     felanumioUrl: app.felanumioUrl,
     feladeckUrl: app.feladeckUrl,
+    provenboardUrl: app.provenboardUrl,
     encryptPref: session.encrypted,
     panel,
     onConnect: app.onConnect,

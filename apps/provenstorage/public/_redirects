@@ -19,3 +19,5 @@
 /deck          /provendeck/       301
 /pdf/*         /provensign/:splat 301
 /pdf           /provensign/       301
+/board/*       /provenboard/:splat 301
+/board         /provenboard/      301
