@@ -5,10 +5,13 @@ import type { FelKind } from "./model.js";
  * `v` is the file schema. A document is one empty paragraph. A spreadsheet is one sheet with no cells.
  */
 
-export const NEW_EXT: Record<FelKind, string> = { felarumi: ".pspen", felanumio: ".psgrid", feladeck: ".psdeck" };
-export const KNOWN_EXT = [".pspen", ".psgrid", ".psdeck", ".fipen", ".trepen", ".felarumi", ".figrid", ".tregrid", ".felanumio"];
+export const NEW_EXT: Record<FelKind, string> = { felarumi: ".pspen", felanumio: ".psgrid", feladeck: ".psdeck", felaboard: ".psboard" };
+export const KNOWN_EXT = [".pspen", ".psgrid", ".psdeck", ".psboard", ".fipen", ".trepen", ".felarumi", ".figrid", ".tregrid", ".felanumio"];
 export const DECK_MIME = "application/vnd.feladeck+json";
+export const BOARD_EXT = ".psboard";
+export const BOARD_MIME = "application/vnd.felaboard+json";
 export const PROVENDECK_DIR = "/ProvenDeck";
+export const PROVENBOARD_DIR = "/ProvenBoard";
 
 export interface FelarumiDoc {
   v: 1;
@@ -33,8 +36,19 @@ export function blankFelanumio(title: string): FelanumioSheet {
 }
 
 export function blankBytes(kind: FelKind, title: string): Uint8Array {
-  const doc = kind === "felarumi" ? blankFelarumi(title) : kind === "felanumio" ? blankFelanumio(title) : blankDeck(title);
+  const doc = kind === "felarumi" ? blankFelarumi(title) : kind === "felanumio" ? blankFelanumio(title) : kind === "felaboard" ? blankBoard(title) : blankDeck(title);
   return new TextEncoder().encode(JSON.stringify(doc));
+}
+
+/** Native `.psboard` snapshot ProvenBoard opens. */
+export function blankBoard(title: string) {
+  return {
+    v: 1 as const,
+    type: "board" as const,
+    title,
+    objects: [] as unknown[],
+    camera: { x: 0, y: 0, zoom: 1 },
+  };
 }
 
 function emptyText(plain = ""): { text: string; runs: { n: number; s: { h: "normal"; align: "left" } }[] } {

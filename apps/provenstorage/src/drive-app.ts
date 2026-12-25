@@ -131,6 +131,7 @@ export interface DriveAppOptions {
   felarumiUrl: string;
   felanumioUrl: string;
   feladeckUrl?: string;
+  provenboardUrl?: string;
   provensignUrl?: string;
   encryptPref?: boolean;
   panel?: WalletPanel | null;
@@ -203,6 +204,7 @@ export class DriveApp {
   felarumiUrl: string;
   felanumioUrl: string;
   feladeckUrl: string;
+  provenboardUrl: string;
   provensignUrl: string;
   encryptPref: boolean;
   onConnect?: DriveAppOptions["onConnect"];
@@ -428,6 +430,7 @@ export class DriveApp {
     this.felarumiUrl = options.felarumiUrl;
     this.felanumioUrl = options.felanumioUrl;
     this.feladeckUrl = options.feladeckUrl || "./provendeck/";
+    this.provenboardUrl = options.provenboardUrl || "./provenboard/";
     this.provensignUrl = options.provensignUrl || "./provensign/";
     this.encryptPref = options.encryptPref ?? false;
     this.onConnect = options.onConnect;
@@ -1920,8 +1923,13 @@ export class DriveApp {
     }
     // Like Drive's New: the doc lives in the folder you are in, and saving fills that same item.
     // New presentations default to /ProvenDeck unless the person is already browsing that folder.
+    // New whiteboards default to /ProvenBoard the same way.
     const here = this.nav === "drive" ? this.cwd || "/" : "/";
-    const dir = kind === "feladeck" ? (here === "/ProvenDeck" || here.startsWith("/ProvenDeck/") ? here : "/ProvenDeck") : here;
+    const dir = kind === "feladeck"
+      ? (here === "/ProvenDeck" || here.startsWith("/ProvenDeck/") ? here : "/ProvenDeck")
+      : kind === "felaboard"
+        ? (here === "/ProvenBoard" || here.startsWith("/ProvenBoard/") ? here : "/ProvenBoard")
+        : here;
     const taken = new Set([
       ...loadOps()
         .filter((op) => op.path && parentPath(op.path) === dir)
@@ -1930,7 +1938,7 @@ export class DriveApp {
     ]);
     const name = uniqueName(requested, taken);
     const path = joinPath(dir, name);
-    const url = appLink(kind, "", name, { felarumi: this.felarumiUrl, felanumio: this.felanumioUrl, feladeck: this.feladeckUrl }, {
+    const url = appLink(kind, "", name, { felarumi: this.felarumiUrl, felanumio: this.felanumioUrl, feladeck: this.feladeckUrl, felaboard: this.provenboardUrl }, {
       path,
       volume: this.volumeName,
       owner: this.owner,
@@ -1947,7 +1955,7 @@ export class DriveApp {
       volume: this.volumeName,
       owner: this.owner,
       stage: "pending",
-      mime: kind === "feladeck" ? "application/vnd.feladeck+json" : "application/json",
+      mime: kind === "feladeck" ? "application/vnd.feladeck+json" : kind === "felaboard" ? "application/vnd.felaboard+json" : "application/json",
       size: 0,
     });
     this.entries = this.mergePending(this.entries);
@@ -3291,10 +3299,10 @@ if (action === "empty-trash") {
       this.render();
       return;
     }
-    if (action === "new-felarumi" || action === "new-felanumio" || action === "new-feladeck") {
+    if (action === "new-felarumi" || action === "new-felanumio" || action === "new-feladeck" || action === "new-felaboard") {
       this.newMenu = false;
       // No name prompt: the editor's title names the file once it saves.
-      const kind: FelKind = action === "new-felanumio" ? "felanumio" : action === "new-feladeck" ? "feladeck" : "felarumi";
+      const kind: FelKind = action === "new-felanumio" ? "felanumio" : action === "new-feladeck" ? "feladeck" : action === "new-felaboard" ? "felaboard" : "felarumi";
       this.openNewFel(kind, defaultFelTitle(kind));
       return;
     }
@@ -4334,6 +4342,7 @@ if (action === "empty-trash") {
       else if (key === "t") this.openNewFel("felarumi", defaultFelTitle("felarumi"));
       else if (key === "s") this.openNewFel("felanumio", defaultFelTitle("felanumio"));
       else if (key === "p") this.openNewFel("feladeck", defaultFelTitle("feladeck"));
+      else if (key === "b") this.openNewFel("felaboard", defaultFelTitle("felaboard"));
       else if (key === "u") this.pickFiles(false);
       else if (key === "i") this.pickFiles(true);
       else return true;
@@ -5721,7 +5730,7 @@ if (action === "empty-trash") {
     const byPath = new Map(entries.map((entry) => [entry.path, entry]));
     const cwd = this.cwd || "/";
     if (cwd === "/" && this.nav === "drive") {
-      for (const name of ["TrePen", "TreGrid", "ProvenDeck", "FiPen", "FiGrid", "Felarumi", "Felanumio"]) {
+      for (const name of ["TrePen", "TreGrid", "ProvenDeck", "ProvenBoard", "FiPen", "FiGrid", "Felarumi", "Felanumio"]) {
         const path = `/${name}`;
         if (ops.some((op) => op.path?.startsWith(`${path}/`)) && !byPath.has(path)) {
           byPath.set(path, { name, path, type: "dir", size: 0, mtime: Date.now() });
@@ -5975,7 +5984,7 @@ if (action === "empty-trash") {
     const name = stat.path.split("/").pop() || stat.name;
     const kind = felKind(name);
     if (!kind) return;
-    const url = appLink(kind, stat.pieceCid ?? "", name, { felarumi: this.felarumiUrl, felanumio: this.felanumioUrl, feladeck: this.feladeckUrl }, {
+    const url = appLink(kind, stat.pieceCid ?? "", name, { felarumi: this.felarumiUrl, felanumio: this.felanumioUrl, feladeck: this.feladeckUrl, felaboard: this.provenboardUrl }, {
       path: stat.path,
       volume: this.volumeName,
       owner: this.owner,
@@ -6220,6 +6229,7 @@ if (action === "empty-trash") {
       felarumiUrl: this.felarumiUrl,
       felanumioUrl: this.felanumioUrl,
       feladeckUrl: this.feladeckUrl,
+      provenboardUrl: this.provenboardUrl,
       connectError: this.connectError,
       wallets: this.wallets,
       walletRdns: this.walletRdns,

@@ -8,7 +8,7 @@ import { friendlyError, isOutOfCreditError } from "./friendly-error.js";
 import { SPONSORED_FIRST_PURCHASE_NOTE, DEFAULT_SPONSOR_LIMITS, isSponsored, sponsoredPurchaseUsd } from "./sponsored.js";
 import type { HistoryEntry, Stat } from "fil-folders";
 import type { ChainStepView } from "./chain-step.js";
-import { feladeckSvg, felanumioSvg, felarumiSvg, logoSvg } from "./icons.js";
+import { felaboardSvg, feladeckSvg, felanumioSvg, felarumiSvg, logoSvg } from "./icons.js";
 import { identiconSvg } from "./identicon.js";
 import { datasetLabel, latestDatasetId, type SessionGate, type WalletPanel } from "./onboarding-logic.js";
 import {
@@ -301,6 +301,7 @@ export interface ViewModel {
   felarumiUrl: string;
   felanumioUrl: string;
   feladeckUrl: string;
+  provenboardUrl?: string;
   connectError: string;
   wallets: { rdns: string; name: string }[];
   walletRdns: string;
@@ -367,7 +368,7 @@ function renderScreen(model: ViewModel): string {
       ${renderBrowser(model)}
       ${model.details ? renderDetails(model.details, model.owner, model.stars.has(model.details.stat.path), model.query, model.offlinePaths?.includes(model.details.stat.path) ?? false) : ""}
     </main>
-    <button class="fab" data-testid="new-fab" data-action="new-toggle" type="button" aria-label="New: folder, upload, ProvenPen, ProvenGrid, or ProvenDeck" ${model.mainnetBlocked ? "disabled" : ""}><span class="material-symbols-outlined" aria-hidden="true">add</span></button>
+    <button class="fab" data-testid="new-fab" data-action="new-toggle" type="button" aria-label="New: folder, upload, ProvenPen, ProvenGrid, ProvenDeck, or ProvenBoard" ${model.mainnetBlocked ? "disabled" : ""}><span class="material-symbols-outlined" aria-hidden="true">add</span></button>
     ${model.newMenu || model.context || model.accountMenu || model.fileMenu ? `<div class="sheet-scrim" data-testid="sheet-scrim" aria-hidden="true"></div>` : ""}
     ${model.newMenu ? renderNewMenu() : ""}
     ${model.costsOpen ? renderCosts() : ""}
@@ -823,6 +824,7 @@ function renderNewMenu(): string {
     <button type="button" data-action="new-felarumi">${felarumiSvg()} ProvenPen document</button>
     <button type="button" data-action="new-felanumio">${felanumioSvg()} ProvenGrid spreadsheet</button>
     <button type="button" data-action="new-feladeck">${feladeckSvg()} ProvenDeck presentation</button>
+    <button type="button" data-action="new-felaboard">${felaboardSvg()} ProvenBoard whiteboard</button>
     <div class="sheet-title">From a template</div>
     <button type="button" data-action="new-template" data-template="meeting">Meeting notes</button>
     <button type="button" data-action="new-template" data-template="proposal">Project proposal</button>
@@ -929,6 +931,7 @@ const SHORTCUTS: [string, string][] = [
   ["ProvenPen document", "Alt+C, then T"],
   ["ProvenGrid spreadsheet", "Alt+C, then S"],
   ["ProvenDeck presentation", "Alt+C, then P"],
+  ["ProvenBoard whiteboard", "Alt+C, then B"],
   ["Upload file", "Alt+C, then U"],
   ["Upload folder", "Alt+C, then I"],
   ["Go to My Folders", "G or Alt+G, then N or D"],
@@ -1340,6 +1343,7 @@ function entryIcon(entry: Stat, kind: FelKind | "", color = ""): string {
   if (kind === "felarumi") return felarumiSvg();
   if (kind === "felanumio") return felanumioSvg();
   if (kind === "feladeck") return feladeckSvg();
+  if (kind === "felaboard") return felaboardSvg();
   const paint = color ? ` style="color:${escapeHtml(color)}"` : "";
   return `<span class="material-symbols-outlined file-icon"${paint} aria-hidden="true">${materialIcon(entry)}</span>`;
 }
@@ -1443,6 +1447,7 @@ function fileKind(stat: { type: string; name: string; mime?: string }): string {
   if (editor === "felarumi") return "ProvenPen document";
   if (editor === "felanumio") return "ProvenGrid spreadsheet";
   if (editor === "feladeck") return "ProvenDeck presentation";
+  if (editor === "felaboard") return "ProvenBoard whiteboard";
   const mime = guessMime(stat.name, stat.mime);
   if (mime === "application/pdf") return "PDF";
   if (mime.startsWith("image/")) return "Image";

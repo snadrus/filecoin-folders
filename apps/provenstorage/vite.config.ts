@@ -47,7 +47,7 @@ function stagedEditorsPlugin(): Plugin {
     configureServer(server) {
       server.middlewares.use((req, res, next) => {
         const raw = (req.url || "").split("?")[0] || "";
-        if (!/^\/(provensign|provenpen|provengrid|provendeck)(\/|$)/.test(raw)) {
+        if (!/^\/(provensign|provenpen|provengrid|provendeck|provenboard)(\/|$)/.test(raw)) {
           next();
           return;
         }

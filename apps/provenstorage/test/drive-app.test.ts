@@ -257,6 +257,7 @@ describe("DriveApp", () => {
       expect(root.querySelector("[data-action=new-felarumi]")?.textContent).toContain("ProvenPen document");
       expect(root.querySelector("[data-action=new-felanumio]")?.textContent).toContain("ProvenGrid spreadsheet");
       expect(root.querySelector("[data-action=new-feladeck]")?.textContent).toContain("ProvenDeck presentation");
+      expect(root.querySelector("[data-action=new-felaboard]")?.textContent).toContain("ProvenBoard whiteboard");
       root.querySelector<HTMLButtonElement>("[data-action=new-felarumi]")!.click();
       expect(root.querySelector("[data-testid=dialog-input]")).toBeNull();
       await app.settled;
@@ -287,6 +288,15 @@ describe("DriveApp", () => {
       expect(deckUrl.pathname).toContain("provendeck");
       expect(deckUrl.searchParams.get("path")).toBe("/ProvenDeck/Untitled presentation.psdeck");
       expect(deckUrl.searchParams.get("name")).toBe("Untitled presentation.psdeck");
+
+      root.querySelector<HTMLButtonElement>("[data-testid=new-button]")!.click();
+      root.querySelector<HTMLButtonElement>("[data-action=new-felaboard]")!.click();
+      await app.settled;
+      expect(entry(root, "ProvenBoard")).toBeTruthy();
+      const boardUrl = new URL(opened[3] ?? "");
+      expect(boardUrl.pathname).toContain("provenboard");
+      expect(boardUrl.searchParams.get("path")).toBe("/ProvenBoard/Untitled board.psboard");
+      expect(boardUrl.searchParams.get("name")).toBe("Untitled board.psboard");
     } finally {
       window.open = previous;
     }

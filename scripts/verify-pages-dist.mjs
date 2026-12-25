@@ -4,7 +4,7 @@ import path from "node:path";
 import { fileURLToPath } from "node:url";
 
 const dist = path.resolve(process.argv[2] || "apps/provenstorage/dist");
-const routes = ["/", "/identity/", "/provenclub/", "/person/", "/slack/callback/", "/wallet/", "/trepen/", "/tregrid/", "/felarumi/", "/felanumio/", "/fipen/", "/figrid/", "/ficlub/", "/fideploy/", "/provendeploy/", "/proofpen/", "/proofgrid/", "/provenpen/", "/provengrid/", "/provendeck/", "/provensign/", "/deck/", "/pdf/"];
+const routes = ["/", "/identity/", "/provenclub/", "/person/", "/slack/callback/", "/wallet/", "/trepen/", "/tregrid/", "/felarumi/", "/felanumio/", "/fipen/", "/figrid/", "/ficlub/", "/fideploy/", "/provendeploy/", "/proofpen/", "/proofgrid/", "/provenpen/", "/provengrid/", "/provendeck/", "/provensign/", "/provenboard/", "/deck/", "/pdf/", "/board/"];
 
 function localFile(urlPath) {
   const clean = decodeURIComponent(urlPath.split("?")[0]);
@@ -53,6 +53,7 @@ for (const [file, needle] of [
   ["proofgrid/index.html", "/provengrid/"],
   ["deck/index.html", "/provendeck/"],
   ["pdf/index.html", "/provensign/"],
+  ["board/index.html", "/provenboard/"],
   ["ficlub/index.html", "/provenclub/"],
   ["fideploy/index.html", "/provendeploy/"],
   ["404.html", "/provenpen"],
@@ -71,6 +72,10 @@ for (const [file, needle] of [
   ["provensign/index.html", "provenpdf-host.js"],
   ["provensign/app.js", "pdf.worker"],
   ["provensign/pdf.worker.min.mjs", "pdfjs"],
+  ["provenboard/favicon.svg", "#C5221F"],
+  ["provenboard/index.html", "ProvenBoard"],
+  ["provenboard/index.html", "provenboard-host.js"],
+  ["provenboard/app.js", "blankBoard"],
   ["_redirects", "/proofpen/*"],
   ["_redirects", "/provenpen/:splat"],
   ["_redirects", "/trepen/*"],
@@ -80,8 +85,10 @@ for (const [file, needle] of [
   ["_redirects", "/felanumio"],
   ["_redirects", "/deck"],
   ["_redirects", "/pdf"],
+  ["_redirects", "/board"],
   ["404.html", "/provendeck"],
   ["404.html", "/provensign"],
+  ["404.html", "/provenboard"],
 ]) {
   const full = path.join(dist, file);
   if (!fs.existsSync(full)) {

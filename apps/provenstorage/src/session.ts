@@ -47,6 +47,7 @@ export {
 export const DEFAULT_FELARUMI = "./provenpen/";
 export const DEFAULT_FELANUMIO = "./provengrid/";
 export const DEFAULT_FELADECK = "./provendeck/";
+export const DEFAULT_PROVENBOARD = "./provenboard/";
 
 export type ChainChoice = "calibration" | "mainnet";
 
@@ -254,14 +255,15 @@ function editorUrl(keys: readonly string[], envKeys: readonly string[], fallback
   return fallback;
 }
 
-export function felBases(): { felarumi: string; felanumio: string; feladeck: string } {
+export function felBases(): { felarumi: string; felanumio: string; feladeck: string; felaboard: string } {
   return {
     felarumi: editorUrl(["fifolders:fipen-url", "fifolders:felarumi-url"], ["VITE_PROVENPEN_URL", "VITE_FELARUMI_URL"], DEFAULT_FELARUMI),
     felanumio: editorUrl(["fifolders:figrid-url", "fifolders:felanumio-url"], ["VITE_PROVENGRID_URL", "VITE_FELANUMIO_URL"], DEFAULT_FELANUMIO),
     feladeck: editorUrl(["fifolders:fideck-url"], ["VITE_PROVENDECK_URL"], DEFAULT_FELADECK),
+    felaboard: editorUrl(["fifolders:board-url"], ["VITE_PROVENBOARD_URL"], DEFAULT_PROVENBOARD),
   };
 }
 
-export function storeFelUrl(kind: "felarumi" | "felanumio" | "feladeck", url: string): void {
-  writeNamespacedStorage(kind === "felarumi" ? "fifolders:fipen-url" : kind === "felanumio" ? "fifolders:figrid-url" : "fifolders:fideck-url", url);
+export function storeFelUrl(kind: "felarumi" | "felanumio" | "feladeck" | "felaboard", url: string): void {
+  writeNamespacedStorage(kind === "felarumi" ? "fifolders:fipen-url" : kind === "felanumio" ? "fifolders:figrid-url" : kind === "felaboard" ? "fifolders:board-url" : "fifolders:fideck-url", url);
 }

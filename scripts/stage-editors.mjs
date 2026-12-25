@@ -14,6 +14,7 @@ const servedPen = path.join(site, "provenpen");
 const servedGrid = path.join(site, "provengrid");
 const servedDeck = path.join(site, "provendeck");
 const servedPdf = path.join(site, "provensign");
+const servedBoard = path.join(site, "provenboard");
 const legacyDoc = path.join(site, "felarumi");
 const legacySheet = path.join(site, "felanumio");
 // Former editor paths. They keep working as one-hop redirects that carry the query string and hash.
@@ -25,8 +26,9 @@ const proofPen = path.join(site, "proofpen");
 const proofGrid = path.join(site, "proofgrid");
 const legacyDeck = path.join(site, "deck");
 const legacyPdf = path.join(site, "pdf");
-for (const dir of [servedPen, servedGrid, servedDeck, servedPdf, legacyDoc, legacySheet, legacyDeck, legacyPdf, oldPen, oldGrid, trepen, tregrid, proofPen, proofGrid]) fs.rmSync(dir, { recursive: true, force: true });
-copyTree(editorDist, servedPen, (name) => name === "sheets" || name === "deck");
+const legacyBoard = path.join(site, "board");
+for (const dir of [servedPen, servedGrid, servedDeck, servedPdf, servedBoard, legacyDoc, legacySheet, legacyDeck, legacyPdf, legacyBoard, oldPen, oldGrid, trepen, tregrid, proofPen, proofGrid]) fs.rmSync(dir, { recursive: true, force: true });
+copyTree(editorDist, servedPen, (name) => name === "sheets" || name === "deck" || name === "pdf" || name === "board");
 copyTree(path.join(editorDist, "fonts"), path.join(servedGrid, "fonts"));
 copyTree(path.join(editorDist, "ui"), path.join(servedGrid, "ui"));
 for (const name of fs.readdirSync(editorDist)) {
@@ -45,7 +47,7 @@ if (!fs.existsSync(path.join(editorDist, "deck/index.html"))) {
   console.error(`missing ProvenDeck build at ${path.join(editorDist, "deck")}`);
   process.exit(1);
 }
-copyTree(editorDist, servedDeck, (name) => name === "sheets" || name === "deck" || name === "index.html");
+copyTree(editorDist, servedDeck, (name) => name === "sheets" || name === "deck" || name === "pdf" || name === "board" || name === "index.html");
 copyTree(path.join(editorDist, "fonts"), path.join(servedDeck, "fonts"));
 copyTree(path.join(editorDist, "ui"), path.join(servedDeck, "ui"));
 fs.copyFileSync(path.join(editorDist, "deck/app.css"), path.join(servedDeck, "app.css"));
@@ -59,7 +61,7 @@ if (!fs.existsSync(path.join(editorDist, "pdf/index.html"))) {
   console.error(`missing ProvenSign build at ${path.join(editorDist, "pdf")}`);
   process.exit(1);
 }
-copyTree(editorDist, servedPdf, (name) => name === "sheets" || name === "deck" || name === "pdf" || name === "index.html");
+copyTree(editorDist, servedPdf, (name) => name === "sheets" || name === "deck" || name === "pdf" || name === "board" || name === "index.html");
 copyTree(path.join(editorDist, "fonts"), path.join(servedPdf, "fonts"));
 copyTree(path.join(editorDist, "ui"), path.join(servedPdf, "ui"));
 copyTree(path.join(editorDist, "pdf"), servedPdf, (name) => name === "index.html");
@@ -79,10 +81,25 @@ const pdfJs = fs
 fs.writeFileSync(path.join(servedPdf, "app.js"), pdfJs);
 if (fs.existsSync(path.join(editorDist, "p2p.js"))) fs.copyFileSync(path.join(editorDist, "p2p.js"), path.join(servedPdf, "p2p.js"));
 
+if (!fs.existsSync(path.join(editorDist, "board/index.html"))) {
+  console.error(`missing ProvenBoard build at ${path.join(editorDist, "board")}`);
+  process.exit(1);
+}
+copyTree(editorDist, servedBoard, (name) => name === "sheets" || name === "deck" || name === "pdf" || name === "board" || name === "index.html");
+copyTree(path.join(editorDist, "fonts"), path.join(servedBoard, "fonts"));
+copyTree(path.join(editorDist, "ui"), path.join(servedBoard, "ui"));
+fs.copyFileSync(path.join(editorDist, "board/app.css"), path.join(servedBoard, "app.css"));
+const boardJs = fs
+  .readFileSync(path.join(editorDist, "board/app.js"), "utf8")
+  .replace(/(\bfrom\s*|\bimport\s*\(?\s*)(["'])\.\.\//g, "$1$2./");
+fs.writeFileSync(path.join(servedBoard, "app.js"), boardJs);
+if (fs.existsSync(path.join(editorDist, "p2p.js"))) fs.copyFileSync(path.join(editorDist, "p2p.js"), path.join(servedBoard, "p2p.js"));
+
 const trepenSvg = fs.readFileSync(path.join(root, "apps/provenstorage/public/trepen.svg"));
 const tregridSvg = fs.readFileSync(path.join(root, "apps/provenstorage/public/tregrid.svg"));
 const tredeckSvg = fs.readFileSync(path.join(root, "apps/provenstorage/public/tredeck.svg"));
 const tresignSvg = fs.readFileSync(path.join(root, "apps/provenstorage/public/tresign.svg"));
+const treboardSvg = fs.readFileSync(path.join(root, "apps/provenstorage/public/treboard.svg"));
 fs.writeFileSync(path.join(servedPen, "trepen.svg"), trepenSvg);
 fs.writeFileSync(path.join(servedPen, "favicon.svg"), trepenSvg);
 fs.writeFileSync(path.join(servedGrid, "tregrid.svg"), tregridSvg);
@@ -91,12 +108,17 @@ fs.writeFileSync(path.join(servedDeck, "tredeck.svg"), tredeckSvg);
 fs.writeFileSync(path.join(servedDeck, "favicon.svg"), tredeckSvg);
 fs.writeFileSync(path.join(servedPdf, "tresign.svg"), tresignSvg);
 fs.writeFileSync(path.join(servedPdf, "favicon.svg"), tresignSvg);
+fs.writeFileSync(path.join(servedBoard, "treboard.svg"), treboardSvg);
+fs.writeFileSync(path.join(servedBoard, "favicon.svg"), treboardSvg);
 const hostSrc = path.join(root, "apps/provenstorage/public/provendeck-host.js");
 if (fs.existsSync(hostSrc)) fs.copyFileSync(hostSrc, path.join(servedDeck, "provendeck-host.js"));
 else if (fs.existsSync(path.join(site, "provendeck-host.js"))) fs.copyFileSync(path.join(site, "provendeck-host.js"), path.join(servedDeck, "provendeck-host.js"));
 const pdfHostSrc = path.join(root, "apps/provenstorage/public/provenpdf-host.js");
 if (fs.existsSync(pdfHostSrc)) fs.copyFileSync(pdfHostSrc, path.join(servedPdf, "provenpdf-host.js"));
 else if (fs.existsSync(path.join(site, "provenpdf-host.js"))) fs.copyFileSync(path.join(site, "provenpdf-host.js"), path.join(servedPdf, "provenpdf-host.js"));
+const boardHostSrc = path.join(root, "apps/provenstorage/public/provenboard-host.js");
+if (fs.existsSync(boardHostSrc)) fs.copyFileSync(boardHostSrc, path.join(servedBoard, "provenboard-host.js"));
+else if (fs.existsSync(path.join(site, "provenboard-host.js"))) fs.copyFileSync(path.join(site, "provenboard-host.js"), path.join(servedBoard, "provenboard-host.js"));
 
 fs.writeFileSync(path.join(servedPen, "index.html"), brandDoc(relativize(fs.readFileSync(path.join(servedPen, "index.html"), "utf8"), "./", "../provengrid/")));
 fs.writeFileSync(
@@ -111,7 +133,11 @@ fs.writeFileSync(
   path.join(servedPdf, "index.html"),
   brandPdf(relativizePdf(fs.readFileSync(path.join(editorDist, "pdf/index.html"), "utf8"))),
 );
-for (const dir of [servedPen, servedGrid, servedDeck, servedPdf]) {
+fs.writeFileSync(
+  path.join(servedBoard, "index.html"),
+  brandBoard(relativizeBoard(fs.readFileSync(path.join(editorDist, "board/index.html"), "utf8"))),
+);
+for (const dir of [servedPen, servedGrid, servedDeck, servedPdf, servedBoard]) {
   const css = path.join(dir, "fonts/fonts.css");
   if (fs.existsSync(css)) {
     fs.writeFileSync(css, fs.readFileSync(css, "utf8").replaceAll("url(/fonts/", "url(").replaceAll('url("/fonts/', 'url("'));
@@ -129,6 +155,7 @@ for (const [dir, title, target] of [
   [proofGrid, "ProvenGrid", "/provengrid/"],
   [legacyDeck, "ProvenDeck", "/provendeck/"],
   [legacyPdf, "ProvenSign", "/provensign/"],
+  [legacyBoard, "ProvenBoard", "/provenboard/"],
 ]) {
   fs.mkdirSync(dir, { recursive: true });
   fs.writeFileSync(path.join(dir, "index.html"), redirectPage(title, target));
@@ -142,7 +169,7 @@ fs.writeFileSync(
 <script>
 (function () {
   var path = location.pathname;
-  var rules = [["/felanumio", "/provengrid"], ["/felarumi", "/provenpen"], ["/figrid", "/provengrid"], ["/fipen", "/provenpen"], ["/tregrid", "/provengrid"], ["/trepen", "/provenpen"], ["/proofgrid", "/provengrid"], ["/proofpen", "/provenpen"], ["/deck", "/provendeck"], ["/pdf", "/provensign"], ["/provengrid", "/provengrid"], ["/provenpen", "/provenpen"], ["/provendeck", "/provendeck"], ["/provensign", "/provensign"]];
+  var rules = [["/felanumio", "/provengrid"], ["/felarumi", "/provenpen"], ["/figrid", "/provengrid"], ["/fipen", "/provenpen"], ["/tregrid", "/provengrid"], ["/trepen", "/provenpen"], ["/proofgrid", "/provengrid"], ["/proofpen", "/provenpen"], ["/deck", "/provendeck"], ["/pdf", "/provensign"], ["/board", "/provenboard"], ["/provengrid", "/provengrid"], ["/provenpen", "/provenpen"], ["/provendeck", "/provendeck"], ["/provensign", "/provensign"], ["/provenboard", "/provenboard"]];
   var from = "";
   var to = "";
   for (var i = 0; i < rules.length; i++) {
@@ -242,6 +269,35 @@ function brandPdf(html) {
     .replaceAll('src="/tresign.svg"', 'src="tresign.svg"');
   if (!next.includes("provenpdf-host.js")) {
     next = next.replace("</body>", '  <script src="provenpdf-host.js"></script>\n</body>');
+  }
+  if (!next.includes('rel="icon"')) {
+    next = next.replace("<head>", '<head>\n  <link rel="icon" href="favicon.svg" type="image/svg+xml">');
+  }
+  return next;
+}
+
+function relativizeBoard(html) {
+  return html
+    .replaceAll('href="/board/app.css"', 'href="app.css"')
+    .replaceAll('src="/board/app.js"', 'src="app.js"')
+    .replaceAll('src="/p2p.js"', 'src="p2p.js"')
+    .replaceAll('href="/provenboard/"', 'href="./"')
+    .replaceAll('href="/provenboard/?', 'href="./?')
+    .replaceAll('href="/fonts/', 'href="fonts/')
+    .replaceAll('href="/ui/', 'href="ui/')
+    .replaceAll('src="/treboard.svg"', 'src="treboard.svg"')
+    .replaceAll('="/', '="')
+    .replaceAll("='/", "='");
+}
+
+function brandBoard(html) {
+  let next = html
+    .replaceAll('href="favicon.png" type="image/png"', 'href="favicon.svg" type="image/svg+xml"')
+    .replaceAll('href="favicon.png"', 'href="favicon.svg"')
+    .replaceAll('src="logo.png"', 'src="treboard.svg"')
+    .replaceAll('src="/treboard.svg"', 'src="treboard.svg"');
+  if (!next.includes("provenboard-host.js")) {
+    next = next.replace("</body>", '  <script src="provenboard-host.js"></script>\n</body>');
   }
   if (!next.includes('rel="icon"')) {
     next = next.replace("<head>", '<head>\n  <link rel="icon" href="favicon.svg" type="image/svg+xml">');
